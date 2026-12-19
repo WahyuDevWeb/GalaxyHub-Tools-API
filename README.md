@@ -165,13 +165,19 @@ Atur variabel berikut di file `.env` (lokal) atau pada dashboard **Vercel → Se
 
 ---
 
-## Cara Mengganti Wallpaper Pinterest
+## Cara Pasang Video Background Wajib MP4 (`pin.it/2mp37TvdH`)
 
-Background default menggunakan artwork Neon Galaxy resolusi tinggi agar loading cepat tanpa kendala CORS.  
-Untuk menggantinya dengan wallpaper dari Pinterest (`https://pin.it/2mp37TvdH`):
-1. Buka tautan pin di browser, klik kanan gambar → **Copy Image Address** (pastikan berawalan `https://i.pinimg.com/...`).
-2. Masuk ke aplikasi → buka menu **About**.
-3. Tempel URL gambar tersebut pada panel **Personalisasi Wallpaper Galaksi**, lalu klik **Terapkan**.
+Website menggunakan **`<video autoPlay loop muted playsInline>`** khusus format **`.mp4`** (bukan gambar diam), dengan kanvas animasi komik dinamis sebagai tampilan awal sebelum file video ditambahkan.
+
+Pilih salah satu cara paling mudah:
+1. **Otomatis di GitHub & Vercel (Direkomendasikan):**
+   - Unduh video dari pin referensi (`https://pin.it/2mp37TvdH`) sebagai file `.mp4`.
+   - Simpan file tersebut di folder **`public/bg.mp4`**, lalu push ke GitHub/Vercel. Aplikasi otomatis memutarnya di belakang halaman Login dan Dashboard.
+2. **Upload Langsung di Browser:**
+   - Klik tombol **Video MP4** di pojok kanan atas halaman Login atau buka menu **About → Pengaturan Video Background**.
+   - Pilih file `.mp4` dari HP/laptop Anda untuk langsung diputar.
+3. **Tempel URL Direct MP4:**
+   - Tempel tautan direct stream berakhiran `.mp4` (contoh: `https://v1.pinimg.com/.../video.mp4`).
 
 ---
 

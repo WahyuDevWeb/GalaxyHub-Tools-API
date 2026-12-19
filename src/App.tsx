@@ -24,7 +24,7 @@ import {
 } from './firebase';
 import { CATEGORIES, TOOLS_CATALOG, type ToolCategoryId, type ToolDef } from './data/toolsCatalog';
 import { DEVELOPER, SOCIAL_LINKS } from './data/developer';
-import { StarfieldBackground } from './components/StarfieldBackground';
+import { VideoBackground } from './components/VideoBackground';
 import { AuthGate, type AuthSessionUser } from './components/AuthGate';
 import { ToolRunnerModal } from './components/ToolRunnerModal';
 import { ApiDocsView } from './components/ApiDocsView';
@@ -44,7 +44,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string>('');
-  const [otpToken, setOtpToken] = useState<string>(''); // Kept strictly in memory (never localStorage)
+  const [otpToken, setOtpToken] = useState<string>(''); // Strictly in memory
   const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
 
   const [view, setView] = useState<AppView>('overview');
@@ -55,20 +55,19 @@ export default function App() {
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [logs, setLogs] = useState<ToolLogRecord[]>([]);
-  const [wallpaperUrl, setWallpaperUrl] = useState<string>(() => {
+  const [videoUrl, setVideoUrl] = useState<string>(() => {
     try {
-      return localStorage.getItem('galaxyhub_wallpaper') || '';
+      const saved = localStorage.getItem('galaxyhub_video_mp4') || '';
+      return saved.startsWith('blob:') ? '' : saved;
     } catch {
       return '';
     }
   });
 
-  // Startup Firestore connectivity test
   useEffect(() => {
     testConnection();
   }, []);
 
-  // Firebase Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser && fbUser.emailVerified) {
@@ -77,7 +76,6 @@ export default function App() {
           const idToken = await fbUser.getIdToken();
           setFirebaseToken(idToken);
 
-          // Sync with server session account to get personal API key
           const meResp = await fetch('/api/auth/me', {
             headers: { Authorization: `Bearer ${idToken}` },
           });
@@ -102,8 +100,8 @@ export default function App() {
             totalRequests: Math.max(profile.totalRequests, serverRequests),
           });
 
-          if (profile.wallpaperUrl) {
-            setWallpaperUrl(profile.wallpaperUrl);
+          if (profile.wallpaperUrl && /\.mp4($|\?)/i.test(profile.wallpaperUrl)) {
+            setVideoUrl(profile.wallpaperUrl);
           }
 
           const [favIds, history] = await Promise.all([
@@ -215,16 +213,18 @@ export default function App() {
     }
   };
 
-  const handleSaveWallpaper = async (url: string) => {
-    setWallpaperUrl(url);
-    try {
-      if (url) localStorage.setItem('galaxyhub_wallpaper', url);
-      else localStorage.removeItem('galaxyhub_wallpaper');
-    } catch {
-      // ignore storage errors
-    }
-    if (firebaseUser && sessionUser) {
-      await updateUserWallpaper(firebaseUser.uid, sessionUser.name, url).catch(() => {});
+  const handleSaveVideoUrl = async (url: string) => {
+    setVideoUrl(url);
+    if (!url.startsWith('blob:')) {
+      try {
+        if (url) localStorage.setItem('galaxyhub_video_mp4', url);
+        else localStorage.removeItem('galaxyhub_video_mp4');
+      } catch {
+        // ignore storage errors
+      }
+      if (firebaseUser && sessionUser) {
+        await updateUserWallpaper(firebaseUser.uid, sessionUser.name, url).catch(() => {});
+      }
     }
   };
 
@@ -265,10 +265,10 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#050712] flex items-center justify-center">
-        <StarfieldBackground customWallpaperUrl={wallpaperUrl} />
-        <div className="glass-panel rounded-2xl px-6 py-4 text-sm text-slate-300">
-          Menyiapkan ruang kerja GalaxyHub...
+      <div className="min-h-screen bg-[#0D0E14] flex items-center justify-center p-6">
+        <VideoBackground videoUrl={videoUrl} />
+        <div className="comic-panel-gold px-7 py-5 font-display text-base font-bold text-[#FFC93C]">
+          Memuat Markas GalaxyHub...
         </div>
       </div>
     );
@@ -277,11 +277,8 @@ export default function App() {
   if (!sessionUser) {
     return (
       <div className="relative min-h-screen">
-        <StarfieldBackground customWallpaperUrl={wallpaperUrl} />
-        <AuthGate
-          onEmailAuthenticated={handleEmailAuthenticated}
-          onGoogleAuthenticated={async () => {}}
-        />
+        <VideoBackground videoUrl={videoUrl} />
+        <AuthGate onEmailAuthenticated={handleEmailAuthenticated} />
       </div>
     );
   }
@@ -290,18 +287,18 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen flex flex-col">
-      <StarfieldBackground customWallpaperUrl={wallpaperUrl} />
+      <VideoBackground videoUrl={videoUrl} />
 
       {/* Top Navigation Bar (Strict 3-zone contract) */}
-      <header className="sticky top-0 z-30 glass-panel border-x-0 border-t-0">
+      <header className="sticky top-0 z-30 bg-[#0B0B10]/95 backdrop-blur-md border-b-[3px] border-[#FFC93C]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line brand wordmark */}
+          {/* Zone 1: Single-line brand stamp */}
           <button
             type="button"
             onClick={() => setView('overview')}
-            className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-xl font-extrabold tracking-tight bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] shadow-[3px_3px_0px_#2D6BFF] px-3 py-0.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            GalaxyHub
+            GALAXYHUB
           </button>
 
           {/* Zone 2: 5 concise single-line nav links */}
@@ -313,16 +310,16 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setView(item.id)}
-                  className={`relative py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active ? 'text-white' : 'text-slate-400 hover:text-slate-100'
+                  className={`relative py-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active ? 'text-[#FFC93C]' : 'text-[#D8CEBB] hover:text-white'
                   }`}
                 >
                   {item.label}
                   {active && (
                     <motion.span
-                      layoutId="navUnderline"
-                      transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                      className="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-gradient-to-r from-cyan-400 to-violet-400"
+                      layoutId="comicNavUnderline"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute left-0 right-0 -bottom-1 h-[3px] bg-[#FFC93C]"
                     />
                   )}
                 </button>
@@ -335,16 +332,16 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="hidden md:inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900/75 border border-slate-700/70 hover:border-cyan-400/40 text-xs font-medium text-slate-100 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className="hidden md:inline-flex items-center gap-2 comic-btn-dark px-3.5 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="truncate max-w-[110px]">{firstName}</span>
-              <LogOut className="w-3.5 h-3.5 text-slate-400" />
+              <LogOut className="w-3.5 h-3.5 text-[#FFC93C]" />
             </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Menu navigasi"
-              className="md:hidden p-2 rounded-xl bg-slate-900/75 border border-slate-700/70 text-slate-200 cursor-pointer"
+              className="md:hidden comic-btn-dark p-2 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -355,11 +352,11 @@ export default function App() {
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div
-              initial={{ opacity: 0, y: -8 }}
+              initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.16 }}
-              className="md:hidden border-t border-slate-800/80 px-4 py-3 space-y-1 bg-[#070b1d]/95 backdrop-blur-xl"
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.14 }}
+              className="md:hidden border-t-2 border-[#2A2D42] px-4 py-3 space-y-1.5 bg-[#0B0B10]"
             >
               {NAV_ITEMS.map((item) => (
                 <button
@@ -369,8 +366,10 @@ export default function App() {
                     setView(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium ${
-                    view === item.id ? 'bg-cyan-500/15 text-cyan-200' : 'text-slate-300'
+                  className={`w-full text-left px-3.5 py-2.5 text-sm font-bold border-2 cursor-pointer ${
+                    view === item.id
+                      ? 'bg-[#FFC93C] text-[#0B0B10] border-[#0B0B10]'
+                      : 'text-[#F6EFE2] border-transparent hover:border-[#2A2D42]'
                   }`}
                 >
                   {item.label}
@@ -379,7 +378,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium text-rose-300 flex items-center gap-2"
+                className="w-full text-left px-3.5 py-2.5 text-sm font-bold text-[#FF4D4D] flex items-center gap-2 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Keluar ({firstName})</span>
@@ -398,78 +397,94 @@ export default function App() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22 }}
               className="space-y-12"
             >
-              {/* Hero Showcase */}
-              <section className="glass-panel rounded-3xl p-8 sm:p-12 lg:p-14 flex flex-col justify-between gap-8">
-                <div className="max-w-3xl space-y-4">
-                  <p className="text-xs font-medium text-cyan-300">
-                    Selamat datang, {sessionUser.name} · Email terverifikasi
-                  </p>
-                  <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-white leading-[1.12]">
-                    Pusat Tools Digital &amp; REST API Tanpa Ribet
+              {/* Collector Cream Comic Hero Billboard */}
+              <section className="comic-panel-cream halftone-light p-8 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
+                <div className="lg:col-span-8 space-y-5">
+                  <div className="font-mono text-xs font-bold text-[#2D6BFF]">
+                    Halo, {sessionUser.name} · Akun Email Terverifikasi
+                  </div>
+                  <h1 className="font-display text-4xl sm:text-6xl font-extrabold tracking-tight text-[#0B0B10] leading-[1.03]">
+                    Markas 68+ Tools &amp; REST API Tanpa Ribet.
                   </h1>
-                  <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-                    Nikmati 68+ alat praktis mulai dari Downloader, AI Studio, Stalker, Jadwal Sholat, Al-Quran, Anime, hingga utilitas developer instan dalam satu dashboard cepat.
+                  <p className="text-sm sm:text-base text-[#35322C] leading-relaxed max-w-2xl font-medium">
+                    Downloader TikTok &amp; YouTube, AI Studio, Stalker GitHub &amp; NPM, Jadwal Sholat, Al-Quran, Anime, sampai utilitas developer lokal — semua kencang dan bebas gimmick.
                   </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setView('tools')}
+                      className="comic-btn-gold px-6 py-3 text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Buka Semua Tools</span>
+                      <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('api')}
+                      className="comic-btn-cobalt px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
+                    >
+                      Dokumentasi API
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setView('tools')}
-                    className="neon-cta px-6 py-3 rounded-xl text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                  >
-                    <span>Jelajahi Semua Tools</span>
-                    <ArrowUpRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setView('api')}
-                    className="px-6 py-3 rounded-xl bg-slate-900/70 border border-slate-700/80 hover:border-cyan-400/40 text-sm font-medium text-slate-100 cursor-pointer whitespace-nowrap"
-                  >
-                    Buka Dokumentasi API
-                  </button>
+
+                <div className="lg:col-span-4 flex flex-col gap-3">
+                  <div className="bg-[#0B0B10] text-[#F6EFE2] border-[2.5px] border-[#0B0B10] p-5 shadow-[5px_5px_0px_#FF4D4D]">
+                    <div className="font-mono text-[11px] font-bold text-[#FFC93C]">CREATOR EDITION</div>
+                    <div className="font-display text-xl font-extrabold mt-1">{DEVELOPER.name}</div>
+                    <p className="text-xs text-[#D8CEBB] mt-1">
+                      Siap deploy instan lewat GitHub &amp; Vercel. Dukungan penuh video background MP4.
+                    </p>
+                  </div>
                 </div>
               </section>
 
-              {/* Full-width 4-column summary strip */}
+              {/* Full-width 4-Column Numbered Stat Strip */}
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { label: 'Total Tools Siap Pakai', value: String(TOOLS_CATALOG.length) },
-                  { label: 'Kategori Layanan', value: String(CATEGORIES.length - 1) },
-                  { label: 'Tool Tersimpan', value: String(favorites.length) },
-                  { label: 'Permintaan Anda', value: String(sessionUser.totalRequests) },
+                  { num: '01', label: 'Tools Siap Pakai', value: String(TOOLS_CATALOG.length), accent: 'text-[#FFC93C]' },
+                  { num: '02', label: 'Kategori Lengkap', value: String(CATEGORIES.length - 1), accent: 'text-[#2D6BFF]' },
+                  { num: '03', label: 'Tool Tersimpan', value: String(favorites.length), accent: 'text-[#F6EFE2]' },
+                  { num: '04', label: 'Total Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#FF4D4D]' },
                 ].map((stat) => (
-                  <div key={stat.label} className="glass-panel rounded-2xl p-5">
-                    <div className="text-xs text-slate-400">{stat.label}</div>
-                    <div className="font-mono text-2xl sm:text-3xl font-semibold text-white mt-2 tabular-nums">
+                  <div key={stat.label} className="comic-panel p-5 flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#8E8A80]">
+                      <span>{stat.label}</span>
+                      <span>{stat.num}</span>
+                    </div>
+                    <div className={`font-mono text-3xl sm:text-4xl font-bold tabular-nums ${stat.accent}`}>
                       {stat.value}
                     </div>
                   </div>
                 ))}
               </section>
 
-              {/* Featured Quick Launch */}
+              {/* Popular Tools Comic Grid */}
               <section className="space-y-5">
-                <div className="flex items-end justify-between gap-4">
+                <div className="flex items-end justify-between gap-4 border-b-2 border-[#2A2D42] pb-3">
                   <div>
-                    <h2 className="font-display text-2xl font-semibold text-white">Tools Pilihan Populer</h2>
-                    <p className="text-sm text-slate-400 mt-1">Paling sering dipakai untuk kebutuhan harian dan pengembangan bot.</p>
+                    <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#F6EFE2]">
+                      Tools Andalan
+                    </h2>
+                    <p className="text-sm text-[#D8CEBB] mt-0.5">Langsung pakai tanpa delay.</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setView('tools')}
-                    className="text-xs font-medium text-cyan-300 hover:text-cyan-200 whitespace-nowrap cursor-pointer"
+                    className="comic-btn-gold px-4 py-1.5 text-xs whitespace-nowrap cursor-pointer"
                   >
                     Lihat semua ({TOOLS_CATALOG.length})
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {featuredTools.map((tool) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {featuredTools.map((tool, idx) => (
                     <ToolCard
                       key={tool.id}
+                      index={idx + 1}
                       tool={tool}
                       isFavorite={favorites.includes(tool.id)}
                       onToggleFavorite={handleToggleFavorite}
@@ -487,33 +502,33 @@ export default function App() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22 }}
               className="space-y-6"
             >
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
-                  <h1 className="font-display text-2xl sm:text-3xl font-semibold text-white">
-                    Katalog Tools Lengkap
+                  <div className="inline-block bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] px-2.5 py-0.5 font-mono text-[11px] font-bold shadow-[2px_2px_0px_#0B0B10] mb-2">
+                    KATALOG LENGKAP
+                  </div>
+                  <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#F6EFE2]">
+                    Semua Tools ({filteredTools.length})
                   </h1>
-                  <p className="text-sm text-slate-400 mt-1 tabular-nums">
-                    Menampilkan {filteredTools.length} dari {TOOLS_CATALOG.length} tools aktif.
-                  </p>
                 </div>
 
                 <div className="relative w-full lg:w-80">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#FFC93C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cari tool atau endpoint..."
-                    className="glass-input w-full rounded-xl pl-10 pr-4 py-2.5 text-sm"
+                    className="comic-input w-full pl-10 pr-4 py-2.5 text-sm font-medium"
                   />
                 </div>
               </div>
 
-              {/* Category Filter Tabs */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
+              {/* Bold Tactile Category Filter Bar */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-2">
                 {CATEGORIES.map((cat) => {
                   const active = category === cat.id;
                   return (
@@ -521,42 +536,36 @@ export default function App() {
                       key={cat.id}
                       type="button"
                       onClick={() => setCategory(cat.id)}
-                      className={`relative px-4 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        active ? 'text-white' : 'text-slate-400 hover:text-slate-200 bg-slate-950/45 border border-slate-800/70'
+                      className={`px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                        active ? 'comic-btn-gold' : 'comic-btn-dark'
                       }`}
                     >
-                      {active && (
-                        <motion.span
-                          layoutId="categoryActiveBg"
-                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-xl bg-gradient-to-r from-cyan-500/25 to-violet-500/25 border border-cyan-400/40"
-                        />
-                      )}
-                      <span className="relative z-10">{cat.shortLabel}</span>
+                      {cat.shortLabel}
                     </button>
                   );
                 })}
               </div>
 
               {filteredTools.length === 0 ? (
-                <div className="glass-panel rounded-2xl p-12 text-center space-y-3">
-                  <p className="text-sm text-slate-300">Tidak ada tool yang cocok dengan pencarian Anda.</p>
+                <div className="comic-panel p-12 text-center space-y-3">
+                  <p className="text-sm text-[#D8CEBB]">Tidak ada tool yang cocok dengan pencarian Anda.</p>
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
                       setCategory('all');
                     }}
-                    className="text-xs font-medium text-cyan-300 hover:underline cursor-pointer"
+                    className="comic-btn-gold px-5 py-2 text-xs cursor-pointer"
                   >
-                    Reset filter
+                    Reset Filter
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredTools.map((tool) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {filteredTools.map((tool, idx) => (
                     <ToolCard
                       key={tool.id}
+                      index={idx + 1}
                       tool={tool}
                       isFavorite={favorites.includes(tool.id)}
                       onToggleFavorite={handleToggleFavorite}
@@ -574,7 +583,7 @@ export default function App() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22 }}
             >
               <ApiDocsView
                 apiKey={sessionUser.apiKey}
@@ -590,27 +599,32 @@ export default function App() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22 }}
               className="space-y-10"
             >
               <section className="space-y-4">
-                <h1 className="font-display text-2xl sm:text-3xl font-semibold text-white">Tools Tersimpan</h1>
+                <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#F6EFE2]">
+                  Tools Tersimpan
+                </h1>
                 {savedTools.length === 0 ? (
-                  <div className="glass-panel rounded-2xl p-10 text-center space-y-3">
-                    <p className="text-sm text-slate-400">Belum ada tool favorit. Tekan ikon bookmark pada kartu tool mana pun untuk menyimpannya di sini.</p>
+                  <div className="comic-panel p-10 text-center space-y-4">
+                    <p className="text-sm text-[#D8CEBB]">
+                      Belum ada tool favorit. Klik ikon bookmark pada kartu tool mana pun untuk menyimpannya.
+                    </p>
                     <button
                       type="button"
                       onClick={() => setView('tools')}
-                      className="neon-cta px-5 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                      className="comic-btn-gold px-5 py-2.5 text-xs cursor-pointer"
                     >
                       Pilih Tool Favorit
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {savedTools.map((tool) => (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {savedTools.map((tool, idx) => (
                       <ToolCard
                         key={tool.id}
+                        index={idx + 1}
                         tool={tool}
                         isFavorite={true}
                         onToggleFavorite={handleToggleFavorite}
@@ -622,34 +636,36 @@ export default function App() {
               </section>
 
               <section className="space-y-4">
-                <h2 className="font-display text-xl font-semibold text-white">Riwayat Penggunaan Terakhir</h2>
-                <div className="glass-panel rounded-2xl overflow-hidden">
+                <h2 className="font-display text-2xl font-extrabold text-[#F6EFE2]">
+                  Riwayat Request Terakhir
+                </h2>
+                <div className="comic-panel overflow-hidden">
                   {logs.length === 0 ? (
-                    <div className="p-8 text-sm text-slate-400 text-center">
+                    <div className="p-8 text-sm text-[#D8CEBB] text-center">
                       Riwayat akan muncul otomatis setelah Anda menjalankan endpoint API atau AI Studio.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
-                        <thead className="bg-slate-950/75 text-xs text-slate-400 border-b border-slate-800/80">
+                        <thead className="bg-[#0B0B10] text-xs font-mono text-[#FFC93C] border-b-2 border-[#FFC93C]">
                           <tr>
-                            <th className="py-3 px-4 text-left font-medium">Tool</th>
-                            <th className="py-3 px-4 text-left font-medium">Kategori</th>
-                            <th className="py-3 px-4 text-left font-medium">Status</th>
-                            <th className="py-3 px-4 text-right font-medium">Latency</th>
+                            <th className="py-3 px-4 text-left font-bold">TOOL</th>
+                            <th className="py-3 px-4 text-left font-bold">KATEGORI</th>
+                            <th className="py-3 px-4 text-left font-bold">STATUS</th>
+                            <th className="py-3 px-4 text-right font-bold">LATENCY</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-800/50">
+                        <tbody className="divide-y divide-[#2A2D42]">
                           {logs.map((log) => (
                             <tr key={log.id}>
-                              <td className="py-2.5 px-4 text-white whitespace-nowrap">{log.toolName}</td>
-                              <td className="py-2.5 px-4 text-xs text-slate-400 capitalize whitespace-nowrap">{log.category}</td>
-                              <td className="py-2.5 px-4 text-xs whitespace-nowrap">
-                                <span className={log.status === 'ok' ? 'text-cyan-300' : 'text-rose-300'}>
+                              <td className="py-2.5 px-4 font-semibold text-white whitespace-nowrap">{log.toolName}</td>
+                              <td className="py-2.5 px-4 text-xs text-[#D8CEBB] capitalize whitespace-nowrap">{log.category}</td>
+                              <td className="py-2.5 px-4 text-xs font-bold whitespace-nowrap">
+                                <span className={log.status === 'ok' ? 'text-[#FFC93C]' : 'text-[#FF4D4D]'}>
                                   {log.status === 'ok' ? 'Berhasil' : 'Gagal'}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-4 text-right font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
+                              <td className="py-2.5 px-4 text-right font-mono text-xs text-[#F6EFE2] tabular-nums whitespace-nowrap">
                                 {log.latencyMs} ms
                               </td>
                             </tr>
@@ -669,31 +685,31 @@ export default function App() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22 }}
             >
               <AboutDeveloperSection
-                wallpaperUrl={wallpaperUrl}
-                onSaveWallpaper={handleSaveWallpaper}
+                videoUrl={videoUrl}
+                onSaveVideoUrl={handleSaveVideoUrl}
               />
             </motion.div>
           )}
         </AnimatePresence>
       </main>
 
-      {/* Quiet Footer with Developer Info */}
-      <footer className="border-t border-slate-800/60 bg-slate-950/50 backdrop-blur-xl mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+      {/* Bold Comic Footer */}
+      <footer className="border-t-[3px] border-[#0B0B10] bg-[#0B0B10] mt-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-[#D8CEBB]">
           <div>
-            © 2026 <span className="text-slate-200 font-medium">{DEVELOPER.name}</span> · GalaxyHub Tools &amp; API
+            © 2026 <span className="text-[#FFC93C] font-bold">{DEVELOPER.name}</span> · GalaxyHub Tools &amp; API
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-5">
             {SOCIAL_LINKS.map((link) => (
               <a
                 key={link.id}
                 href={link.href}
                 target={link.id === 'email' ? undefined : '_blank'}
                 rel={link.id === 'email' ? undefined : 'noopener noreferrer'}
-                className="hover:text-cyan-300 transition-colors whitespace-nowrap"
+                className="hover:text-[#FFC93C] underline-offset-4 hover:underline transition-colors whitespace-nowrap"
               >
                 {link.label}
               </a>
@@ -702,7 +718,6 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Interactive Tool Runner Modal */}
       <ToolRunnerModal
         tool={activeTool}
         apiKey={sessionUser.apiKey}
@@ -717,16 +732,28 @@ export default function App() {
 }
 
 function ToolCard({
+  index,
   tool,
   isFavorite,
   onToggleFavorite,
   onOpen,
 }: {
+  index: number;
   tool: ToolDef;
   isFavorite: boolean;
   onToggleFavorite: (id: string) => void;
   onOpen: (tool: ToolDef) => void;
 }) {
+  const numStr = String(index).padStart(2, '0');
+  const accentColor =
+    tool.category === 'ai'
+      ? 'text-[#FF4D4D]'
+      : tool.category === 'downloader'
+      ? 'text-[#FFC93C]'
+      : tool.category === 'stalker'
+      ? 'text-[#2D6BFF]'
+      : 'text-[#D8CEBB]';
+
   return (
     <div
       onClick={() => onOpen(tool)}
@@ -738,13 +765,20 @@ function ToolCard({
           onOpen(tool);
         }
       }}
-      className="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+      className="comic-card p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFC93C]"
     >
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-3">
-          <h3 className="font-display text-base font-semibold text-white leading-snug">
-            {tool.name}
-          </h3>
+          <div className="space-y-1 min-w-0">
+            <div className="font-mono text-[11px] font-bold flex items-center gap-2">
+              <span className="text-[#FFC93C]">#{numStr}</span>
+              <span aria-hidden="true" className="text-[#565A75]">/</span>
+              <span className={`uppercase ${accentColor}`}>{tool.category}</span>
+            </div>
+            <h3 className="font-display text-lg font-extrabold text-[#F6EFE2] leading-snug">
+              {tool.name}
+            </h3>
+          </div>
           <button
             type="button"
             onClick={(e) => {
@@ -752,22 +786,24 @@ function ToolCard({
               onToggleFavorite(tool.id);
             }}
             aria-label={isFavorite ? 'Hapus dari favorit' : 'Simpan favorit'}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-300 transition-colors cursor-pointer shrink-0"
+            className={`p-1.5 border-2 transition-colors cursor-pointer shrink-0 ${
+              isFavorite
+                ? 'bg-[#FFC93C] border-[#0B0B10] text-[#0B0B10]'
+                : 'bg-[#0F111A] border-[#2C2F44] text-[#8E8A80] hover:border-[#FFC93C] hover:text-[#FFC93C]'
+            }`}
           >
-            <Bookmark className={`w-4 h-4 ${isFavorite ? 'fill-cyan-300 text-cyan-300' : ''}`} />
+            <Bookmark className={`w-3.5 h-3.5 ${isFavorite ? 'fill-[#0B0B10]' : ''}`} />
           </button>
         </div>
-        <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">
+        <p className="text-xs text-[#C7BFAE] leading-relaxed line-clamp-2">
           {tool.description}
         </p>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 pt-1">
-        <span className="truncate capitalize">
-          {tool.category} · {tool.unlimitedLabel}
-        </span>
-        <span className="text-cyan-300 font-medium inline-flex items-center gap-0.5 shrink-0">
-          Buka
+      <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-[#2A2D42]">
+        <span className="font-mono text-[11px] text-[#8E8A80] truncate">{tool.unlimitedLabel}</span>
+        <span className="font-display text-xs font-extrabold text-[#FFC93C] inline-flex items-center gap-0.5 shrink-0">
+          BUKA
           <ArrowUpRight className="w-3.5 h-3.5" />
         </span>
       </div>

@@ -1,14 +1,14 @@
 export const ASSETS = {
-  galaxyWallpaper: '/src/assets/images/galaxy_wallpaper_bg_1797699748324.jpg',
-  developerAvatar: '/src/assets/images/developer_avatar_wahyu_1797699750218.jpg',
-  authNebula: '/src/assets/images/auth_portal_nebula_1797699749772.jpg',
+  comicAuthPoster: '/src/assets/images/comic_auth_poster_1797704591145.jpg',
+  developerAvatar: '/src/assets/images/comic_wahyu_avatar_1797704589671.jpg',
+  defaultVideoBg: '/bg.mp4',
 };
 
 export const DEVELOPER = {
   name: 'Wahyu Ramadhan',
   role: 'Full-Stack Web & API Developer',
   location: 'Indonesia',
-  bio: 'Merancang website modern, REST API cepat, serta alat bantu produktivitas digital yang ringan, responsif, dan nyaman dipakai setiap hari.',
+  bio: 'Merancang website berkarakter, REST API cepat, dan tools digital praktis dengan estetika berani yang nyaman dipakai setiap hari.',
   email: 'wahyuramadhandev@gmail.com',
   telegram: 'https://t.me/WahyuDevWeb',
   telegramHandle: '@WahyuDevWeb',

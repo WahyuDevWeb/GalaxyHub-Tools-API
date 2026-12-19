@@ -1440,34 +1440,34 @@ export function ToolRunnerModal({
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="glass-panel-strong rounded-3xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            className="comic-panel-gold w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="px-6 py-4 border-b border-slate-800/80 flex items-center justify-between gap-4 shrink-0">
+            <div className="px-6 py-4 bg-[#0B0B10] border-b-[2.5px] border-[#FFC93C] flex items-center justify-between gap-4 shrink-0">
               <div className="min-w-0">
-                <h2 className="font-display text-lg sm:text-xl font-semibold text-white truncate">
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#F6EFE2] truncate">
                   {tool.name}
                 </h2>
-                <p className="text-xs text-slate-400 truncate mt-0.5">{tool.unlimitedLabel} · {tool.mode === 'client' ? 'Lokal Instan' : tool.endpoint}</p>
+                <p className="font-mono text-[11px] text-[#FFC93C] truncate mt-0.5">{tool.unlimitedLabel} · {tool.mode === 'client' ? 'Lokal Instan' : tool.endpoint}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => onToggleFavorite(tool.id)}
                   aria-label="Simpan favorit"
-                  className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                  className={`p-2 border-2 transition-colors cursor-pointer ${
                     isFavorite
-                      ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
-                      : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-white'
+                      ? 'bg-[#FFC93C] border-[#0B0B10] text-[#0B0B10]'
+                      : 'bg-[#1A1C2B] border-[#353852] text-[#D8CEBB] hover:border-[#FFC93C]'
                   }`}
                 >
-                  <Bookmark className={`w-4 h-4 ${isFavorite ? 'fill-cyan-300' : ''}`} />
+                  <Bookmark className={`w-4 h-4 ${isFavorite ? 'fill-[#0B0B10]' : ''}`} />
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Tutup"
-                  className="p-2 rounded-xl bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                  className="p-2 bg-[#1A1C2B] border-2 border-[#353852] text-[#F6EFE2] hover:border-[#FF4D4D] hover:text-[#FF4D4D] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1476,12 +1476,12 @@ export function ToolRunnerModal({
 
             {/* Tabs (for server endpoints) */}
             {tool.mode !== 'client' && (
-              <div className="px-6 pt-3 flex items-center gap-2 border-b border-slate-800/60 shrink-0">
+              <div className="px-6 pt-3 flex items-center gap-2 bg-[#10121C] border-b-2 border-[#2A2D42] shrink-0">
                 <button
                   type="button"
                   onClick={() => setTab('run')}
-                  className={`pb-2.5 px-2 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
-                    tab === 'run' ? 'border-cyan-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
+                  className={`pb-2.5 px-3 text-xs font-bold border-b-[3px] transition-colors cursor-pointer ${
+                    tab === 'run' ? 'border-[#FFC93C] text-[#FFC93C]' : 'border-transparent text-[#D8CEBB] hover:text-white'
                   }`}
                 >
                   Coba Langsung
@@ -1489,8 +1489,8 @@ export function ToolRunnerModal({
                 <button
                   type="button"
                   onClick={() => setTab('snippet')}
-                  className={`pb-2.5 px-2 text-xs font-medium border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                    tab === 'snippet' ? 'border-cyan-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
+                  className={`pb-2.5 px-3 text-xs font-bold border-b-[3px] transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                    tab === 'snippet' ? 'border-[#FFC93C] text-[#FFC93C]' : 'border-transparent text-[#D8CEBB] hover:text-white'
                   }`}
                 >
                   <Code2 className="w-3.5 h-3.5" />

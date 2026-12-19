@@ -19,7 +19,6 @@ import {
   setFavoriteTool,
   signOutFirebase,
   testConnection,
-  updateUserWallpaper,
   type ToolLogRecord,
 } from './firebase';
 import { CATEGORIES, TOOLS_CATALOG, type ToolCategoryId, type ToolDef } from './data/toolsCatalog';
@@ -59,14 +58,6 @@ export default function App() {
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [logs, setLogs] = useState<ToolLogRecord[]>([]);
-  const [videoUrl, setVideoUrl] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem('galaxyhub_video_mp4') || '';
-      return saved.startsWith('blob:') ? '' : saved;
-    } catch {
-      return '';
-    }
-  });
 
   useEffect(() => {
     testConnection();
@@ -110,10 +101,6 @@ export default function App() {
             apiKey: serverKey.startsWith('glx_') ? serverKey : profile.apiKey,
             totalRequests: Math.max(profile.totalRequests, serverRequests),
           });
-
-          if (profile.wallpaperUrl && /\.mp4($|\?)/i.test(profile.wallpaperUrl)) {
-            setVideoUrl(profile.wallpaperUrl);
-          }
 
           const [favIds, history] = await Promise.all([
             loadFavoriteToolIds(fbUser.uid),
@@ -263,21 +250,6 @@ export default function App() {
     }
   };
 
-  const handleSaveVideoUrl = async (url: string) => {
-    setVideoUrl(url);
-    if (!url.startsWith('blob:')) {
-      try {
-        if (url) localStorage.setItem('galaxyhub_video_mp4', url);
-        else localStorage.removeItem('galaxyhub_video_mp4');
-      } catch {
-        // ignore storage errors
-      }
-      if (firebaseUser && sessionUser) {
-        await updateUserWallpaper(firebaseUser.uid, sessionUser.name, url).catch(() => {});
-      }
-    }
-  };
-
   const filteredTools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return TOOLS_CATALOG.filter((tool) => {
@@ -315,9 +287,9 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#0D0E14] flex items-center justify-center p-6">
-        <VideoBackground videoUrl={videoUrl} />
-        <div className="comic-panel-gold px-7 py-5 font-display text-base font-bold text-[#FFC93C]">
+      <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center p-6">
+        <VideoBackground />
+        <div className="manga-panel px-7 py-5 font-display text-base text-[#0A0A0A]">
           Memuat Markas GalaxyHub...
         </div>
       </div>
@@ -327,7 +299,7 @@ export default function App() {
   if (!sessionUser) {
     return (
       <div className="relative min-h-screen">
-        <VideoBackground videoUrl={videoUrl} />
+        <VideoBackground />
         <AuthGate onEmailAuthenticated={handleEmailAuthenticated} />
       </div>
     );
@@ -337,16 +309,16 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen flex flex-col">
-      <VideoBackground videoUrl={videoUrl} />
+      <VideoBackground />
 
-      {/* Top Navigation Bar (Strict 3-zone contract) */}
-      <header className="sticky top-0 z-30 bg-[#0B0B10]/95 backdrop-blur-md border-b-[3px] border-[#FFC93C]">
+      {/* Top Navigation Bar (Strict 3-zone Manga Masthead) */}
+      <header className="sticky top-0 z-30 bg-[#FAF8F3]/95 backdrop-blur-sm border-b-[3px] border-[#0A0A0A]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line brand stamp */}
           <button
             type="button"
             onClick={() => setView('overview')}
-            className="font-display text-xl font-extrabold tracking-tight bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] shadow-[3px_3px_0px_#2D6BFF] px-3 py-0.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-lg sm:text-xl tracking-tight bg-[#0A0A0A] text-[#FAF8F3] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#D61F26] px-3 py-0.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             GALAXYHUB
           </button>
@@ -361,15 +333,15 @@ export default function App() {
                   type="button"
                   onClick={() => setView(item.id)}
                   className={`relative py-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active ? 'text-[#FFC93C]' : 'text-[#D8CEBB] hover:text-white'
+                    active ? 'text-[#0A0A0A]' : 'text-[#52504A] hover:text-[#0A0A0A]'
                   }`}
                 >
                   {item.label}
                   {active && (
                     <motion.span
-                      layoutId="comicNavUnderline"
+                      layoutId="mangaNavUnderline"
                       transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute left-0 right-0 -bottom-1 h-[3px] bg-[#FFC93C]"
+                      className="absolute left-0 right-0 -bottom-1 h-[3px] bg-[#D61F26]"
                     />
                   )}
                 </button>
@@ -382,16 +354,16 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="hidden md:inline-flex items-center gap-2 comic-btn-dark px-3.5 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden md:inline-flex items-center gap-2 manga-btn-paper px-3.5 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="truncate max-w-[110px]">{firstName}</span>
-              <LogOut className="w-3.5 h-3.5 text-[#FFC93C]" />
+              <LogOut className="w-3.5 h-3.5 text-[#D61F26]" />
             </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Menu navigasi"
-              className="md:hidden comic-btn-dark p-2 cursor-pointer"
+              className="md:hidden manga-btn-paper p-2 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -406,7 +378,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.14 }}
-              className="md:hidden border-t-2 border-[#2A2D42] px-4 py-3 space-y-1.5 bg-[#0B0B10]"
+              className="md:hidden border-t-2 border-[#0A0A0A] px-4 py-3 space-y-1.5 bg-[#FAF8F3]"
             >
               {NAV_ITEMS.map((item) => (
                 <button
@@ -418,8 +390,8 @@ export default function App() {
                   }}
                   className={`w-full text-left px-3.5 py-2.5 text-sm font-bold border-2 cursor-pointer ${
                     view === item.id
-                      ? 'bg-[#FFC93C] text-[#0B0B10] border-[#0B0B10]'
-                      : 'text-[#F6EFE2] border-transparent hover:border-[#2A2D42]'
+                      ? 'bg-[#0A0A0A] text-[#FAF8F3] border-[#0A0A0A]'
+                      : 'text-[#0A0A0A] border-transparent hover:border-[#0A0A0A]'
                   }`}
                 >
                   {item.label}
@@ -428,7 +400,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="w-full text-left px-3.5 py-2.5 text-sm font-bold text-[#FF4D4D] flex items-center gap-2 cursor-pointer"
+                className="w-full text-left px-3.5 py-2.5 text-sm font-bold text-[#D61F26] flex items-center gap-2 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Keluar ({firstName})</span>
@@ -450,23 +422,23 @@ export default function App() {
               transition={{ duration: 0.22 }}
               className="space-y-12"
             >
-              {/* Collector Cream Comic Hero Billboard */}
-              <section className="comic-panel-cream halftone-light p-8 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
-                <div className="lg:col-span-8 space-y-5">
-                  <div className="font-mono text-xs font-bold text-[#2D6BFF]">
+              {/* Tankōbon Manga Hero Spread */}
+              <section className="manga-panel screentone-light p-7 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
+                <div className="lg:col-span-8 space-y-5 bg-[#FFFFFF] border-2 border-[#0A0A0A] p-6 sm:p-8 shadow-[5px_5px_0px_#0A0A0A]">
+                  <div className="font-mono text-xs font-bold text-[#D61F26]">
                     Halo, {sessionUser.name} · Akun Email Terverifikasi
                   </div>
-                  <h1 className="font-display text-4xl sm:text-6xl font-extrabold tracking-tight text-[#0B0B10] leading-[1.03]">
+                  <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.2rem] text-[#0A0A0A] leading-[1.08]">
                     Markas 68+ Tools &amp; REST API Tanpa Ribet.
                   </h1>
-                  <p className="text-sm sm:text-base text-[#35322C] leading-relaxed max-w-2xl font-medium">
+                  <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
                     Downloader TikTok &amp; YouTube, AI Studio, Stalker GitHub &amp; NPM, Jadwal Sholat, Al-Quran, Anime, sampai utilitas developer lokal — semua kencang dan bebas gimmick.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <button
                       type="button"
                       onClick={() => setView('tools')}
-                      className="comic-btn-gold px-6 py-3 text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="manga-btn-ink px-6 py-3 text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       <span>Buka Semua Tools</span>
                       <ArrowUpRight className="w-4 h-4" />
@@ -474,7 +446,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setView('api')}
-                      className="comic-btn-cobalt px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
+                      className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
                     >
                       Dokumentasi API
                     </button>
@@ -482,11 +454,11 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-4 flex flex-col gap-3">
-                  <div className="bg-[#0B0B10] text-[#F6EFE2] border-[2.5px] border-[#0B0B10] p-5 shadow-[5px_5px_0px_#FF4D4D]">
-                    <div className="font-mono text-[11px] font-bold text-[#FFC93C]">CREATOR EDITION</div>
-                    <div className="font-display text-xl font-extrabold mt-1">{DEVELOPER.name}</div>
-                    <p className="text-xs text-[#D8CEBB] mt-1">
-                      Siap deploy instan lewat GitHub &amp; Vercel. Dukungan penuh video background MP4.
+                  <div className="manga-panel-ink p-5">
+                    <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">CH. 01 · CREATOR</div>
+                    <div className="font-display text-xl mt-1">{DEVELOPER.name}</div>
+                    <p className="text-xs text-[#DCDAD2] mt-1.5 leading-relaxed">
+                      Siap deploy instan lewat GitHub &amp; Vercel dengan gaya Manga Jepang monokrom yang tajam.
                     </p>
                   </div>
                 </div>
@@ -495,13 +467,13 @@ export default function App() {
               {/* Full-width 4-Column Numbered Stat Strip */}
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { num: '01', label: 'Tools Siap Pakai', value: String(TOOLS_CATALOG.length), accent: 'text-[#FFC93C]' },
-                  { num: '02', label: 'Kategori Lengkap', value: String(CATEGORIES.length - 1), accent: 'text-[#2D6BFF]' },
-                  { num: '03', label: 'Tool Tersimpan', value: String(favorites.length), accent: 'text-[#F6EFE2]' },
-                  { num: '04', label: 'Total Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#FF4D4D]' },
+                  { num: '01', label: 'Tools Siap Pakai', value: String(TOOLS_CATALOG.length), accent: 'text-[#0A0A0A]' },
+                  { num: '02', label: 'Kategori Lengkap', value: String(CATEGORIES.length - 1), accent: 'text-[#D61F26]' },
+                  { num: '03', label: 'Tool Tersimpan', value: String(favorites.length), accent: 'text-[#0A0A0A]' },
+                  { num: '04', label: 'Total Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#D61F26]' },
                 ].map((stat) => (
-                  <div key={stat.label} className="comic-panel p-5 flex flex-col justify-between gap-2">
-                    <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#8E8A80]">
+                  <div key={stat.label} className="manga-panel p-5 flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#52504A]">
                       <span>{stat.label}</span>
                       <span>{stat.num}</span>
                     </div>
@@ -512,19 +484,19 @@ export default function App() {
                 ))}
               </section>
 
-              {/* Popular Tools Comic Grid */}
+              {/* Popular Tools Grid */}
               <section className="space-y-5">
-                <div className="flex items-end justify-between gap-4 border-b-2 border-[#2A2D42] pb-3">
+                <div className="flex items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3">
                   <div>
-                    <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#F6EFE2]">
+                    <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A]">
                       Tools Andalan
                     </h2>
-                    <p className="text-sm text-[#D8CEBB] mt-0.5">Langsung pakai tanpa delay.</p>
+                    <p className="text-sm text-[#52504A] font-medium mt-0.5">Langsung pakai tanpa delay.</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setView('tools')}
-                    className="comic-btn-gold px-4 py-1.5 text-xs whitespace-nowrap cursor-pointer"
+                    className="manga-btn-ink px-4 py-1.5 text-xs whitespace-nowrap cursor-pointer"
                   >
                     Lihat semua ({TOOLS_CATALOG.length})
                   </button>
@@ -557,27 +529,27 @@ export default function App() {
             >
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div>
-                  <div className="inline-block bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] px-2.5 py-0.5 font-mono text-[11px] font-bold shadow-[2px_2px_0px_#0B0B10] mb-2">
+                  <div className="inline-block manga-stamp px-2.5 py-0.5 text-[11px] mb-2">
                     KATALOG LENGKAP
                   </div>
-                  <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#F6EFE2]">
+                  <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
                     Semua Tools ({filteredTools.length})
                   </h1>
                 </div>
 
                 <div className="relative w-full lg:w-80">
-                  <Search className="w-4 h-4 text-[#FFC93C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#0A0A0A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cari tool atau endpoint..."
-                    className="comic-input w-full pl-10 pr-4 py-2.5 text-sm font-medium"
+                    className="manga-input w-full pl-10 pr-4 py-2.5 text-sm font-medium"
                   />
                 </div>
               </div>
 
-              {/* Bold Tactile Category Filter Bar */}
+              {/* Category Filter Bar */}
               <div className="flex items-center gap-2 overflow-x-auto pb-2">
                 {CATEGORIES.map((cat) => {
                   const active = category === cat.id;
@@ -587,7 +559,7 @@ export default function App() {
                       type="button"
                       onClick={() => setCategory(cat.id)}
                       className={`px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                        active ? 'comic-btn-gold' : 'comic-btn-dark'
+                        active ? 'manga-btn-ink' : 'manga-btn-paper'
                       }`}
                     >
                       {cat.shortLabel}
@@ -597,15 +569,15 @@ export default function App() {
               </div>
 
               {filteredTools.length === 0 ? (
-                <div className="comic-panel p-12 text-center space-y-3">
-                  <p className="text-sm text-[#D8CEBB]">Tidak ada tool yang cocok dengan pencarian Anda.</p>
+                <div className="manga-panel p-12 text-center space-y-3">
+                  <p className="text-sm text-[#52504A] font-medium">Tidak ada tool yang cocok dengan pencarian Anda.</p>
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
                       setCategory('all');
                     }}
-                    className="comic-btn-gold px-5 py-2 text-xs cursor-pointer"
+                    className="manga-btn-ink px-5 py-2 text-xs cursor-pointer"
                   >
                     Reset Filter
                   </button>
@@ -654,18 +626,18 @@ export default function App() {
               className="space-y-10"
             >
               <section className="space-y-4">
-                <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#F6EFE2]">
+                <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
                   Tools Tersimpan
                 </h1>
                 {savedTools.length === 0 ? (
-                  <div className="comic-panel p-10 text-center space-y-4">
-                    <p className="text-sm text-[#D8CEBB]">
+                  <div className="manga-panel p-10 text-center space-y-4">
+                    <p className="text-sm text-[#52504A] font-medium">
                       Belum ada tool favorit. Klik ikon bookmark pada kartu tool mana pun untuk menyimpannya.
                     </p>
                     <button
                       type="button"
                       onClick={() => setView('tools')}
-                      className="comic-btn-gold px-5 py-2.5 text-xs cursor-pointer"
+                      className="manga-btn-ink px-5 py-2.5 text-xs cursor-pointer"
                     >
                       Pilih Tool Favorit
                     </button>
@@ -687,18 +659,18 @@ export default function App() {
               </section>
 
               <section className="space-y-4">
-                <h2 className="font-display text-2xl font-extrabold text-[#F6EFE2]">
+                <h2 className="font-display text-2xl text-[#0A0A0A]">
                   Riwayat Request Terakhir
                 </h2>
-                <div className="comic-panel overflow-hidden">
+                <div className="manga-panel overflow-hidden">
                   {logs.length === 0 ? (
-                    <div className="p-8 text-sm text-[#D8CEBB] text-center">
+                    <div className="p-8 text-sm text-[#52504A] text-center font-medium">
                       Riwayat akan muncul otomatis setelah Anda menjalankan endpoint API atau AI Studio.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
-                        <thead className="bg-[#0B0B10] text-xs font-mono text-[#FFC93C] border-b-2 border-[#FFC93C]">
+                        <thead className="bg-[#0A0A0A] text-xs font-mono text-[#FAF8F3] border-b-2 border-[#0A0A0A]">
                           <tr>
                             <th className="py-3 px-4 text-left font-bold">TOOL</th>
                             <th className="py-3 px-4 text-left font-bold">KATEGORI</th>
@@ -706,17 +678,17 @@ export default function App() {
                             <th className="py-3 px-4 text-right font-bold">LATENCY</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#2A2D42]">
+                        <tbody className="divide-y divide-[#0A0A0A]/15 bg-[#FFFFFF]">
                           {logs.map((log) => (
-                            <tr key={log.id}>
-                              <td className="py-2.5 px-4 font-semibold text-white whitespace-nowrap">{log.toolName}</td>
-                              <td className="py-2.5 px-4 text-xs text-[#D8CEBB] capitalize whitespace-nowrap">{log.category}</td>
+                            <tr key={log.id} className="hover:bg-[#F2EFE8]">
+                              <td className="py-2.5 px-4 font-bold text-[#0A0A0A] whitespace-nowrap">{log.toolName}</td>
+                              <td className="py-2.5 px-4 text-xs text-[#52504A] capitalize whitespace-nowrap">{log.category}</td>
                               <td className="py-2.5 px-4 text-xs font-bold whitespace-nowrap">
-                                <span className={log.status === 'ok' ? 'text-[#FFC93C]' : 'text-[#FF4D4D]'}>
+                                <span className={log.status === 'ok' ? 'text-[#0F7B53]' : 'text-[#D61F26]'}>
                                   {log.status === 'ok' ? 'Berhasil' : 'Gagal'}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-4 text-right font-mono text-xs text-[#F6EFE2] tabular-nums whitespace-nowrap">
+                              <td className="py-2.5 px-4 text-right font-mono text-xs text-[#0A0A0A] tabular-nums whitespace-nowrap">
                                 {log.latencyMs} ms
                               </td>
                             </tr>
@@ -738,20 +710,17 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <AboutDeveloperSection
-                videoUrl={videoUrl}
-                onSaveVideoUrl={handleSaveVideoUrl}
-              />
+              <AboutDeveloperSection />
             </motion.div>
           )}
         </AnimatePresence>
       </main>
 
-      {/* Bold Comic Footer */}
-      <footer className="border-t-[3px] border-[#0B0B10] bg-[#0B0B10] mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-[#D8CEBB]">
+      {/* Crisp Monochrome Manga Footer */}
+      <footer className="border-t-[3px] border-[#0A0A0A] bg-[#0A0A0A] mt-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-[#DCDAD2]">
           <div>
-            © 2026 <span className="text-[#FFC93C] font-bold">{DEVELOPER.name}</span> · GalaxyHub Tools &amp; API
+            © 2026 <span className="text-[#FAF8F3] font-bold">{DEVELOPER.name}</span> · GalaxyHub Tools &amp; API
           </div>
           <div className="flex flex-wrap items-center justify-center gap-5">
             {SOCIAL_LINKS.map((link) => (
@@ -760,7 +729,7 @@ export default function App() {
                 href={link.href}
                 target={link.id === 'email' ? undefined : '_blank'}
                 rel={link.id === 'email' ? undefined : 'noopener noreferrer'}
-                className="hover:text-[#FFC93C] underline-offset-4 hover:underline transition-colors whitespace-nowrap"
+                className="hover:text-[#FF6B6B] underline-offset-4 hover:underline transition-colors whitespace-nowrap"
               >
                 {link.label}
               </a>
@@ -796,14 +765,7 @@ function ToolCard({
   onOpen: (tool: ToolDef) => void;
 }) {
   const numStr = String(index).padStart(2, '0');
-  const accentColor =
-    tool.category === 'ai'
-      ? 'text-[#FF4D4D]'
-      : tool.category === 'downloader'
-      ? 'text-[#FFC93C]'
-      : tool.category === 'stalker'
-      ? 'text-[#2D6BFF]'
-      : 'text-[#D8CEBB]';
+  const isCrimsonCat = tool.category === 'ai' || tool.category === 'downloader';
 
   return (
     <div
@@ -816,17 +778,19 @@ function ToolCard({
           onOpen(tool);
         }
       }}
-      className="comic-card p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFC93C]"
+      className="manga-card p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D61F26]"
     >
       <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="font-mono text-[11px] font-bold flex items-center gap-2">
-              <span className="text-[#FFC93C]">#{numStr}</span>
-              <span aria-hidden="true" className="text-[#565A75]">/</span>
-              <span className={`uppercase ${accentColor}`}>{tool.category}</span>
+              <span className="text-[#0A0A0A]">CH.{numStr}</span>
+              <span aria-hidden="true" className="text-[#9E9B93]">·</span>
+              <span className={`uppercase ${isCrimsonCat ? 'text-[#D61F26]' : 'text-[#52504A]'}`}>
+                {tool.category}
+              </span>
             </div>
-            <h3 className="font-display text-lg font-extrabold text-[#F6EFE2] leading-snug">
+            <h3 className="font-display text-base sm:text-lg text-[#0A0A0A] leading-snug">
               {tool.name}
             </h3>
           </div>
@@ -839,23 +803,23 @@ function ToolCard({
             aria-label={isFavorite ? 'Hapus dari favorit' : 'Simpan favorit'}
             className={`p-1.5 border-2 transition-colors cursor-pointer shrink-0 ${
               isFavorite
-                ? 'bg-[#FFC93C] border-[#0B0B10] text-[#0B0B10]'
-                : 'bg-[#0F111A] border-[#2C2F44] text-[#8E8A80] hover:border-[#FFC93C] hover:text-[#FFC93C]'
+                ? 'bg-[#D61F26] border-[#0A0A0A] text-white'
+                : 'bg-[#FAF8F3] border-[#0A0A0A] text-[#52504A] hover:bg-[#0A0A0A] hover:text-white'
             }`}
           >
-            <Bookmark className={`w-3.5 h-3.5 ${isFavorite ? 'fill-[#0B0B10]' : ''}`} />
+            <Bookmark className={`w-3.5 h-3.5 ${isFavorite ? 'fill-white' : ''}`} />
           </button>
         </div>
-        <p className="text-xs text-[#C7BFAE] leading-relaxed line-clamp-2">
+        <p className="text-xs text-[#52504A] leading-relaxed line-clamp-2 font-medium">
           {tool.description}
         </p>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-[#2A2D42]">
-        <span className="font-mono text-[11px] text-[#8E8A80] truncate">{tool.unlimitedLabel}</span>
-        <span className="font-display text-xs font-extrabold text-[#FFC93C] inline-flex items-center gap-0.5 shrink-0">
+      <div className="flex items-center justify-between gap-2 text-xs pt-2.5 border-t border-[#0A0A0A]/20">
+        <span className="font-mono text-[11px] text-[#52504A] truncate">{tool.unlimitedLabel}</span>
+        <span className="font-display text-xs text-[#0A0A0A] inline-flex items-center gap-0.5 shrink-0">
           BUKA
-          <ArrowUpRight className="w-3.5 h-3.5" />
+          <ArrowUpRight className="w-3.5 h-3.5 text-[#D61F26]" />
         </span>
       </div>
     </div>

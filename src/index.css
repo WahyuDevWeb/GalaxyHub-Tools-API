@@ -2,37 +2,41 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-display: "Dela Gothic One", "Plus Jakarta Sans", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-ink: #0b0b10;
-  --color-panel: #151722;
-  --color-panel-soft: #1b1d2b;
-  --color-cream: #f6efe2;
-  --color-cream-muted: #d8cebb;
-  --color-gold: #ffc93c;
-  --color-cobalt: #2d6bff;
-  --color-vermilion: #ff4d4d;
+  --color-ink: #0a0a0a;
+  --color-paper: #faf8f3;
+  --color-sheet: #ffffff;
+  --color-tone: #eceae3;
+  --color-tone-deep: #d6d3c9;
+  --color-muted: #52504a;
+  --color-crimson: #d61f26;
+  --color-verified: #1d9bf0;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-    color-scheme: dark;
+    color-scheme: light;
   }
 
   body {
-    background-color: #0d0e14;
-    color: #f6efe2;
+    background-color: #faf8f3;
+    color: #0a0a0a;
     overflow-x: hidden;
   }
 
-  h1, h2, h3, h4, .font-display {
+  .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.015em;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
   }
 
   ::-webkit-scrollbar {
@@ -40,210 +44,335 @@
     height: 10px;
   }
   ::-webkit-scrollbar-track {
-    background: #0b0b10;
+    background: #eceae3;
+    border-left: 1px solid #0a0a0a;
   }
   ::-webkit-scrollbar-thumb {
-    background: #ffc93c;
-    border: 2px solid #0b0b10;
+    background: #0a0a0a;
+    border: 2px solid #eceae3;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #ffd966;
+    background: #d61f26;
   }
 }
 
-/* Ben-Day Comic Halftone Patterns */
-.halftone-dark {
-  background-image: radial-gradient(rgba(246, 239, 226, 0.14) 1.2px, transparent 1.2px);
-  background-size: 14px 14px;
+/* Authentic Japanese Manga Screentone (Ami-ten) Dot Patterns */
+.screentone-light {
+  background-image: radial-gradient(rgba(10, 10, 10, 0.14) 1px, transparent 1px);
+  background-size: 7px 7px;
 }
 
-.halftone-gold {
-  background-image: radial-gradient(rgba(255, 201, 60, 0.24) 1.4px, transparent 1.4px);
-  background-size: 12px 12px;
+.screentone-medium {
+  background-image: radial-gradient(rgba(10, 10, 10, 0.22) 1.15px, transparent 1.15px);
+  background-size: 6px 6px;
 }
 
+.screentone-dark {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  background-size: 7px 7px;
+}
+
+/* Subtle diagonal manga hatching */
+.manga-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(10, 10, 10, 0.06) 6px,
+    rgba(10, 10, 10, 0.06) 7px
+  );
+}
+
+/* Backward-compat halftone aliases */
 .halftone-light {
-  background-image: radial-gradient(rgba(11, 11, 16, 0.12) 1.2px, transparent 1.2px);
-  background-size: 10px 10px;
+  background-image: radial-gradient(rgba(10, 10, 10, 0.09) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+.halftone-dark {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+.halftone-gold {
+  background-image: radial-gradient(rgba(214, 31, 38, 0.14) 1px, transparent 1px);
+  background-size: 8px 8px;
 }
 
-/* Signature Rich Comic Collector Panels (crisp borders + hard ink drop shadows) */
-.comic-panel {
-  background: rgba(21, 23, 34, 0.92);
-  border: 2.5px solid #0b0b10;
-  box-shadow: 6px 6px 0px #0b0b10;
+/* Core Manga Tankōbon Panels — razor sharp gutters, pure ink drop shadows */
+.manga-panel {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2.5px solid #0a0a0a;
+  box-shadow: 5px 5px 0px #0a0a0a;
 }
 
-.comic-panel-gold {
-  background: rgba(21, 23, 34, 0.95);
-  border: 2.5px solid #ffc93c;
-  box-shadow: 7px 7px 0px #0b0b10;
+.manga-panel-ink {
+  background: #0a0a0a;
+  color: #faf8f3;
+  border: 2.5px solid #0a0a0a;
+  box-shadow: 6px 6px 0px #d61f26;
 }
 
-.comic-panel-cream {
-  background: #f6efe2;
-  color: #0b0b10;
-  border: 3px solid #0b0b10;
-  box-shadow: 8px 8px 0px #0b0b10;
+.manga-panel-tone {
+  background: #f2efe8;
+  color: #0a0a0a;
+  border: 2.5px solid #0a0a0a;
+  box-shadow: 5px 5px 0px #0a0a0a;
 }
 
-.comic-card {
-  background: rgba(22, 24, 36, 0.92);
-  border: 2px solid #2c2f44;
-  box-shadow: 4px 4px 0px #0b0b10;
-  transition: transform 130ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 130ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    border-color 130ms ease,
-    background-color 130ms ease;
+.manga-card {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #0a0a0a;
+  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 120ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
 
-.comic-card:hover {
-  background: #1c1f30;
-  border-color: #ffc93c;
+.manga-card:hover {
+  background: #faf8f3;
+  border-color: #0a0a0a;
   transform: translate(-2px, -2px);
-  box-shadow: 6px 6px 0px #ffc93c;
+  box-shadow: 6px 6px 0px #d61f26;
 }
 
-.comic-card:active {
+.manga-card:active {
   transform: translate(2px, 2px);
-  box-shadow: 2px 2px 0px #ffc93c;
+  box-shadow: 1px 1px 0px #0a0a0a;
 }
 
-/* Tactile Arcade/Press Buttons */
-.comic-btn-gold {
-  background: #ffc93c;
-  color: #0b0b10;
-  border: 2.5px solid #0b0b10;
-  box-shadow: 4px 4px 0px #0b0b10;
+/* Manga Hanko Stamp (small red seal mark) */
+.manga-stamp {
+  background: #d61f26;
+  color: #ffffff;
+  border: 2px solid #0a0a0a;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* Manga Buttons — sharp ink outlines, instant tactile press */
+.manga-btn-ink {
+  background: #0a0a0a;
+  color: #faf8f3;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #d61f26;
   font-weight: 700;
   transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
 }
 
-.comic-btn-gold:hover:not(:disabled) {
-  background: #ffd561;
+.manga-btn-ink:hover:not(:disabled) {
+  background: #1f1f1f;
   transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0px #0b0b10;
+  box-shadow: 5px 5px 0px #d61f26;
+}
+
+.manga-btn-ink:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0px #d61f26;
+}
+
+.manga-btn-paper {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2px solid #0a0a0a;
+  box-shadow: 3px 3px 0px #0a0a0a;
+  font-weight: 700;
+  transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
+}
+
+.manga-btn-paper:hover:not(:disabled) {
+  background: #eceae3;
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0px #0a0a0a;
+}
+
+.manga-btn-paper:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #0a0a0a;
+}
+
+.manga-btn-crimson {
+  background: #d61f26;
+  color: #ffffff;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #0a0a0a;
+  font-weight: 700;
+  transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
+}
+
+.manga-btn-crimson:hover:not(:disabled) {
+  background: #e32c33;
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px #0a0a0a;
+}
+
+.manga-btn-crimson:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0px #0a0a0a;
+}
+
+/* Manga Sharp Ink Inputs */
+.manga-input {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2px solid #0a0a0a;
+  transition: box-shadow 120ms ease, border-color 120ms ease;
+}
+
+.manga-input:focus {
+  outline: none;
+  border-color: #0a0a0a;
+  box-shadow: 3px 3px 0px #d61f26;
+}
+
+.manga-input::placeholder {
+  color: #77746d;
+}
+
+/* Backward-compat aliases so every modal & legacy control seamlessly matches Manga Ink-on-Paper */
+.comic-panel {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2.5px solid #0a0a0a;
+  box-shadow: 5px 5px 0px #0a0a0a;
+}
+
+.comic-panel-gold {
+  background: #0a0a0a;
+  color: #faf8f3;
+  border: 2.5px solid #0a0a0a;
+  box-shadow: 6px 6px 0px #d61f26;
+}
+
+.comic-panel-cream {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 3px solid #0a0a0a;
+  box-shadow: 7px 7px 0px #0a0a0a;
+}
+
+.comic-card {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #0a0a0a;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.comic-card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0px #d61f26;
+}
+
+.comic-btn-gold {
+  background: #0a0a0a;
+  color: #faf8f3;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #d61f26;
+  font-weight: 700;
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+.comic-btn-gold:hover:not(:disabled) {
+  background: #1f1f1f;
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px #d61f26;
 }
 
 .comic-btn-gold:active:not(:disabled) {
   transform: translate(3px, 3px);
-  box-shadow: 1px 1px 0px #0b0b10;
+  box-shadow: 1px 1px 0px #d61f26;
 }
 
 .comic-btn-cobalt {
-  background: #2d6bff;
+  background: #d61f26;
   color: #ffffff;
-  border: 2.5px solid #0b0b10;
-  box-shadow: 4px 4px 0px #0b0b10;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #0a0a0a;
   font-weight: 700;
-  transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
-}
-
-.comic-btn-cobalt:hover:not(:disabled) {
-  background: #3f7bff;
-  transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0px #0b0b10;
-}
-
-.comic-btn-cobalt:active:not(:disabled) {
-  transform: translate(3px, 3px);
-  box-shadow: 1px 1px 0px #0b0b10;
-}
-
-.comic-btn-dark {
-  background: #1a1c2b;
-  color: #f6efe2;
-  border: 2px solid #0b0b10;
-  box-shadow: 3px 3px 0px #0b0b10;
-  font-weight: 600;
-  transition: transform 100ms ease, box-shadow 100ms ease, border-color 120ms ease;
-}
-
-.comic-btn-dark:hover:not(:disabled) {
-  border-color: #ffc93c;
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0px #0b0b10;
-}
-
-.comic-btn-dark:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0px #0b0b10;
-}
-
-/* Sharp Comic Inputs */
-.comic-input {
-  background: #0f111a;
-  color: #f6efe2;
-  border: 2px solid #353852;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.comic-input:focus {
-  outline: none;
-  border-color: #ffc93c;
-  box-shadow: 3px 3px 0px #ffc93c;
-}
-
-.comic-input-light {
-  background: #fffdf8;
-  color: #0b0b10;
-  border: 2.5px solid #0b0b10;
   transition: transform 100ms ease, box-shadow 100ms ease;
 }
 
-.comic-input-light:focus {
+.comic-btn-cobalt:hover:not(:disabled) {
+  background: #e32c33;
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px #0a0a0a;
+}
+
+.comic-btn-dark {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2px solid #0a0a0a;
+  box-shadow: 3px 3px 0px #0a0a0a;
+  font-weight: 700;
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+.comic-btn-dark:hover:not(:disabled) {
+  background: #eceae3;
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0px #0a0a0a;
+}
+
+.comic-input, .comic-input-light {
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 2px solid #0a0a0a;
+}
+
+.comic-input:focus, .comic-input-light:focus {
   outline: none;
-  box-shadow: 4px 4px 0px #2d6bff;
+  box-shadow: 3px 3px 0px #d61f26;
 }
 
-.comic-input-light::placeholder {
-  color: #6f6a60;
-}
-
-/* Backward-compat aliases inside inner runner views */
+/* ToolRunnerModal dark-ink interior contrast (preserves inner slate/cyan readability inside a black-framed Manga console) */
 .glass-panel {
-  background: rgba(21, 23, 34, 0.94);
-  border: 2.5px solid #0b0b10;
-  box-shadow: 6px 6px 0px #0b0b10;
+  background: #141414;
+  color: #f5f3ee;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #0a0a0a;
 }
 
 .glass-panel-strong {
-  background: #141622;
-  border: 3px solid #ffc93c;
-  box-shadow: 8px 8px 0px #0b0b10;
+  background: #111111;
+  color: #f5f3ee;
+  border: 3px solid #0a0a0a;
+  box-shadow: 8px 8px 0px #d61f26;
 }
 
 .glass-input {
-  background: #0f111a;
-  color: #f6efe2;
-  border: 2px solid #353852;
+  background: #1a1a1a;
+  color: #faf8f3;
+  border: 2px solid #3a3a3a;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .glass-input:focus {
   outline: none;
-  border-color: #ffc93c;
-  box-shadow: 3px 3px 0px #ffc93c;
+  border-color: #faf8f3;
+  box-shadow: 3px 3px 0px #d61f26;
 }
 
 .neon-cta {
-  background: #ffc93c;
-  color: #0b0b10;
-  border: 2.5px solid #0b0b10;
-  box-shadow: 4px 4px 0px #0b0b10;
+  background: #d61f26;
+  color: #ffffff;
+  border: 2px solid #0a0a0a;
+  box-shadow: 4px 4px 0px #0a0a0a;
   font-weight: 700;
   transition: transform 100ms ease, box-shadow 100ms ease, background-color 120ms ease;
 }
 
 .neon-cta:hover:not(:disabled) {
-  background: #ffd561;
+  background: #e62b32;
   transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0px #0b0b10;
+  box-shadow: 5px 5px 0px #0a0a0a;
 }
 
 .neon-cta:active:not(:disabled) {
   transform: translate(3px, 3px);
-  box-shadow: 1px 1px 0px #0b0b10;
+  box-shadow: 1px 1px 0px #0a0a0a;
 }
 
 .tabular-nums {
@@ -251,24 +380,24 @@
 }
 
 /* Safe rendered markdown */
-.markdown-prose h1 { font-family: var(--font-display); font-size: 1.5rem; font-weight: 800; margin: 1rem 0 0.5rem; color: #ffc93c; }
-.markdown-prose h2 { font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; margin: 0.9rem 0 0.4rem; color: #f6efe2; }
-.markdown-prose h3 { font-size: 1.05rem; font-weight: 700; margin: 0.75rem 0 0.35rem; color: #d8cebb; }
-.markdown-prose p { margin: 0.45rem 0; line-height: 1.65; color: #e9e1d2; }
-.markdown-prose ul, .markdown-prose ol { margin: 0.5rem 0 0.5rem 1.25rem; color: #e9e1d2; }
+.markdown-prose h1 { font-family: var(--font-display); font-size: 1.4rem; margin: 1rem 0 0.5rem; color: #faf8f3; }
+.markdown-prose h2 { font-size: 1.2rem; font-weight: 800; margin: 0.9rem 0 0.4rem; color: #faf8f3; }
+.markdown-prose h3 { font-size: 1.05rem; font-weight: 700; margin: 0.75rem 0 0.35rem; color: #d6d3c9; }
+.markdown-prose p { margin: 0.45rem 0; line-height: 1.65; color: #eceae3; }
+.markdown-prose ul, .markdown-prose ol { margin: 0.5rem 0 0.5rem 1.25rem; color: #eceae3; }
 .markdown-prose ul { list-style-type: disc; }
 .markdown-prose ol { list-style-type: decimal; }
-.markdown-prose code { font-family: var(--font-mono); background: #0b0b10; border: 1px solid #2e324a; padding: 0.12rem 0.35rem; border-radius: 0.25rem; font-size: 0.85em; color: #ffc93c; }
-.markdown-prose pre { background: #0b0b10; border: 2px solid #2e324a; padding: 0.9rem 1rem; border-radius: 0.5rem; overflow-x: auto; margin: 0.65rem 0; }
-.markdown-prose pre code { background: transparent; border: 0; padding: 0; color: #f6efe2; }
-.markdown-prose a { color: #ffc93c; text-decoration: underline; }
-.markdown-prose blockquote { border-left: 3px solid #ffc93c; padding-left: 0.85rem; color: #d8cebb; margin: 0.6rem 0; }
+.markdown-prose code { font-family: var(--font-mono); background: #0a0a0a; border: 1px solid #3a3a3a; padding: 0.12rem 0.35rem; font-size: 0.85em; color: #ff6b6b; }
+.markdown-prose pre { background: #0a0a0a; border: 2px solid #3a3a3a; padding: 0.9rem 1rem; overflow-x: auto; margin: 0.65rem 0; }
+.markdown-prose pre code { background: transparent; border: 0; padding: 0; color: #faf8f3; }
+.markdown-prose a { color: #ff6b6b; text-decoration: underline; }
+.markdown-prose blockquote { border-left: 3px solid #d61f26; padding-left: 0.85rem; color: #d6d3c9; margin: 0.6rem 0; }
 .markdown-prose table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; font-size: 0.875rem; }
-.markdown-prose th, .markdown-prose td { border: 1.5px solid #2e324a; padding: 0.45rem 0.65rem; text-align: left; }
-.markdown-prose th { background: #1c1f30; color: #ffc93c; }
+.markdown-prose th, .markdown-prose td { border: 1.5px solid #3a3a3a; padding: 0.45rem 0.65rem; text-align: left; }
+.markdown-prose th { background: #1f1f1f; color: #faf8f3; }
 
 @media (prefers-reduced-motion: reduce) {
-  .comic-card, .comic-btn-gold, .comic-btn-cobalt, .comic-btn-dark, .neon-cta {
+  .manga-card, .manga-btn-ink, .manga-btn-paper, .manga-btn-crimson, .comic-card, .comic-btn-gold, .comic-btn-cobalt, .comic-btn-dark, .neon-cta {
     transition: none;
   }
 }

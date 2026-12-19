@@ -1446,15 +1446,15 @@ export function ToolRunnerModal({
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="comic-panel-gold w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+            className="glass-panel-strong w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="px-6 py-4 bg-[#0B0B10] border-b-[2.5px] border-[#FFC93C] flex items-center justify-between gap-4 shrink-0">
+            <div className="px-6 py-4 bg-[#0A0A0A] border-b-[2.5px] border-[#D61F26] flex items-center justify-between gap-4 shrink-0">
               <div className="min-w-0">
-                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#F6EFE2] truncate">
+                <h2 className="font-display text-lg sm:text-xl text-[#FAF8F3] truncate">
                   {tool.name}
                 </h2>
-                <p className="font-mono text-[11px] text-[#FFC93C] truncate mt-0.5">{tool.unlimitedLabel} · {tool.mode === 'client' ? 'Lokal Instan' : tool.endpoint}</p>
+                <p className="font-mono text-[11px] text-[#DCDAD2] truncate mt-0.5">{tool.unlimitedLabel} · {tool.mode === 'client' ? 'Lokal Instan' : tool.endpoint}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -1463,17 +1463,17 @@ export function ToolRunnerModal({
                   aria-label="Simpan favorit"
                   className={`p-2 border-2 transition-colors cursor-pointer ${
                     isFavorite
-                      ? 'bg-[#FFC93C] border-[#0B0B10] text-[#0B0B10]'
-                      : 'bg-[#1A1C2B] border-[#353852] text-[#D8CEBB] hover:border-[#FFC93C]'
+                      ? 'bg-[#D61F26] border-[#FAF8F3] text-white'
+                      : 'bg-[#1C1C1C] border-[#404040] text-[#DCDAD2] hover:border-[#FAF8F3]'
                   }`}
                 >
-                  <Bookmark className={`w-4 h-4 ${isFavorite ? 'fill-[#0B0B10]' : ''}`} />
+                  <Bookmark className={`w-4 h-4 ${isFavorite ? 'fill-white' : ''}`} />
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Tutup"
-                  className="p-2 bg-[#1A1C2B] border-2 border-[#353852] text-[#F6EFE2] hover:border-[#FF4D4D] hover:text-[#FF4D4D] cursor-pointer"
+                  className="p-2 bg-[#1C1C1C] border-2 border-[#404040] text-[#FAF8F3] hover:border-[#D61F26] hover:text-[#FF6B6B] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1482,12 +1482,12 @@ export function ToolRunnerModal({
 
             {/* Tabs (for server endpoints) */}
             {tool.mode !== 'client' && (
-              <div className="px-6 pt-3 flex items-center gap-2 bg-[#10121C] border-b-2 border-[#2A2D42] shrink-0">
+              <div className="px-6 pt-3 flex items-center gap-2 bg-[#141414] border-b-2 border-[#2D2D2D] shrink-0">
                 <button
                   type="button"
                   onClick={() => setTab('run')}
                   className={`pb-2.5 px-3 text-xs font-bold border-b-[3px] transition-colors cursor-pointer ${
-                    tab === 'run' ? 'border-[#FFC93C] text-[#FFC93C]' : 'border-transparent text-[#D8CEBB] hover:text-white'
+                    tab === 'run' ? 'border-[#D61F26] text-[#FAF8F3]' : 'border-transparent text-[#A8A6A0] hover:text-white'
                   }`}
                 >
                   Coba Langsung
@@ -1496,7 +1496,7 @@ export function ToolRunnerModal({
                   type="button"
                   onClick={() => setTab('snippet')}
                   className={`pb-2.5 px-3 text-xs font-bold border-b-[3px] transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                    tab === 'snippet' ? 'border-[#FFC93C] text-[#FFC93C]' : 'border-transparent text-[#D8CEBB] hover:text-white'
+                    tab === 'snippet' ? 'border-[#D61F26] text-[#FAF8F3]' : 'border-transparent text-[#A8A6A0] hover:text-white'
                   }`}
                 >
                   <Code2 className="w-3.5 h-3.5" />
@@ -1506,7 +1506,7 @@ export function ToolRunnerModal({
             )}
 
             {/* Body */}
-            <div ref={bodyScrollRef} className="p-6 overflow-y-auto space-y-5 flex-1">
+            <div ref={bodyScrollRef} className="p-6 overflow-y-auto space-y-5 flex-1 bg-[#111111]">
               <p className="text-sm text-slate-300 leading-relaxed">{tool.description}</p>
 
               {tab === 'run' && (

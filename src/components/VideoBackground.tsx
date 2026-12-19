@@ -1,35 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { ASSETS } from '../data/developer';
-
-interface VideoBackgroundProps {
-  videoUrl?: string;
-}
+import { useEffect, useRef } from 'react';
 
 /**
- * Mandatory MP4 Video Background engine.
- * Plays an auto-looping muted MP4 stream (user URL, uploaded local MP4 blob, or /bg.mp4).
- * When no MP4 source is reachable yet, falls back to a live animated kinetic comic canvas (never a static image).
+ * Authentic Japanese Manga screentone (ami-ten) & subtle diagonal speedline background canvas.
+ * Pure Sumi-e ink on crisp tankobon newsprint paper (#FAF8F3) — lightweight, zero delay, zero pop-comic colors.
  */
-export function VideoBackground({ videoUrl }: VideoBackgroundProps) {
+export function VideoBackground() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [videoReady, setVideoReady] = useState(false);
-  const [videoFailed, setVideoFailed] = useState(false);
 
-  const activeSrc = (videoUrl && videoUrl.trim()) || ASSETS.defaultVideoBg;
-
-  useEffect(() => {
-    setVideoReady(false);
-    setVideoFailed(false);
-    if (videoRef.current) {
-      videoRef.current.load();
-    }
-  }, [activeSrc]);
-
-  // Kinetic comic halftone + diagonal speedline motion canvas fallback (when MP4 isn't loaded yet)
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || videoReady) return;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -44,58 +24,77 @@ export function VideoBackground({ videoUrl }: VideoBackgroundProps) {
     };
     window.addEventListener('resize', onResize);
 
-    const blocks = Array.from({ length: 18 }, () => ({
+    const lines = Array.from({ length: 22 }, () => ({
       x: Math.random() * w,
       y: Math.random() * h,
-      speed: Math.random() * 0.65 + 0.25,
-      len: Math.random() * 140 + 60,
-      thick: Math.random() * 2 + 1,
-      color: Math.random() > 0.72 ? 'rgba(255,201,60,0.16)' : Math.random() > 0.5 ? 'rgba(45,107,255,0.14)' : 'rgba(246,239,226,0.06)',
+      speed: Math.random() * 0.5 + 0.18,
+      len: Math.random() * 170 + 70,
+      thick: Math.random() * 1.1 + 0.4,
+      alpha: Math.random() * 0.08 + 0.03,
     }));
 
     const renderFrame = (time: number) => {
-      ctx.fillStyle = '#0D0E14';
+      // Crisp tankobon newsprint paper base
+      ctx.fillStyle = '#FAF8F3';
       ctx.fillRect(0, 0, w, h);
 
-      // Bold subtle halftone grid wave
-      const spacing = 36;
-      const offsetX = reduced ? 0 : (time * 0.014) % spacing;
-      const offsetY = reduced ? 0 : (time * 0.009) % spacing;
+      // Subtle drifting screentone halftone dot grid
+      const spacing = 22;
+      const offsetX = reduced ? 0 : (time * 0.008) % spacing;
+      const offsetY = reduced ? 0 : (time * 0.005) % spacing;
 
       for (let gx = -spacing + offsetX; gx < w + spacing; gx += spacing) {
         for (let gy = -spacing + offsetY; gy < h + spacing; gy += spacing) {
-          const dist = Math.hypot(gx - w * 0.5, gy - h * 0.45);
-          const pulse = reduced ? 1 : Math.sin(dist * 0.007 - time * 0.0018) * 0.5 + 0.5;
-          const r = 1.2 + pulse * 1.9;
+          const edge = Math.min(gx / w, (w - gx) / w, gy / h, (h - gy) / h);
+          const tone = Math.max(0.18, 1 - edge * 2.2);
           ctx.beginPath();
-          ctx.arc(gx, gy, r, 0, Math.PI * 2);
-          ctx.fillStyle = pulse > 0.78 ? 'rgba(255, 201, 60, 0.14)' : 'rgba(246, 239, 226, 0.055)';
+          ctx.arc(gx, gy, 0.8 + tone * 0.9, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(10, 10, 10, ${(0.04 + tone * 0.07).toFixed(3)})`;
           ctx.fill();
         }
       }
 
-      // Diagonal manga/comic speed lines moving smoothly
-      for (const b of blocks) {
+      // Delicate diagonal Japanese manga speedlines (kōka-sen)
+      for (const l of lines) {
         if (!reduced) {
-          b.x += b.speed * 1.6;
-          b.y -= b.speed * 0.9;
-          if (b.x - b.len > w || b.y + b.len < 0) {
-            b.x = -b.len - Math.random() * 120;
-            b.y = Math.random() * (h + 200);
+          l.x += l.speed * 1.1;
+          l.y -= l.speed * 0.6;
+          if (l.x - l.len > w || l.y + l.len < 0) {
+            l.x = -l.len - Math.random() * 140;
+            l.y = Math.random() * (h + 220);
           }
         }
-        ctx.strokeStyle = b.color;
-        ctx.lineWidth = b.thick;
+        ctx.strokeStyle = `rgba(10, 10, 10, ${l.alpha.toFixed(3)})`;
+        ctx.lineWidth = l.thick;
         ctx.beginPath();
-        ctx.moveTo(b.x, b.y);
-        ctx.lineTo(b.x + b.len, b.y - b.len * 0.56);
+        ctx.moveTo(l.x, l.y);
+        ctx.lineTo(l.x + l.len, l.y - l.len * 0.54);
         ctx.stroke();
       }
 
-      // Crisp geometric corner frame ticks (graphic print registration marks)
-      ctx.strokeStyle = 'rgba(255, 201, 60, 0.12)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(18, 18, w - 36, h - 36);
+      // Print registration corner crop marks (authentic Japanese manga page bleed guides)
+      ctx.strokeStyle = 'rgba(10, 10, 10, 0.14)';
+      ctx.lineWidth = 1;
+      const pad = 16;
+      const tick = 18;
+      // Top-left
+      ctx.beginPath();
+      ctx.moveTo(pad, pad + tick);
+      ctx.lineTo(pad, pad);
+      ctx.lineTo(pad + tick, pad);
+      // Top-right
+      ctx.moveTo(w - pad - tick, pad);
+      ctx.lineTo(w - pad, pad);
+      ctx.lineTo(w - pad, pad + tick);
+      // Bottom-left
+      ctx.moveTo(pad, h - pad - tick);
+      ctx.lineTo(pad, h - pad);
+      ctx.lineTo(pad + tick, h - pad);
+      // Bottom-right
+      ctx.moveTo(w - pad - tick, h - pad);
+      ctx.lineTo(w - pad, h - pad);
+      ctx.lineTo(w - pad, h - pad - tick);
+      ctx.stroke();
 
       if (!reduced) {
         rafId = requestAnimationFrame(renderFrame);
@@ -107,46 +106,11 @@ export function VideoBackground({ videoUrl }: VideoBackgroundProps) {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
     };
-  }, [videoReady]);
+  }, []);
 
   return (
-    <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none bg-[#0D0E14]">
-      {/* Dynamic kinetic comic canvas active until MP4 stream begins playing */}
-      {!videoReady && (
-        <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
-      )}
-
-      {/* Mandatory HTML5 MP4 Video Background */}
-      {!videoFailed && (
-        <video
-          ref={videoRef}
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="auto"
-          onCanPlay={() => setVideoReady(true)}
-          onError={() => {
-            setVideoReady(false);
-            setVideoFailed(true);
-          }}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
-            videoReady ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          <source src={activeSrc} type="video/mp4" />
-        </video>
-      )}
-
-      {/* Subtle calibrated ink contrast scrim so comic panels & text remain razor sharp */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background: videoReady
-            ? 'linear-gradient(180deg, rgba(11,11,16,0.48) 0%, rgba(11,11,16,0.56) 55%, rgba(11,11,16,0.72) 100%)'
-            : 'linear-gradient(180deg, rgba(11,11,16,0.12) 0%, rgba(11,11,16,0.32) 100%)',
-        }}
-      />
+    <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none bg-[#FAF8F3]">
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
     </div>
   );
 }

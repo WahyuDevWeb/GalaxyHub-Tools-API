@@ -1,5 +1,5 @@
 export const ASSETS = {
-  comicAuthPoster: '/src/assets/images/comic_auth_poster_1797704591145.jpg',
+  comicAuthPoster: '/src/assets/images/manga_auth_cover_1797707637533.jpg',
   developerAvatar: 'https://files.catbox.moe/kx3cl3.jpg',
   developerAvatarFallback: '/src/assets/images/comic_wahyu_avatar_1797704589671.jpg',
   defaultVideoBg: '/bg.mp4',

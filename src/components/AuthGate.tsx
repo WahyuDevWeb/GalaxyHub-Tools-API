@@ -87,6 +87,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     try {
       const resp = await fetch('/api/auth/send-otp', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
@@ -122,6 +123,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     try {
       const resp = await fetch('/api/auth/verify-otp', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
@@ -152,6 +154,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     try {
       const resp = await fetch('/api/auth/login', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim(),
@@ -216,9 +219,9 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
       type="button"
       onClick={handleGoogleLogin}
       disabled={googleLoading}
-      className="comic-btn-cobalt w-full py-3 px-4 text-sm flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
+      className="manga-btn-ink w-full py-3 px-4 text-sm flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
     >
-      <span className="bg-white rounded-sm p-1 flex items-center justify-center shrink-0">
+      <span className="bg-white p-1 flex items-center justify-center shrink-0">
         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
           <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
           <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z" />
@@ -244,44 +247,44 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             transition={{ duration: 0.24 }}
             className="flex flex-col items-center px-4 pb-16"
           >
-            {/* Opening Comic Cover Poster */}
+            {/* Opening Japanese Manga Tankōbon Cover */}
             <div className="w-full min-h-[100svh] flex flex-col items-center justify-center py-8 gap-6">
-              <div className="w-full max-w-[460px] lg:max-w-[520px] relative min-h-[520px] sm:min-h-[580px] overflow-hidden border-[3px] border-[#0B0B10] shadow-[10px_10px_0px_#0B0B10] bg-[#141622] flex flex-col justify-between">
+              <div className="w-full max-w-[460px] lg:max-w-[500px] relative min-h-[540px] sm:min-h-[600px] overflow-hidden border-[3px] border-[#0A0A0A] shadow-[10px_10px_0px_#0A0A0A] bg-[#FAF8F3] flex flex-col justify-between">
                 <img
                   src={ASSETS.comicAuthPoster}
-                  alt="GalaxyHub Graphic Novel Cover"
+                  alt="GalaxyHub Japanese Manga Cover"
                   referrerPolicy="no-referrer"
                   className="absolute inset-0 w-full h-full object-cover"
                 />
 
-                {/* Top comic banner */}
-                <div className="relative z-10 p-5 sm:p-7 flex items-center justify-between gap-3">
-                  <span className="inline-block bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] shadow-[3px_3px_0px_#0B0B10] px-3.5 py-1.5 font-display text-lg sm:text-xl font-extrabold tracking-tight">
+                {/* Top manga masthead */}
+                <div className="relative z-10 p-5 sm:p-6 flex items-center justify-between gap-3">
+                  <span className="inline-block bg-[#0A0A0A] text-[#FAF8F3] border-2 border-[#FAF8F3] shadow-[4px_4px_0px_#D61F26] px-3.5 py-1.5 font-display text-base sm:text-lg tracking-tight">
                     GALAXYHUB
                   </span>
-                  <span className="bg-[#0B0B10] text-[#F6EFE2] border-2 border-[#F6EFE2]/35 px-3 py-1.5 font-mono text-xs font-bold">
-                    ED. 01
+                  <span className="manga-stamp px-2.5 py-1 text-xs">
+                    VOL. 01
                   </span>
                 </div>
 
-                {/* Bottom bold caption plate */}
-                <div className="relative z-10 m-5 sm:m-7 p-6 sm:p-7 bg-[#0B0B10]/92 border-2 border-[#FFC93C] shadow-[5px_5px_0px_#FFC93C]">
-                  <h1 className="font-display text-3xl sm:text-[2.25rem] font-extrabold leading-[1.06] text-[#F6EFE2]">
+                {/* Bottom stark sumi-ink narrative caption box */}
+                <div className="relative z-10 m-5 sm:m-6 p-5 sm:p-6 bg-[#0A0A0A]/94 border-2 border-[#FAF8F3] shadow-[5px_5px_0px_#D61F26]">
+                  <h1 className="font-display text-2xl sm:text-[1.9rem] leading-[1.15] text-[#FAF8F3]">
                     68+ Tools Digital &amp; REST API dalam Satu Markas.
                   </h1>
-                  <p className="text-xs sm:text-sm text-[#D8CEBB] mt-3 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[#DCDAD2] mt-3 leading-relaxed">
                     Downloader, AI Studio, Stalker, Islami, Anime, Info &amp; Developer Tools. Wajib verifikasi email asli sebelum masuk.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Clean CTA directly below the opening cover */}
-            <div className="w-full max-w-[460px] lg:max-w-[520px] comic-panel-gold p-6 sm:p-7 text-center space-y-3.5">
+            {/* Clean CTA directly below the opening manga cover */}
+            <div className="w-full max-w-[460px] lg:max-w-[500px] manga-panel p-6 text-center space-y-3">
               <button
                 type="button"
                 onClick={() => navigateScreen('register')}
-                className="comic-btn-gold w-full py-3.5 px-6 text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="manga-btn-crimson w-full py-3.5 px-6 text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>Lanjut Daftar Akun</span>
                 <ArrowRight className="w-4 h-4" />
@@ -289,7 +292,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
               <button
                 type="button"
                 onClick={() => navigateScreen('login')}
-                className="comic-btn-dark w-full py-2.5 px-6 text-xs cursor-pointer"
+                className="manga-btn-paper w-full py-2.5 px-6 text-xs cursor-pointer"
               >
                 Sudah punya akun? Masuk
               </button>
@@ -310,35 +313,35 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
               <button
                 type="button"
                 onClick={() => navigateScreen('intro')}
-                className="comic-btn-dark px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="manga-btn-paper px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <ArrowLeft className="w-3.5 h-3.5 text-[#FFC93C]" />
+                <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Kembali</span>
               </button>
-              <span className="inline-block bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] shadow-[3px_3px_0px_#0B0B10] px-2.5 py-0.5 font-display text-sm font-extrabold">
+              <span className="bg-[#0A0A0A] text-[#FAF8F3] px-2.5 py-1 font-display text-xs shadow-[3px_3px_0px_#D61F26]">
                 GALAXYHUB
               </span>
             </div>
 
-            <div className="w-full max-w-[480px] comic-panel-cream halftone-light p-7 sm:p-10 space-y-5">
-              <div className="space-y-1.5">
-                <div className="font-mono text-[11px] font-bold text-[#2D6BFF] tracking-wider uppercase">
+            <div className="w-full max-w-[480px] manga-panel screentone-light p-7 sm:p-10 space-y-5">
+              <div className="space-y-1.5 bg-[#FFFFFF] p-4 border-2 border-[#0A0A0A]">
+                <div className="font-mono text-[11px] font-bold text-[#D61F26] tracking-wider uppercase">
                   Halaman Pendaftaran
                 </div>
-                <h2 className="font-display text-3xl font-extrabold text-[#0B0B10] leading-tight">
+                <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A] leading-tight">
                   Daftar Akun Baru
                 </h2>
-                <p className="text-sm text-[#4A463E]">
+                <p className="text-xs sm:text-sm text-[#52504A]">
                   Terima kode 6 digit asli di inbox email Anda atau daftar instan lewat Google.
                 </p>
               </div>
 
               {renderGoogleButton()}
 
-              <div className="flex items-center gap-3 font-mono text-[11px] font-bold text-[#6B6458]">
-                <div className="h-[2px] flex-1 bg-[#0B0B10]/20" />
+              <div className="flex items-center gap-3 font-mono text-[11px] font-bold text-[#52504A]">
+                <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
                 <span>ATAU DAFTAR EMAIL</span>
-                <div className="h-[2px] flex-1 bg-[#0B0B10]/20" />
+                <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
               </div>
 
               <AnimatePresence mode="wait">
@@ -364,7 +367,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     />
 
                     <div className="space-y-1">
-                      <label htmlFor="reg-name" className="block text-xs font-bold text-[#0B0B10]">
+                      <label htmlFor="reg-name" className="block text-xs font-bold text-[#0A0A0A]">
                         Nama Lengkap
                       </label>
                       <input
@@ -373,42 +376,42 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="Contoh: Wahyu Ramadhan"
-                        className="comic-input-light w-full px-3.5 py-2.5 text-sm font-medium"
+                        className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
                         required
                       />
                     </div>
 
                     <div className="space-y-1">
-                      <label htmlFor="reg-email" className="block text-xs font-bold text-[#0B0B10]">
+                      <label htmlFor="reg-email" className="block text-xs font-bold text-[#0A0A0A]">
                         Alamat Email Aktif
                       </label>
                       <div className="relative">
-                        <Mail className="w-4 h-4 text-[#0B0B10]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Mail className="w-4 h-4 text-[#0A0A0A]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           id="reg-email"
                           type="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="nama@email.com"
-                          className="comic-input-light w-full pl-10 pr-3.5 py-2.5 text-sm font-medium"
+                          className="manga-input w-full pl-10 pr-3.5 py-2.5 text-sm font-medium"
                           required
                         />
                       </div>
                     </div>
 
                     {serverStatus && !serverStatus.emailProviderConfigured && (
-                      <div className="border-2 border-[#0B0B10] bg-[#FFE7A0] px-3.5 py-2.5 text-xs text-[#0B0B10] leading-relaxed font-medium shadow-[3px_3px_0px_#0B0B10]">
+                      <div className="border-2 border-[#0A0A0A] bg-[#F2EFE8] px-3.5 py-2.5 text-xs text-[#0A0A0A] leading-relaxed font-medium">
                         OTP email siap dipakai setelah <code className="font-mono font-bold">RESEND_API_KEY</code> atau <code className="font-mono font-bold">SMTP_*</code> diisi di Vercel / Secrets. Untuk akses cepat sekarang, tekan tombol <strong>Masuk dengan Google</strong> di atas.
                       </div>
                     )}
 
                     {error && (
-                      <div className="border-2 border-[#0B0B10] bg-[#FF4D4D] text-white px-3.5 py-2.5 text-xs font-semibold shadow-[3px_3px_0px_#0B0B10]">
+                      <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-semibold">
                         {error}
                       </div>
                     )}
                     {notice && (
-                      <div className="border-2 border-[#0B0B10] bg-[#0B0B10] text-[#FFC93C] px-3.5 py-2.5 text-xs font-semibold">
+                      <div className="border-2 border-[#0A0A0A] bg-[#0A0A0A] text-[#FAF8F3] px-3.5 py-2.5 text-xs font-semibold">
                         {notice}
                       </div>
                     )}
@@ -416,7 +419,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     <button
                       type="submit"
                       disabled={loading}
-                      className="comic-btn-gold w-full py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      className="manga-btn-crimson w-full py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                     >
                       <span>{loading ? 'Mengirim Kode...' : 'Kirim Kode 6 Digit ke Email'}</span>
                       <ArrowRight className="w-4 h-4" />
@@ -432,7 +435,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     onSubmit={handleVerifyOtp}
                     className="space-y-4"
                   >
-                    <div className="text-xs font-semibold text-[#0B0B10] flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[#0A0A0A] flex items-center justify-between gap-2 bg-[#FFFFFF] px-3 py-2 border-2 border-[#0A0A0A]">
                       <span className="truncate">Ke: {email}</span>
                       <button
                         type="button"
@@ -441,7 +444,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                           setOtpDigits(['', '', '', '', '', '']);
                           setError('');
                         }}
-                        className="text-[#2D6BFF] underline shrink-0 cursor-pointer"
+                        className="text-[#D61F26] underline shrink-0 cursor-pointer"
                       >
                         Ganti
                       </button>
@@ -461,30 +464,30 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                           onChange={(e) => handleOtpChange(i, e.target.value)}
                           onKeyDown={(e) => handleOtpKeyDown(i, e)}
                           aria-label={`Digit kode ke-${i + 1}`}
-                          className="comic-input-light h-12 text-center font-mono text-xl font-bold tabular-nums"
+                          className="manga-input h-12 text-center font-mono text-xl font-bold tabular-nums"
                         />
                       ))}
                     </div>
 
                     <div className="space-y-1">
-                      <label htmlFor="otp-pw" className="block text-xs font-bold text-[#0B0B10]">
+                      <label htmlFor="otp-pw" className="block text-xs font-bold text-[#0A0A0A]">
                         Set Password Login Berikutnya (Opsional)
                       </label>
                       <div className="relative">
-                        <KeyRound className="w-4 h-4 text-[#0B0B10]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <KeyRound className="w-4 h-4 text-[#0A0A0A]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           id="otp-pw"
                           type="password"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Minimal 6 karakter"
-                          className="comic-input-light w-full pl-10 pr-3.5 py-2.5 text-sm font-medium"
+                          className="manga-input w-full pl-10 pr-3.5 py-2.5 text-sm font-medium"
                         />
                       </div>
                     </div>
 
                     {error && (
-                      <div className="border-2 border-[#0B0B10] bg-[#FF4D4D] text-white px-3.5 py-2.5 text-xs font-semibold shadow-[3px_3px_0px_#0B0B10]">
+                      <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-semibold">
                         {error}
                       </div>
                     )}
@@ -492,7 +495,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     <button
                       type="submit"
                       disabled={loading}
-                      className="comic-btn-gold w-full py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      className="manga-btn-crimson w-full py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                     >
                       <ShieldCheck className="w-4 h-4" />
                       <span>{loading ? 'Memeriksa...' : 'Verifikasi & Buka Markas'}</span>
@@ -502,7 +505,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       type="button"
                       disabled={cooldown > 0 || loading}
                       onClick={() => handleSendOtp()}
-                      className="w-full text-xs font-bold text-[#0B0B10] hover:text-[#2D6BFF] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="w-full text-xs font-bold text-[#0A0A0A] hover:text-[#D61F26] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>{cooldown > 0 ? `Kirim ulang dalam ${cooldown}s` : 'Kirim ulang kode'}</span>
@@ -511,25 +514,25 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                 )}
               </AnimatePresence>
 
-              <div className="pt-4 border-t-2 border-[#0B0B10]/15 flex items-center justify-between gap-2 text-xs font-bold text-[#4A463E]">
+              <div className="pt-4 border-t-2 border-[#0A0A0A] flex items-center justify-between gap-2 text-xs font-bold text-[#52504A]">
                 <span>Sudah punya akun?</span>
                 <button
                   type="button"
                   onClick={() => navigateScreen('login')}
-                  className="text-[#2D6BFF] underline hover:text-[#0B0B10] cursor-pointer whitespace-nowrap"
+                  className="text-[#0A0A0A] underline hover:text-[#D61F26] cursor-pointer whitespace-nowrap"
                 >
                   Masuk ke Akun
                 </button>
               </div>
             </div>
 
-            <div className="text-[11px] font-mono font-bold text-[#F6EFE2]/75">
+            <div className="text-[11px] font-mono font-bold text-[#52504A]">
               By {DEVELOPER.name} ·{' '}
               <a
                 href={DEVELOPER.telegram}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline hover:text-[#FFC93C]"
+                className="underline hover:text-[#D61F26]"
               >
                 {DEVELOPER.telegramHandle}
               </a>
@@ -550,40 +553,40 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
               <button
                 type="button"
                 onClick={() => navigateScreen('intro')}
-                className="comic-btn-dark px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="manga-btn-paper px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <ArrowLeft className="w-3.5 h-3.5 text-[#FFC93C]" />
+                <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Kembali</span>
               </button>
-              <span className="inline-block bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] shadow-[3px_3px_0px_#0B0B10] px-2.5 py-0.5 font-display text-sm font-extrabold">
+              <span className="bg-[#0A0A0A] text-[#FAF8F3] px-2.5 py-1 font-display text-xs shadow-[3px_3px_0px_#D61F26]">
                 GALAXYHUB
               </span>
             </div>
 
-            <div className="w-full max-w-[480px] comic-panel-cream halftone-light p-7 sm:p-10 space-y-5">
-              <div className="space-y-1.5">
-                <div className="font-mono text-[11px] font-bold text-[#2D6BFF] tracking-wider uppercase">
+            <div className="w-full max-w-[480px] manga-panel screentone-light p-7 sm:p-10 space-y-5">
+              <div className="space-y-1.5 bg-[#FFFFFF] p-4 border-2 border-[#0A0A0A]">
+                <div className="font-mono text-[11px] font-bold text-[#D61F26] tracking-wider uppercase">
                   Halaman Masuk
                 </div>
-                <h2 className="font-display text-3xl font-extrabold text-[#0B0B10] leading-tight">
+                <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A] leading-tight">
                   Masuk ke Akun
                 </h2>
-                <p className="text-sm text-[#4A463E]">
+                <p className="text-xs sm:text-sm text-[#52504A]">
                   Masuk dengan email &amp; password terverifikasi atau gunakan akun Google Anda.
                 </p>
               </div>
 
               {renderGoogleButton()}
 
-              <div className="flex items-center gap-3 font-mono text-[11px] font-bold text-[#6B6458]">
-                <div className="h-[2px] flex-1 bg-[#0B0B10]/20" />
+              <div className="flex items-center gap-3 font-mono text-[11px] font-bold text-[#52504A]">
+                <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
                 <span>ATAU MASUK EMAIL</span>
-                <div className="h-[2px] flex-1 bg-[#0B0B10]/20" />
+                <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
               </div>
 
               <form onSubmit={handlePasswordLogin} className="space-y-3.5">
                 <div className="space-y-1">
-                  <label htmlFor="login-email" className="block text-xs font-bold text-[#0B0B10]">
+                  <label htmlFor="login-email" className="block text-xs font-bold text-[#0A0A0A]">
                     Email Terverifikasi
                   </label>
                   <input
@@ -592,12 +595,12 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@email.com"
-                    className="comic-input-light w-full px-3.5 py-2.5 text-sm font-medium"
+                    className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
                     required
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="login-pw" className="block text-xs font-bold text-[#0B0B10]">
+                  <label htmlFor="login-pw" className="block text-xs font-bold text-[#0A0A0A]">
                     Password
                   </label>
                   <input
@@ -606,13 +609,13 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Password akun Anda"
-                    className="comic-input-light w-full px-3.5 py-2.5 text-sm font-medium"
+                    className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
                     required
                   />
                 </div>
 
                 {error && (
-                  <div className="border-2 border-[#0B0B10] bg-[#FF4D4D] text-white px-3.5 py-2.5 text-xs font-semibold shadow-[3px_3px_0px_#0B0B10]">
+                  <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-semibold">
                     {error}
                   </div>
                 )}
@@ -620,32 +623,32 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="comic-btn-gold w-full py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="manga-btn-crimson w-full py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <UserCheck className="w-4 h-4" />
                   <span>{loading ? 'Masuk...' : 'Masuk Sekarang'}</span>
                 </button>
               </form>
 
-              <div className="pt-4 border-t-2 border-[#0B0B10]/15 flex items-center justify-between gap-2 text-xs font-bold text-[#4A463E]">
+              <div className="pt-4 border-t-2 border-[#0A0A0A] flex items-center justify-between gap-2 text-xs font-bold text-[#52504A]">
                 <span>Belum punya akun?</span>
                 <button
                   type="button"
                   onClick={() => navigateScreen('register')}
-                  className="text-[#2D6BFF] underline hover:text-[#0B0B10] cursor-pointer whitespace-nowrap"
+                  className="text-[#0A0A0A] underline hover:text-[#D61F26] cursor-pointer whitespace-nowrap"
                 >
                   Daftar Akun Baru
                 </button>
               </div>
             </div>
 
-            <div className="text-[11px] font-mono font-bold text-[#F6EFE2]/75">
+            <div className="text-[11px] font-mono font-bold text-[#52504A]">
               By {DEVELOPER.name} ·{' '}
               <a
                 href={DEVELOPER.telegram}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline hover:text-[#FFC93C]"
+                className="underline hover:text-[#D61F26]"
               >
                 {DEVELOPER.telegramHandle}
               </a>

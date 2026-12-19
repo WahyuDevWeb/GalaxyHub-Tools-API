@@ -108,7 +108,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
         };
       }
 
-      // Detect upstream API soft-errors (e.g. TikWM code -1 or limit message)
       const inner = payload?.data as Record<string, unknown> | undefined;
       if (inner && typeof inner === 'object' && typeof inner.code === 'number' && inner.code !== 0) {
         const msg = String(inner.msg || `Upstream code ${inner.code}`);
@@ -207,7 +206,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
     const targets = [...apiEndpoints];
     setProgress({ done: 0, total: targets.length });
 
-    // Mark all visible rows as checking initially
     setResults((prev) => {
       const next = { ...prev };
       targets.forEach((ep) => {
@@ -220,7 +218,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
     const proxyTargets = targets.filter((t) => t.mode === 'proxy');
     const aiTargets = targets.filter((t) => t.mode === 'ai');
 
-    // Run 1 real lightweight probe for shared AI engine so we verify cleanly without burning 8x quota
     if (aiTargets.length > 0 && !abortRef.current) {
       const aiRes = await probeAiEngine();
       setResults((prev) => {
@@ -234,7 +231,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
       setProgress({ done: collected.size, total: targets.length });
     }
 
-    // Check proxy endpoints with gentle concurrency (3 at a time) to avoid false 429 bursts
     const proxyCache = new Map<string, EndpointCheckResult>();
     const queue = [...proxyTargets];
     const concurrency = 3;
@@ -244,7 +240,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
         const ep = queue.shift();
         if (!ep) break;
 
-        // Reuse identical endpoint+params result within same check run (e.g. TikTok Video & Audio)
         const qsKey = `${ep.endpoint}?${ep.params.map((p) => `${p.name}=${p.defaultValue ?? ''}`).join('&')}`;
         let res: EndpointCheckResult;
         if (proxyCache.has(qsKey)) {
@@ -258,7 +253,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
         setResults((prev) => ({ ...prev, [ep.id]: res }));
         setProgress({ done: collected.size, total: targets.length });
 
-        // Slight pause if Jikan/public API to stay polite
         if (ep.proxyKey && /anime|manga|character/.test(ep.proxyKey)) {
           await new Promise((r) => setTimeout(r, 350));
         }
@@ -267,7 +261,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
 
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
-    // Reset any unfinished rows if stopped manually
     if (abortRef.current) {
       setResults((prev) => {
         const next = { ...prev };
@@ -280,7 +273,6 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
       });
     }
 
-    // Build honest summary alert
     let okCount = 0;
     let limitCount = 0;
     let errorCount = 0;
@@ -325,11 +317,11 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
   const renderStatusBadge = (ep: ToolDef) => {
     const r = results[ep.id];
     if (!r || r.state === 'idle') {
-      return <span className="font-mono text-[11px] text-[#8E8A80]">Belum dicek</span>;
+      return <span className="font-mono text-[11px] text-[#77746D]">Belum dicek</span>;
     }
     if (r.state === 'checking') {
       return (
-        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FFC93C]">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           <span>Cek...</span>
         </span>
@@ -339,7 +331,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
       return (
         <span
           title={r.message}
-          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#10B981] text-[#0B0B10] border border-[#0B0B10] font-mono text-[11px] font-bold"
+          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F7B53] text-white border border-[#0A0A0A] font-mono text-[11px] font-bold"
         >
           <CheckCircle2 className="w-3 h-3" />
           <span>OK · {r.latencyMs ?? 0}ms</span>
@@ -350,9 +342,9 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
       return (
         <span
           title={r.message}
-          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#FFC93C] text-[#0B0B10] border border-[#0B0B10] font-mono text-[11px] font-bold"
+          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECEAE3] text-[#0A0A0A] border-2 border-[#D61F26] font-mono text-[11px] font-bold"
         >
-          <AlertTriangle className="w-3 h-3" />
+          <AlertTriangle className="w-3 h-3 text-[#D61F26]" />
           <span>LIMIT</span>
         </span>
       );
@@ -360,7 +352,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
     return (
       <span
         title={r.message}
-        className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#FF4D4D] text-white border border-[#0B0B10] font-mono text-[11px] font-bold"
+        className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#D61F26] text-white border border-[#0A0A0A] font-mono text-[11px] font-bold"
       >
         <ShieldAlert className="w-3 h-3" />
         <span>ERROR</span>
@@ -371,25 +363,25 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <div className="inline-block bg-[#FFC93C] text-[#0B0B10] border-2 border-[#0B0B10] px-2.5 py-0.5 font-mono text-[11px] font-bold shadow-[2px_2px_0px_#0B0B10]">
+        <div className="inline-block manga-stamp px-2.5 py-0.5 text-[11px]">
           REST API MANUAL
         </div>
-        <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-[#F6EFE2]">
+        <h2 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
           Dokumentasi Endpoint &amp; API Key
         </h2>
-        <p className="text-sm text-[#D8CEBB] max-w-2xl leading-relaxed">
+        <p className="text-sm text-[#52504A] max-w-2xl leading-relaxed font-medium">
           Panggil seluruh endpoint publik gratis dan AI Studio langsung dari bot WhatsApp, Telegram, website, atau skrip backend memakai API key pribadi Anda.
         </p>
       </div>
 
-      {/* Bold Cream Personal API Key Plate */}
-      <div className="comic-panel-cream halftone-light p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#2D6BFF]">
+      {/* Personal API Key Dossier */}
+      <div className="manga-panel screentone-light p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1.5 min-w-0 bg-[#FFFFFF] border-2 border-[#0A0A0A] px-4 py-3 flex-1">
+          <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#D61F26]">
             <KeyRound className="w-3.5 h-3.5" />
             <span>API KEY PRIBADI · BASE URL: {origin}</span>
           </div>
-          <code className="block font-mono text-sm sm:text-lg font-bold text-[#0B0B10] break-all">
+          <code className="block font-mono text-sm sm:text-lg font-bold text-[#0A0A0A] break-all">
             {apiKey}
           </code>
         </div>
@@ -397,7 +389,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
           <button
             type="button"
             onClick={handleCopyKey}
-            className="comic-btn-gold px-4 py-2 text-xs inline-flex items-center gap-2 cursor-pointer"
+            className="manga-btn-ink px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? 'Disalin' : 'Salin Key'}</span>
@@ -405,7 +397,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
           <button
             type="button"
             onClick={onRegenerateKey}
-            className="comic-btn-dark px-4 py-2 text-xs inline-flex items-center gap-2 cursor-pointer"
+            className="manga-btn-paper px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Rotasi</span>
@@ -413,7 +405,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
         </div>
       </div>
 
-      {/* Segmented filter + Check All Endpoints CTA */}
+      {/* Filter + Check All Endpoints */}
       <div className="flex items-center gap-2.5 flex-wrap">
         {[
           { id: 'all', label: 'Semua Endpoint' },
@@ -426,7 +418,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
             disabled={isCheckingAll}
             onClick={() => setFilter(item.id as 'all' | 'proxy' | 'ai')}
             className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap transition-all disabled:opacity-60 ${
-              filter === item.id ? 'comic-btn-gold' : 'comic-btn-dark'
+              filter === item.id ? 'manga-btn-ink' : 'manga-btn-paper'
             }`}
           >
             {item.label}
@@ -437,12 +429,12 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
           type="button"
           onClick={handleCheckAll}
           className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
-            isCheckingAll ? 'comic-btn-dark border-[#FF4D4D]' : 'comic-btn-cobalt'
+            isCheckingAll ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]' : 'manga-btn-crimson'
           }`}
         >
           {isCheckingAll ? (
             <>
-              <Square className="w-3.5 h-3.5 text-[#FF4D4D] fill-[#FF4D4D]" />
+              <Square className="w-3.5 h-3.5 fill-current" />
               <span>
                 Hentikan ({progress.done}/{progress.total})
               </span>
@@ -456,69 +448,68 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
         </button>
       </div>
 
-      {/* Live Health Check Notification Banner */}
+      {/* Live Health Check Alert Banner */}
       {summaryBanner && (
         <div
           role="alert"
-          className={`border-[3px] border-[#0B0B10] shadow-[6px_6px_0px_#0B0B10] p-5 space-y-3 ${
-            summaryBanner.issues.length === 0
-              ? 'bg-[#0F2F24] text-[#ECFDF5]'
-              : 'bg-[#2B1418] text-[#FFF1F2]'
+          className={`border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] p-5 space-y-3 ${
+            summaryBanner.issues.length === 0 ? 'bg-[#FFFFFF] text-[#0A0A0A]' : 'bg-[#0A0A0A] text-[#FAF8F3]'
           }`}
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 font-display text-lg font-extrabold">
+            <div className="flex items-center gap-2.5 font-display text-base sm:text-lg">
               {summaryBanner.issues.length === 0 ? (
                 <>
-                  <CheckCircle2 className="w-5 h-5 text-[#10B981] shrink-0" />
+                  <CheckCircle2 className="w-5 h-5 text-[#0F7B53] shrink-0" />
                   <span>Semua Endpoint Berfungsi Normal &amp; Gratis</span>
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="w-5 h-5 text-[#FFC93C] shrink-0" />
+                  <AlertTriangle className="w-5 h-5 text-[#D61F26] shrink-0" />
                   <span>Ditemukan {summaryBanner.issues.length} Endpoint Bermasalah / Terkena Limit</span>
                 </>
               )}
             </div>
-            <span className="font-mono text-[11px] opacity-80">
+            <span className="font-mono text-[11px] opacity-75">
               Dicek pukul {summaryBanner.checkedAt}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs font-bold">
-            <span className="px-2.5 py-1 bg-[#10B981] text-[#0B0B10] border border-[#0B0B10]">
+            <span className="px-2.5 py-1 bg-[#0F7B53] text-white border border-[#0A0A0A]">
               OK: {summaryBanner.ok}
             </span>
-            <span className="px-2.5 py-1 bg-[#FFC93C] text-[#0B0B10] border border-[#0B0B10]">
+            <span className="px-2.5 py-1 bg-[#ECEAE3] text-[#0A0A0A] border border-[#0A0A0A]">
               Limit: {summaryBanner.limit}
             </span>
-            <span className="px-2.5 py-1 bg-[#FF4D4D] text-white border border-[#0B0B10]">
+            <span className="px-2.5 py-1 bg-[#D61F26] text-white border border-[#0A0A0A]">
               Error: {summaryBanner.error}
             </span>
-            <span className="opacity-80">dari {summaryBanner.total} endpoint</span>
+            <span className="opacity-75">dari {summaryBanner.total} endpoint</span>
           </div>
 
           {summaryBanner.issues.length > 0 && (
-            <div className="space-y-1.5 pt-2 border-t border-white/15 max-h-56 overflow-y-auto pr-1">
+            <div className="space-y-1.5 pt-2 border-t border-white/20 max-h-56 overflow-y-auto pr-1">
               {summaryBanner.issues.map((issue) => (
                 <div
                   key={issue.id}
-                  className="text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1 bg-[#0B0B10]/65 px-3 py-2 border border-white/15"
+                  className="text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1 bg-[#1A1A1A] px-3 py-2 border border-white/20"
                 >
                   <div className="min-w-0">
                     <span
                       className={`inline-block mr-2 px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                        issue.state === 'limit'
-                          ? 'bg-[#FFC93C] text-[#0B0B10]'
-                          : 'bg-[#FF4D4D] text-white'
+                        issue.state === 'limit' ? 'bg-[#ECEAE3] text-[#0A0A0A]' : 'bg-[#D61F26] text-white'
                       }`}
                     >
                       {issue.state === 'limit' ? 'LIMIT' : 'ERROR'}
                     </span>
                     <strong className="text-white">{issue.name}</strong>{' '}
-                    <span className="font-mono text-[11px] text-[#D8CEBB]">{issue.endpoint}</span>
+                    <span className="font-mono text-[11px] text-[#D6D3C9]">{issue.endpoint}</span>
                   </div>
-                  <span className="font-mono text-[11px] text-[#FFC93C] shrink-0 sm:max-w-[320px] truncate" title={issue.message}>
+                  <span
+                    className="font-mono text-[11px] text-[#FF8C8C] shrink-0 sm:max-w-[320px] truncate"
+                    title={issue.message}
+                  >
                     {issue.message}
                   </span>
                 </div>
@@ -528,11 +519,11 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
         </div>
       )}
 
-      {/* High-contrast comic endpoints ledger */}
-      <div className="comic-panel overflow-hidden">
+      {/* High-contrast Manga Ledger Table */}
+      <div className="manga-panel overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-[#0B0B10] text-xs font-mono text-[#FFC93C] border-b-2 border-[#FFC93C]">
+            <thead className="bg-[#0A0A0A] text-xs font-mono text-[#FAF8F3] border-b-2 border-[#0A0A0A]">
               <tr>
                 <th className="py-3 px-4 text-left font-bold">METHOD</th>
                 <th className="py-3 px-4 text-left font-bold">ENDPOINT</th>
@@ -541,29 +532,30 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
                 <th className="py-3 px-4 text-right font-bold">AKSI</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#2A2D42]">
+            <tbody className="divide-y divide-[#0A0A0A]/15 bg-[#FFFFFF]">
               {apiEndpoints.map((ep) => {
                 const rowResult = results[ep.id];
                 return (
-                  <tr key={ep.id} className="hover:bg-[#1D2032] transition-colors">
+                  <tr key={ep.id} className="hover:bg-[#F2EFE8] transition-colors">
                     <td className="py-3 px-4 font-mono text-xs font-bold whitespace-nowrap">
                       <span
-                        className={`inline-block px-2 py-0.5 border border-[#0B0B10] ${
-                          ep.method === 'POST'
-                            ? 'bg-[#FF4D4D] text-white'
-                            : 'bg-[#2D6BFF] text-white'
+                        className={`inline-block px-2 py-0.5 border border-[#0A0A0A] ${
+                          ep.method === 'POST' ? 'bg-[#D61F26] text-white' : 'bg-[#0A0A0A] text-[#FAF8F3]'
                         }`}
                       >
                         {ep.method || 'GET'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-xs text-[#F6EFE2] whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-xs text-[#0A0A0A] whitespace-nowrap">
                       {ep.endpoint}
                     </td>
-                    <td className="py-3 px-4 font-semibold text-white whitespace-nowrap">
+                    <td className="py-3 px-4 font-bold text-[#0A0A0A] whitespace-nowrap">
                       <div>{ep.name}</div>
                       {rowResult && (rowResult.state === 'error' || rowResult.state === 'limit') && rowResult.message && (
-                        <div className="font-mono text-[10px] font-normal text-[#FFC93C] max-w-[260px] truncate mt-0.5" title={rowResult.message}>
+                        <div
+                          className="font-mono text-[10px] font-normal text-[#D61F26] max-w-[260px] truncate mt-0.5"
+                          title={rowResult.message}
+                        >
                           {rowResult.message}
                         </div>
                       )}
@@ -575,7 +567,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
                           type="button"
                           onClick={() => handleCheckSingle(ep)}
                           disabled={rowResult?.state === 'checking'}
-                          className="comic-btn-dark px-2.5 py-1 text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="manga-btn-paper px-2.5 py-1 text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           title="Cek status endpoint ini"
                         >
                           <RefreshCw className={`w-3 h-3 ${rowResult?.state === 'checking' ? 'animate-spin' : ''}`} />
@@ -584,7 +576,7 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
                         <button
                           type="button"
                           onClick={() => onOpenTool(ep)}
-                          className="comic-btn-gold px-3 py-1 text-xs inline-flex items-center gap-1 cursor-pointer"
+                          className="manga-btn-ink px-3 py-1 text-xs inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Play className="w-3 h-3" />
                           <span>Tes</span>

@@ -50,9 +50,14 @@ function getSigningSecret(): string {
 // In-memory stores (kept clean, bounded, fast; Firestore mirrors profile for Firebase users)
 const accountsByEmail = new Map<string, StoredAccount>();
 const apiKeysToEmail = new Map<string, string>();
+const revokedApiKeys = new Set<string>();
 const otpByEmail = new Map<string, OtpRecord>();
 const ipSendRate = new Map<string, { count: number; windowStart: number }>();
 const responseCache = new Map<string, { data: unknown; expiresAt: number }>();
+const firebaseTokenCache = new Map<
+  string,
+  { user: { uid: string; email: string; name: string; emailVerified: boolean }; expiresAt: number }
+>();
 
 // Load Firebase web config public API key for stateless ID token verification (no IAM needed)
 function getFirebaseWebApiKey(): string | null {
@@ -95,8 +100,44 @@ function getEmailProvider(): 'resend' | 'smtp' | 'none' {
   return 'none';
 }
 
-function generateApiKey(): string {
-  return `glx_${crypto.randomBytes(18).toString('base64url')}`;
+function generateApiKey(email?: string): string {
+  if (!email) {
+    return `glx_${crypto.randomBytes(18).toString('base64url')}`;
+  }
+  const normalized = email.trim().toLowerCase();
+  const nonce = crypto.randomBytes(4).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ e: normalized, n: nonce })).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`apikey:${payload}`)
+    .digest('base64url')
+    .slice(0, 22);
+  return `glx_${payload}.${sig}`;
+}
+
+function verifySignedApiKey(apiKey: string): string | null {
+  if (!apiKey.startsWith('glx_') || revokedApiKeys.has(apiKey)) return null;
+  const raw = apiKey.slice(4);
+  const dot = raw.indexOf('.');
+  if (dot === -1) return null;
+  const payload = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  if (!payload || !sig) return null;
+  try {
+    const expected = crypto
+      .createHmac('sha256', getSigningSecret())
+      .update(`apikey:${payload}`)
+      .digest('base64url')
+      .slice(0, 22);
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as { e?: string };
+    if (!parsed?.e || !isValidEmail(parsed.e)) return null;
+    return parsed.e.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 function hashOtp(email: string, code: string): string {
@@ -343,7 +384,7 @@ function getOrCreateAccount(email: string, name: string, provider: 'email-otp' |
     }
     return existing;
   }
-  const apiKey = generateApiKey();
+  const apiKey = generateApiKey(key);
   const created: StoredAccount = {
     id: `usr_${crypto.randomBytes(10).toString('hex')}`,
     email: key,
@@ -359,10 +400,16 @@ function getOrCreateAccount(email: string, name: string, provider: 'email-otp' |
   return created;
 }
 
-// Verify Firebase ID token via public Identity Toolkit REST lookup (stateless, zero IAM)
+// Verify Firebase ID token via public Identity Toolkit REST lookup with bounded 5-min SHA-256 cache
 async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; email: string; name: string; emailVerified: boolean } | null> {
   const apiKey = getFirebaseWebApiKey();
-  if (!apiKey) return null;
+  if (!apiKey || !idToken) return null;
+  const tokenHash = crypto.createHash('sha256').update(idToken).digest('hex');
+  const now = Date.now();
+  const cached = firebaseTokenCache.get(tokenHash);
+  if (cached && cached.expiresAt > now) {
+    return cached.user;
+  }
   try {
     const resp = await fetch(
       `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
@@ -370,7 +417,7 @@ async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; em
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(7000),
       }
     );
     if (!resp.ok) return null;
@@ -379,12 +426,20 @@ async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; em
     };
     const u = data.users?.[0];
     if (!u || !u.localId || !u.email) return null;
-    return {
+    const verified = {
       uid: u.localId,
       email: u.email.toLowerCase(),
       name: u.displayName || u.email.split('@')[0],
       emailVerified: Boolean(u.emailVerified),
     };
+    if (verified.emailVerified) {
+      if (firebaseTokenCache.size > 500) {
+        const firstKey = firebaseTokenCache.keys().next().value;
+        if (firstKey) firebaseTokenCache.delete(firstKey);
+      }
+      firebaseTokenCache.set(tokenHash, { user: verified, expiresAt: now + 5 * 60 * 1000 });
+    }
+    return verified;
   } catch {
     return null;
   }
@@ -397,15 +452,19 @@ interface AuthedRequest extends Request {
 // Middleware: requires verified session Bearer token, verified Firebase ID token, OR valid personal API key
 async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
-    // 1. Check personal API key (header x-api-key or query apikey for REST API cURL calls)
+    // 1. Check personal API key (header x-api-key or query apikey for WhatsApp/Telegram bot cURL calls)
     const queryApiKey = typeof req.query.apikey === 'string' ? req.query.apikey.trim() : '';
     const headerApiKey = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '';
     const providedApiKey = headerApiKey || queryApiKey;
-    if (providedApiKey && providedApiKey.startsWith('glx_')) {
-      const email = apiKeysToEmail.get(providedApiKey);
-      if (email) {
-        const acc = accountsByEmail.get(email);
-        if (acc && acc.emailVerified) {
+    if (providedApiKey && providedApiKey.startsWith('glx_') && !revokedApiKeys.has(providedApiKey)) {
+      const mappedEmail = apiKeysToEmail.get(providedApiKey) || verifySignedApiKey(providedApiKey);
+      if (mappedEmail) {
+        const acc = getOrCreateAccount(mappedEmail, mappedEmail.split('@')[0], 'email-otp');
+        if (acc.emailVerified) {
+          if (!apiKeysToEmail.has(providedApiKey)) {
+            apiKeysToEmail.set(providedApiKey, mappedEmail);
+            acc.apiKey = providedApiKey;
+          }
           acc.totalRequests += 1;
           req.authedUser = publicAccount(acc);
           next();
@@ -414,12 +473,25 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
       }
     }
 
-    // 2. Check Authorization: Bearer <token>
+    // 2. Check HttpOnly signed session cookie FIRST for zero-latency local verification
+    const cookieToken = readCookie(req, SESSION_COOKIE_NAME);
+    if (cookieToken) {
+      const cookieSession = verifySessionToken(cookieToken);
+      if (cookieSession && cookieSession.emailVerified && isSafeCookieMutation(req)) {
+        const acc = getOrCreateAccount(cookieSession.email, cookieSession.name, cookieSession.provider);
+        acc.totalRequests += 1;
+        req.authedUser = publicAccount(acc);
+        next();
+        return;
+      }
+    }
+
+    // 3. Check Authorization: Bearer <token>
     const authHeader = req.headers.authorization || '';
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
     if (bearerToken) {
-      // 2a. Server-signed OTP session token
+      // 3a. Server-signed OTP session token
       const otpSession = verifySessionToken(bearerToken);
       if (otpSession && otpSession.emailVerified) {
         const acc = getOrCreateAccount(otpSession.email, otpSession.name, otpSession.provider);
@@ -429,7 +501,7 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
         return;
       }
 
-      // 2b. Firebase Auth ID token
+      // 3b. Firebase Auth ID token (cached locally for 5 min)
       const fbUser = await verifyFirebaseIdToken(bearerToken);
       if (fbUser && fbUser.emailVerified) {
         const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
@@ -440,24 +512,7 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
       }
     }
 
-    // 3. Check HttpOnly signed session cookie (persists login across refresh)
-    const cookieToken = readCookie(req, SESSION_COOKIE_NAME);
-    if (cookieToken) {
-      if (!isSafeCookieMutation(req)) {
-        res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
-        return;
-      }
-      const cookieSession = verifySessionToken(cookieToken);
-      if (cookieSession && cookieSession.emailVerified) {
-        const acc = getOrCreateAccount(cookieSession.email, cookieSession.name, cookieSession.provider);
-        acc.totalRequests += 1;
-        req.authedUser = publicAccount(acc);
-        next();
-        return;
-      }
-    }
-
-    if (!bearerToken) {
+    if (!bearerToken && !cookieToken) {
       res.status(401).json({ error: 'Autentikasi diperlukan. Silakan daftar atau login dengan email terverifikasi.' });
       return;
     }
@@ -715,12 +770,23 @@ export function createApp() {
     res.json({ ok: true });
   });
 
-  // Get current authenticated user info & personal API key
+  // Get current authenticated user info & personal API key (also mints HttpOnly cookie for Google users)
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (req.authedUser && req.authedUser.emailVerified) {
+      const token = signSessionToken({
+        userId: req.authedUser.id,
+        email: req.authedUser.email,
+        name: req.authedUser.name,
+        provider: req.authedUser.provider,
+        emailVerified: true,
+        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      });
+      setSessionCookie(res, token);
+    }
     res.json({ ok: true, user: req.authedUser });
   });
 
-  // Regenerate personal API key
+  // Regenerate personal API key (HMAC-signed so bot keys survive restarts)
   app.post('/api/auth/regenerate-key', requireAuth, (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -731,8 +797,9 @@ export function createApp() {
       res.status(404).json({ error: 'Akun tidak ditemukan.' });
       return;
     }
+    revokedApiKeys.add(acc.apiKey);
     apiKeysToEmail.delete(acc.apiKey);
-    acc.apiKey = generateApiKey();
+    acc.apiKey = generateApiKey(acc.email);
     apiKeysToEmail.set(acc.apiKey, acc.email);
     res.json({ ok: true, user: publicAccount(acc) });
   });
@@ -810,10 +877,29 @@ export function createApp() {
             res.status(400).json({ error: 'Masukkan tautan video TikTok yang valid.' });
             return;
           }
-          data = await cachedFetchJson(
-            `https://www.tikwm.com/api/?url=${encodeURIComponent(safe.toString())}&hd=1`,
-            30_000
-          );
+          try {
+            data = await cachedFetchJson(
+              `https://www.tikwm.com/api/?url=${encodeURIComponent(safe.toString())}&hd=1`,
+              30_000
+            );
+          } catch {
+            // Fallback to official TikTok oEmbed API
+            const oembed = await cachedFetchJson(
+              `https://www.tiktok.com/oembed?url=${encodeURIComponent(safe.toString())}`,
+              60_000
+            );
+            const om = (oembed && typeof oembed === 'object' ? oembed : {}) as Record<string, unknown>;
+            data = {
+              code: 0,
+              msg: 'success (metadata fallback)',
+              data: {
+                title: om.title,
+                author: { nickname: om.author_name, unique_id: om.author_unique_id },
+                cover: om.thumbnail_url,
+                source: safe.toString(),
+              },
+            };
+          }
           break;
         }
 
@@ -998,10 +1084,48 @@ export function createApp() {
 
         case 'quran-surah': {
           const num = Math.max(1, Math.min(114, Number(q('surah')) || 1));
-          data = await cachedFetchJson(
-            `https://api.alquran.cloud/v1/surah/${num}/editions/quran-uthmani,id.indonesian`,
-            600_000
-          );
+          try {
+            data = await cachedFetchJson(
+              `https://api.alquran.cloud/v1/surah/${num}/editions/quran-uthmani,id.indonesian`,
+              600_000
+            );
+          } catch {
+            // Fallback to eQuran.id v2 API (Indonesian Kemenag)
+            const eq = (await cachedFetchJson(`https://equran.id/api/v2/surat/${num}`, 600_000)) as {
+              data?: {
+                nomor?: number;
+                nama?: string;
+                namaLatin?: string;
+                jumlahAyat?: number;
+                ayat?: Array<{ nomorAyat: number; teksArab: string; teksIndonesia: string }>;
+              };
+            };
+            const s = eq.data;
+            data = {
+              code: 200,
+              status: 'OK (equran.id)',
+              data: [
+                {
+                  number: s?.nomor || num,
+                  name: s?.nama || '',
+                  englishName: s?.namaLatin || `Surah ${num}`,
+                  numberOfAyahs: s?.jumlahAyat || s?.ayat?.length || 0,
+                  ayahs: (s?.ayat || []).map((a) => ({
+                    number: a.nomorAyat,
+                    numberInSurah: a.nomorAyat,
+                    text: a.teksArab,
+                  })),
+                },
+                {
+                  ayahs: (s?.ayat || []).map((a) => ({
+                    number: a.nomorAyat,
+                    numberInSurah: a.nomorAyat,
+                    text: a.teksIndonesia,
+                  })),
+                },
+              ],
+            };
+          }
           break;
         }
 
@@ -1030,41 +1154,182 @@ export function createApp() {
 
         case 'anime-search': {
           const queryStr = q('q') || 'frieren';
-          data = await cachedFetchJson(
-            `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(queryStr)}&limit=10`,
-            120_000
-          );
+          try {
+            const kitsu = (await cachedFetchJson(
+              `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(queryStr)}&page[limit]=10`,
+              180_000,
+              { Accept: 'application/vnd.api+json' }
+            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
+            data = {
+              source: 'kitsu.io',
+              data: (kitsu.data || []).map((item) => {
+                const a = item.attributes || {};
+                const score10 = a.averageRating ? Number((Number(a.averageRating) / 10).toFixed(2)) : null;
+                return {
+                  mal_id: item.id,
+                  title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Untitled',
+                  score: score10,
+                  type: a.subtype || 'TV',
+                  episodes: a.episodeCount,
+                  status: a.status,
+                  synopsis: a.synopsis || '',
+                  url: `https://kitsu.io/anime/${a.slug || item.id}`,
+                  images: {
+                    jpg: {
+                      image_url: a.posterImage?.medium || a.posterImage?.small || a.posterImage?.original || '',
+                    },
+                  },
+                };
+              }),
+            };
+          } catch {
+            data = await cachedFetchJson(
+              `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(queryStr)}&limit=10`,
+              120_000
+            );
+          }
           break;
         }
 
         case 'anime-top': {
-          data = await cachedFetchJson('https://api.jikan.moe/v4/top/anime?limit=12', 300_000);
+          try {
+            const kitsu = (await cachedFetchJson(
+              'https://kitsu.io/api/edge/anime?sort=popularityRank&page[limit]=12',
+              300_000,
+              { Accept: 'application/vnd.api+json' }
+            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
+            data = {
+              source: 'kitsu.io',
+              data: (kitsu.data || []).map((item) => {
+                const a = item.attributes || {};
+                const score10 = a.averageRating ? Number((Number(a.averageRating) / 10).toFixed(2)) : null;
+                return {
+                  mal_id: item.id,
+                  title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Untitled',
+                  score: score10,
+                  type: a.subtype || 'TV',
+                  episodes: a.episodeCount,
+                  status: a.status,
+                  synopsis: a.synopsis || '',
+                  url: `https://kitsu.io/anime/${a.slug || item.id}`,
+                  images: {
+                    jpg: {
+                      image_url: a.posterImage?.medium || a.posterImage?.small || a.posterImage?.original || '',
+                    },
+                  },
+                };
+              }),
+            };
+          } catch {
+            data = await cachedFetchJson('https://api.jikan.moe/v4/top/anime?limit=12', 300_000);
+          }
           break;
         }
 
         case 'manga-search': {
           const queryStr = q('q') || 'one piece';
-          data = await cachedFetchJson(
-            `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(queryStr)}&limit=10`,
-            120_000
-          );
+          try {
+            const kitsu = (await cachedFetchJson(
+              `https://kitsu.io/api/edge/manga?filter[text]=${encodeURIComponent(queryStr)}&page[limit]=10`,
+              180_000,
+              { Accept: 'application/vnd.api+json' }
+            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
+            data = {
+              source: 'kitsu.io',
+              data: (kitsu.data || []).map((item) => {
+                const a = item.attributes || {};
+                const score10 = a.averageRating ? Number((Number(a.averageRating) / 10).toFixed(2)) : null;
+                return {
+                  mal_id: item.id,
+                  title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Untitled',
+                  score: score10,
+                  type: a.subtype || 'Manga',
+                  chapters: a.chapterCount,
+                  status: a.status,
+                  synopsis: a.synopsis || '',
+                  url: `https://kitsu.io/manga/${a.slug || item.id}`,
+                  images: {
+                    jpg: {
+                      image_url: a.posterImage?.medium || a.posterImage?.small || a.posterImage?.original || '',
+                    },
+                  },
+                };
+              }),
+            };
+          } catch {
+            data = await cachedFetchJson(
+              `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(queryStr)}&limit=10`,
+              120_000
+            );
+          }
           break;
         }
 
         case 'character-search': {
           const queryStr = q('q') || 'luffy';
-          data = await cachedFetchJson(
-            `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(queryStr)}&limit=8`,
-            120_000
-          );
+          try {
+            const kitsu = (await cachedFetchJson(
+              `https://kitsu.io/api/edge/characters?filter[name]=${encodeURIComponent(queryStr)}&page[limit]=8`,
+              180_000,
+              { Accept: 'application/vnd.api+json' }
+            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
+            data = {
+              source: 'kitsu.io',
+              data: (kitsu.data || []).map((item) => {
+                const a = item.attributes || {};
+                return {
+                  mal_id: item.id,
+                  name: a.canonicalName || a.name || 'Character',
+                  name_kanji: a.names?.ja_jp || '',
+                  about: a.description || '',
+                  url: `https://kitsu.io/characters/${a.slug || item.id}`,
+                  images: {
+                    jpg: {
+                      image_url: a.image?.original || a.image?.medium || '',
+                    },
+                  },
+                };
+              }),
+            };
+          } catch {
+            data = await cachedFetchJson(
+              `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(queryStr)}&limit=8`,
+              120_000
+            );
+          }
           break;
         }
 
         case 'waifu': {
           const category = q('category') || 'waifu';
-          const allowed = ['waifu', 'neko', 'shinobu', 'megumin', 'smile', 'wave', 'wink', 'dance'];
+          const allowed = ['waifu', 'neko', 'shinobu', 'megumin', 'smile', 'wave', 'wink', 'dance', 'kitsune', 'husbando'];
           const safeCat = allowed.includes(category) ? category : 'waifu';
-          data = await cachedFetchJson(`https://api.waifu.pics/sfw/${safeCat}`, 0);
+          const nekosCat = ['shinobu', 'megumin'].includes(safeCat) ? 'waifu' : safeCat;
+          try {
+            const nb = (await cachedFetchJson(
+              `https://nekos.best/api/v2/${nekosCat}`,
+              0
+            )) as { results?: Array<{ url?: string; artist_name?: string; source_url?: string }> };
+            const first = nb.results?.[0];
+            if (!first?.url) throw new Error('Empty nekos.best response');
+            data = {
+              url: first.url,
+              artist_name: first.artist_name,
+              source_url: first.source_url,
+              provider: 'nekos.best',
+            };
+          } catch {
+            try {
+              const na = (await cachedFetchJson(
+                'https://api.nekosapi.com/v4/images/random?rating=safe&limit=1',
+                0
+              )) as Array<{ url?: string; source_url?: string }>;
+              if (!na?.[0]?.url) throw new Error('Empty nekosapi response');
+              data = { url: na[0].url, source_url: na[0].source_url, provider: 'nekosapi.com' };
+            } catch {
+              data = await cachedFetchJson(`https://api.waifu.pics/sfw/${safeCat}`, 0);
+            }
+          }
           break;
         }
 
@@ -1078,7 +1343,12 @@ export function createApp() {
         }
 
         case 'cat': {
-          data = await cachedFetchJson('https://api.thecatapi.com/v1/images/search?limit=1', 0);
+          try {
+            data = await cachedFetchJson('https://api.thecatapi.com/v1/images/search?limit=1', 0);
+          } catch {
+            const dog = (await cachedFetchJson('https://dog.ceo/api/breeds/image/random', 0)) as { message?: string };
+            data = [{ id: 'fallback', url: dog.message || '' }];
+          }
           break;
         }
 
@@ -1093,7 +1363,32 @@ export function createApp() {
         }
 
         case 'joke': {
-          data = await cachedFetchJson('https://official-joke-api.appspot.com/random_joke', 0);
+          try {
+            const jk = (await cachedFetchJson(
+              'https://v2.jokeapi.dev/joke/Any?safe-mode',
+              0
+            )) as { category?: string; type?: string; setup?: string; delivery?: string; joke?: string };
+            data = {
+              type: jk.type || 'single',
+              category: jk.category || 'General',
+              setup: jk.setup || jk.joke || '',
+              punchline: jk.delivery || '',
+              provider: 'jokeapi.dev',
+            };
+          } catch {
+            try {
+              const dad = (await cachedFetchJson('https://icanhazdadjoke.com/', 0)) as { id?: string; joke?: string };
+              data = {
+                type: 'single',
+                category: 'DadJoke',
+                setup: dad.joke || '',
+                punchline: '',
+                provider: 'icanhazdadjoke.com',
+              };
+            } catch {
+              data = await cachedFetchJson('https://official-joke-api.appspot.com/random_joke', 0);
+            }
+          }
           break;
         }
 

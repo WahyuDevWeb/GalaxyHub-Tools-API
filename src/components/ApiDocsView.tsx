@@ -13,6 +13,7 @@ import {
   Square,
 } from 'lucide-react';
 import { TOOLS_CATALOG, type ToolDef } from '../data/toolsCatalog';
+import { auth } from '../firebase';
 
 interface ApiDocsViewProps {
   apiKey: string;
@@ -58,14 +59,26 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
     window.setTimeout(() => setCopied(false), 1600);
   };
 
-  const buildHeaders = (json = false): Record<string, string> => {
+  const buildHeaders = async (json = false): Promise<Record<string, string>> => {
     const h: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
     if (json) h['Content-Type'] = 'application/json';
-    if (authHeader) h.Authorization = authHeader;
+    if (apiKey && apiKey.startsWith('glx_')) {
+      h['x-api-key'] = apiKey;
+    }
+    if (auth.currentUser) {
+      try {
+        const freshToken = await auth.currentUser.getIdToken();
+        if (freshToken) h.Authorization = `Bearer ${freshToken}`;
+      } catch {
+        if (authHeader) h.Authorization = authHeader;
+      }
+    } else if (authHeader) {
+      h.Authorization = authHeader;
+    }
     return h;
   };
 
-  const probeProxyEndpoint = async (ep: ToolDef): Promise<EndpointCheckResult> => {
+  const probeProxyEndpoint = async (ep: ToolDef, attempt = 0): Promise<EndpointCheckResult> => {
     const qs = new URLSearchParams();
     ep.params.forEach((p) => {
       if (p.defaultValue !== undefined && p.defaultValue !== '') {
@@ -75,10 +88,11 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
     const url = `${ep.endpoint || `/api/tools/proxy/${ep.proxyKey}`}?${qs.toString()}`;
     const t0 = performance.now();
     try {
+      const headers = await buildHeaders(false);
       const resp = await fetch(url, {
         credentials: 'same-origin',
-        headers: buildHeaders(false),
-        signal: AbortSignal.timeout(11_000),
+        headers,
+        signal: AbortSignal.timeout(12_000),
       });
       const elapsed = Math.round(performance.now() - t0);
       let payload: Record<string, unknown> | null = null;
@@ -98,6 +112,10 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
       }
 
       if (!resp.ok || payload?.ok === false) {
+        if (attempt === 0 && (resp.status >= 500 || resp.status === 401)) {
+          await new Promise((r) => setTimeout(r, 450));
+          return probeProxyEndpoint(ep, 1);
+        }
         const errText = String(payload?.error || `HTTP ${resp.status} ${resp.statusText}`);
         const looksLimited = /429|rate.?limit|quota|too many/i.test(errText);
         return {
@@ -127,12 +145,16 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
         message: 'Gratis & berfungsi normal',
       };
     } catch (err) {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 450));
+        return probeProxyEndpoint(ep, 1);
+      }
       const elapsed = Math.round(performance.now() - t0);
       const isTimeout = err instanceof Error && err.name === 'TimeoutError';
       return {
         state: 'error',
         latencyMs: elapsed,
-        message: isTimeout ? 'Waktu habis (>11s) — server sumber lambat.' : (err instanceof Error ? err.message : 'Gagal terhubung.'),
+        message: isTimeout ? 'Waktu habis (>12s) — server sumber lambat.' : (err instanceof Error ? err.message : 'Gagal terhubung.'),
       };
     }
   };
@@ -140,10 +162,11 @@ export function ApiDocsView({ apiKey, authHeader, onRegenerateKey, onOpenTool }:
   const probeAiEngine = async (): Promise<EndpointCheckResult> => {
     const t0 = performance.now();
     try {
+      const headers = await buildHeaders(true);
       const resp = await fetch('/api/ai/run', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: buildHeaders(true),
+        headers,
         body: JSON.stringify({
           mode: 'chat',
           prompt: 'Balas tepat satu kata: OK',

@@ -56,7 +56,15 @@ export const TOOLS_CATALOG: ToolDef[] = [
     endpoint: '/api/tools/proxy/tiktok',
     proxyKey: 'tiktok',
     unlimitedLabel: 'API Publik Gratis',
-    params: [{ name: 'url', label: 'Link Video TikTok', placeholder: 'https://www.tiktok.com/@user/video/...', required: true }],
+    params: [
+      {
+        name: 'url',
+        label: 'Link Video TikTok',
+        placeholder: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
+        defaultValue: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
+        required: true,
+      },
+    ],
   },
   {
     id: 'tiktok-audio',
@@ -68,7 +76,15 @@ export const TOOLS_CATALOG: ToolDef[] = [
     endpoint: '/api/tools/proxy/tiktok',
     proxyKey: 'tiktok',
     unlimitedLabel: 'API Publik Gratis',
-    params: [{ name: 'url', label: 'Link TikTok', placeholder: 'https://vt.tiktok.com/...', required: true }],
+    params: [
+      {
+        name: 'url',
+        label: 'Link TikTok',
+        placeholder: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
+        defaultValue: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
+        required: true,
+      },
+    ],
   },
   {
     id: 'youtube-info',

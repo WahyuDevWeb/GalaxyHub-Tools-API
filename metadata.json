@@ -1,0 +1,6 @@
+{
+  "name": "GalaxyHub Tools & API",
+  "description": "Portal tools digital dan dokumentasi REST API lengkap bertema Neon Galaxy Glass UI dengan autentikasi verifikasi email oleh Wahyu Ramadhan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

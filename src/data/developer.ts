@@ -1,0 +1,47 @@
+export const ASSETS = {
+  galaxyWallpaper: '/src/assets/images/galaxy_wallpaper_bg_1797699748324.jpg',
+  developerAvatar: '/src/assets/images/developer_avatar_wahyu_1797699750218.jpg',
+  authNebula: '/src/assets/images/auth_portal_nebula_1797699749772.jpg',
+};
+
+export const DEVELOPER = {
+  name: 'Wahyu Ramadhan',
+  role: 'Full-Stack Web & API Developer',
+  location: 'Indonesia',
+  bio: 'Merancang website modern, REST API cepat, serta alat bantu produktivitas digital yang ringan, responsif, dan nyaman dipakai setiap hari.',
+  email: 'wahyuramadhandev@gmail.com',
+  telegram: 'https://t.me/WahyuDevWeb',
+  telegramHandle: '@WahyuDevWeb',
+  tiktok: 'https://www.tiktok.com/@wahyudevweb',
+  tiktokHandle: '@wahyudevweb',
+  youtube: 'https://youtube.com/@wahyudevweb',
+  youtubeHandle: '@wahyudevweb',
+  pinterestRef: 'https://pin.it/2mp37TvdH',
+};
+
+export const SOCIAL_LINKS = [
+  {
+    id: 'email',
+    label: 'Email',
+    value: DEVELOPER.email,
+    href: `mailto:${DEVELOPER.email}`,
+  },
+  {
+    id: 'telegram',
+    label: 'Telegram',
+    value: DEVELOPER.telegramHandle,
+    href: DEVELOPER.telegram,
+  },
+  {
+    id: 'tiktok',
+    label: 'TikTok',
+    value: DEVELOPER.tiktokHandle,
+    href: DEVELOPER.tiktok,
+  },
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    value: DEVELOPER.youtubeHandle,
+    href: DEVELOPER.youtube,
+  },
+] as const;

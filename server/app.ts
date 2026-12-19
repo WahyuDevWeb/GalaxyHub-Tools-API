@@ -162,6 +162,52 @@ function verifySessionToken(token: string): VerifiedSession | null {
   }
 }
 
+const SESSION_COOKIE_NAME = 'gh_session';
+const SESSION_MAX_AGE_SEC = 7 * 24 * 60 * 60;
+
+function readCookie(req: Request, name: string): string | null {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  const parts = header.split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+function setSessionCookie(res: Response, token: string): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${SESSION_MAX_AGE_SEC}; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function clearSessionCookie(res: Response): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function isSafeCookieMutation(req: Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  if (req.headers['x-requested-with']) return true;
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160;
 }
@@ -370,33 +416,49 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
 
     // 2. Check Authorization: Bearer <token>
     const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+    if (bearerToken) {
+      // 2a. Server-signed OTP session token
+      const otpSession = verifySessionToken(bearerToken);
+      if (otpSession && otpSession.emailVerified) {
+        const acc = getOrCreateAccount(otpSession.email, otpSession.name, otpSession.provider);
+        acc.totalRequests += 1;
+        req.authedUser = publicAccount(acc);
+        next();
+        return;
+      }
+
+      // 2b. Firebase Auth ID token
+      const fbUser = await verifyFirebaseIdToken(bearerToken);
+      if (fbUser && fbUser.emailVerified) {
+        const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
+        acc.totalRequests += 1;
+        req.authedUser = publicAccount(acc);
+        next();
+        return;
+      }
+    }
+
+    // 3. Check HttpOnly signed session cookie (persists login across refresh)
+    const cookieToken = readCookie(req, SESSION_COOKIE_NAME);
+    if (cookieToken) {
+      if (!isSafeCookieMutation(req)) {
+        res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
+        return;
+      }
+      const cookieSession = verifySessionToken(cookieToken);
+      if (cookieSession && cookieSession.emailVerified) {
+        const acc = getOrCreateAccount(cookieSession.email, cookieSession.name, cookieSession.provider);
+        acc.totalRequests += 1;
+        req.authedUser = publicAccount(acc);
+        next();
+        return;
+      }
+    }
+
+    if (!bearerToken) {
       res.status(401).json({ error: 'Autentikasi diperlukan. Silakan daftar atau login dengan email terverifikasi.' });
-      return;
-    }
-    const token = authHeader.slice(7).trim();
-    if (!token) {
-      res.status(401).json({ error: 'Token sesi tidak valid.' });
-      return;
-    }
-
-    // 2a. Server-signed OTP session token
-    const otpSession = verifySessionToken(token);
-    if (otpSession && otpSession.emailVerified) {
-      const acc = getOrCreateAccount(otpSession.email, otpSession.name, otpSession.provider);
-      acc.totalRequests += 1;
-      req.authedUser = publicAccount(acc);
-      next();
-      return;
-    }
-
-    // 2b. Firebase Auth ID token
-    const fbUser = await verifyFirebaseIdToken(token);
-    if (fbUser && fbUser.emailVerified) {
-      const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
-      acc.totalRequests += 1;
-      req.authedUser = publicAccount(acc);
-      next();
       return;
     }
 
@@ -606,6 +668,7 @@ export function createApp() {
         expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
       };
       const token = signSessionToken(sessionPayload);
+      setSessionCookie(res, token);
 
       res.json({
         ok: true,
@@ -638,7 +701,18 @@ export function createApp() {
       emailVerified: true,
       expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
     });
+    setSessionCookie(res, token);
     res.json({ ok: true, token, user: publicAccount(account) });
+  });
+
+  // Logout: clears persistent HttpOnly session cookie
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    if (!isSafeCookieMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
+      return;
+    }
+    clearSessionCookie(res);
+    res.json({ ok: true });
   });
 
   // Get current authenticated user info & personal API key

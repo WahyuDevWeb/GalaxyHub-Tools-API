@@ -188,12 +188,15 @@ export function ToolRunnerModal({
     try {
       let resp: Response;
       if (tool.mode === 'ai') {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        };
+        if (authHeader) headers.Authorization = authHeader;
         resp = await fetch('/api/ai/run', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: authHeader,
-          },
+          credentials: 'same-origin',
+          headers,
           body: JSON.stringify({
             mode: tool.aiMode,
             prompt: params.prompt || '',
@@ -208,8 +211,11 @@ export function ToolRunnerModal({
             qs.set(p.name, params[p.name]);
           }
         });
+        const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+        if (authHeader) headers.Authorization = authHeader;
         resp = await fetch(`${tool.endpoint}?${qs.toString()}`, {
-          headers: { Authorization: authHeader },
+          credentials: 'same-origin',
+          headers,
         });
       }
       const json = await resp.json();

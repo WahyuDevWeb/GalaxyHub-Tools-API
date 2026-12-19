@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -44,8 +44,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string>('');
-  const [otpToken, setOtpToken] = useState<string>(''); // Strictly in memory
+  const [otpToken, setOtpToken] = useState<string>(''); // Strictly in memory; cookie persists refresh
   const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
+  const sessionUserRef = useRef<AuthSessionUser | null>(null);
+  useEffect(() => {
+    sessionUserRef.current = sessionUser;
+  }, [sessionUser]);
 
   const [view, setView] = useState<AppView>('overview');
   const [category, setCategory] = useState<'all' | ToolCategoryId>('all');
@@ -69,15 +73,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser && fbUser.emailVerified) {
         setFirebaseUser(fbUser);
         try {
           const idToken = await fbUser.getIdToken();
+          if (!active) return;
           setFirebaseToken(idToken);
 
           const meResp = await fetch('/api/auth/me', {
-            headers: { Authorization: `Bearer ${idToken}` },
+            credentials: 'same-origin',
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              'X-Requested-With': 'GalaxyHub',
+            },
           });
           let serverKey = `glx_${fbUser.uid.slice(0, 18)}`;
           let serverRequests = 0;
@@ -90,6 +100,7 @@ export default function App() {
           }
 
           const profile = await ensureUserProfile(fbUser, serverKey);
+          if (!active) return;
           setSessionUser({
             id: fbUser.uid,
             email: profile.email,
@@ -108,10 +119,12 @@ export default function App() {
             loadFavoriteToolIds(fbUser.uid),
             loadUserLogs(fbUser.uid),
           ]);
+          if (!active) return;
           setFavorites(favIds);
           setLogs(history);
         } catch (err) {
           console.error('Auth sync error:', err);
+          if (!active) return;
           setSessionUser({
             id: fbUser.uid,
             email: fbUser.email || '',
@@ -122,19 +135,48 @@ export default function App() {
             totalRequests: 0,
           });
         }
-      } else {
-        setFirebaseUser(null);
-        setFirebaseToken('');
-        if (!otpToken) {
-          setSessionUser(null);
-          setFavorites([]);
-          setLogs([]);
-        }
+        if (active) setAuthReady(true);
+        return;
       }
-      setAuthReady(true);
+
+      setFirebaseUser(null);
+      setFirebaseToken('');
+
+      // Check HttpOnly persistent session cookie before treating user as logged out
+      if (sessionUserRef.current?.provider === 'email-otp') {
+        if (active) setAuthReady(true);
+        return;
+      }
+
+      try {
+        const resp = await fetch('/api/auth/me', {
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'GalaxyHub' },
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (active && data?.user) {
+            setSessionUser(data.user);
+            setAuthReady(true);
+            return;
+          }
+        }
+      } catch {
+        // Ignore network error during initial session check
+      }
+
+      if (active) {
+        setSessionUser(null);
+        setFavorites([]);
+        setLogs([]);
+        setAuthReady(true);
+      }
     });
-    return unsub;
-  }, [otpToken]);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   const authHeader = useMemo(() => {
     if (otpToken) return `Bearer ${otpToken}`;
@@ -154,6 +196,11 @@ export default function App() {
     setFavorites([]);
     setLogs([]);
     setActiveTool(null);
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'GalaxyHub' },
+    }).catch(() => {});
     if (firebaseUser) {
       await signOutFirebase().catch(() => {});
     }
@@ -195,11 +242,14 @@ export default function App() {
   );
 
   const handleRegenerateKey = async () => {
-    if (!authHeader) return;
+    if (!sessionUser) return;
     try {
+      const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+      if (authHeader) headers.Authorization = authHeader;
       const resp = await fetch('/api/auth/regenerate-key', {
         method: 'POST',
-        headers: { Authorization: authHeader },
+        credentials: 'same-origin',
+        headers,
       });
       const data = await resp.json();
       if (resp.ok && data?.user?.apiKey) {
@@ -587,6 +637,7 @@ export default function App() {
             >
               <ApiDocsView
                 apiKey={sessionUser.apiKey}
+                authHeader={authHeader}
                 onRegenerateKey={handleRegenerateKey}
                 onOpenTool={setActiveTool}
               />

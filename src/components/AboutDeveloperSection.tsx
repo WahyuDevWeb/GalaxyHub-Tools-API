@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ExternalLink, Film, Mail, PlaySquare, Send, Upload, Video } from 'lucide-react';
+import { ExternalLink, Film, Github, Mail, PlaySquare, Send, Upload, Video } from 'lucide-react';
 import { ASSETS, DEVELOPER, SOCIAL_LINKS } from '../data/developer';
 
 interface AboutDeveloperSectionProps {
@@ -13,6 +13,8 @@ export function AboutDeveloperSection({ videoUrl, onSaveVideoUrl }: AboutDevelop
   const [fileError, setFileError] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  const [avatarSrc, setAvatarSrc] = useState(ASSETS.developerAvatar);
+
   const iconFor = (id: string) => {
     switch (id) {
       case 'email':
@@ -21,6 +23,8 @@ export function AboutDeveloperSection({ videoUrl, onSaveVideoUrl }: AboutDevelop
         return <Send className="w-4 h-4 text-[#0B0B10]" />;
       case 'tiktok':
         return <Video className="w-4 h-4 text-[#0B0B10]" />;
+      case 'github':
+        return <Github className="w-4 h-4 text-[#0B0B10]" />;
       default:
         return <PlaySquare className="w-4 h-4 text-[#0B0B10]" />;
     }
@@ -56,9 +60,14 @@ export function AboutDeveloperSection({ videoUrl, onSaveVideoUrl }: AboutDevelop
         <div className="lg:col-span-4 flex flex-col items-center lg:items-start gap-4">
           <div className="w-40 h-40 sm:w-48 sm:h-48 overflow-hidden border-[3px] border-[#0B0B10] shadow-[6px_6px_0px_#FFC93C] bg-[#0B0B10]">
             <img
-              src={ASSETS.developerAvatar}
+              src={avatarSrc}
               alt={DEVELOPER.name}
               referrerPolicy="no-referrer"
+              onError={() => {
+                if (avatarSrc !== ASSETS.developerAvatarFallback) {
+                  setAvatarSrc(ASSETS.developerAvatarFallback);
+                }
+              }}
               className="w-full h-full object-cover"
             />
           </div>

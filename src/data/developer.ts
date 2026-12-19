@@ -1,6 +1,7 @@
 export const ASSETS = {
   comicAuthPoster: '/src/assets/images/comic_auth_poster_1797704591145.jpg',
-  developerAvatar: '/src/assets/images/comic_wahyu_avatar_1797704589671.jpg',
+  developerAvatar: 'https://files.catbox.moe/kx3cl3.jpg',
+  developerAvatarFallback: '/src/assets/images/comic_wahyu_avatar_1797704589671.jpg',
   defaultVideoBg: '/bg.mp4',
 };
 
@@ -16,6 +17,8 @@ export const DEVELOPER = {
   tiktokHandle: '@wahyudevweb',
   youtube: 'https://youtube.com/@wahyudevweb',
   youtubeHandle: '@wahyudevweb',
+  github: 'https://github.com/WahyuDevWeb',
+  githubHandle: '@WahyuDevWeb',
   pinterestRef: 'https://pin.it/2mp37TvdH',
 };
 
@@ -43,5 +46,11 @@ export const SOCIAL_LINKS = [
     label: 'YouTube',
     value: DEVELOPER.youtubeHandle,
     href: DEVELOPER.youtube,
+  },
+  {
+    id: 'github',
+    label: 'GitHub',
+    value: DEVELOPER.githubHandle,
+    href: DEVELOPER.github,
   },
 ] as const;

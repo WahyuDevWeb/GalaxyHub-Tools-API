@@ -2065,41 +2065,79 @@ export function createApp() {
       }
 
       const items: UnifiedSnippetItem[] = [];
+      const seenIds = new Set<string>();
 
-      // Fetch Source 1: code.nexadev.my.id/?view=snippets (free HTML catalog)
+      const isBlockedSnippetText = (text: string): boolean => {
+        const low = text.toLowerCase();
+        return (
+          /\bapi[\s_-]*key\b/.test(low) ||
+          /\bapikey\b/.test(low) ||
+          /\bopenai_api_key\b/.test(low) ||
+          /\bgemini_api_key\b/.test(low) ||
+          /\brate[\s-]*limit\b/.test(low) ||
+          /\bquota\s*(habis|exceed|limit)\b/.test(low) ||
+          /\blimit\s*(habis|harian|bulanan)\b/.test(low) ||
+          /\bberbayar\b/.test(low) ||
+          /\bpremium\s*only\b/.test(low) ||
+          /\bgatau\s*work\b/.test(low) ||
+          /\bnot\s*work\b/.test(low) ||
+          /\btidak\s*work\b/.test(low) ||
+          /\bmasih\s*eror\b/.test(low) ||
+          /\bmasih\s*error\b/.test(low) ||
+          /\bmati\s*total\b/.test(low) ||
+          /\brusak\b/.test(low) ||
+          /\bsk-[a-z0-9_-]{12,}/i.test(text)
+        );
+      };
+
+      // Fetch Source 1: code.nexadev.my.id/?view=snippets (free HTML catalog, check up to 4 pages)
       const fetchS1 = async () => {
-        try {
-          const r = await fetch(`${NEXA_CODE_BASE}/?view=snippets`, {
-            headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
-            signal: AbortSignal.timeout(10_000),
-          });
-          if (!r.ok) return;
-          const html = await r.text();
-          const blocks = html.split('class="snip-card"').slice(1);
-          for (const blk of blocks) {
-            const slugMatch = blk.match(/onclick="window\.location\.href='\?snippet=([^']+)'"/);
-            if (!slugMatch) continue;
-            const slug = slugMatch[1].trim();
-            if (!/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
-            const cat = normalizeSnippetCat((blk.match(/data-cat="([^"]+)"/) || [])[1] || 'Tools');
-            const titleRaw = (blk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) || blk.match(/font-weight:700[^>]*>([^<]+)</i) || [])[1] || slug;
-            const descRaw = (blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i) || [])[1] || '';
-            const title = decodeHtmlEntities(titleRaw.replace(/<[^>]+>/g, '').trim()) || slug;
-            const description = decodeHtmlEntities(descRaw.replace(/<[^>]+>/g, '').trim()).slice(0, 180);
-            items.push({
-              id: `s1:${slug}`,
-              source: 's1',
-              sourceLabel: 'Pustaka A',
-              slug,
-              title,
-              category: cat,
-              language: slug.endsWith('.py') ? 'python' : 'javascript',
-              description: description || `Snippet ${cat} gratis siap pakai (${slug}).`,
-              preview: slug,
+        for (let page = 1; page <= 4; page += 1) {
+          try {
+            const url =
+              page === 1
+                ? `${NEXA_CODE_BASE}/?view=snippets`
+                : `${NEXA_CODE_BASE}/?view=snippets&page=${page}`;
+            const r = await fetch(url, {
+              headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
+              signal: AbortSignal.timeout(10_000),
             });
+            if (!r.ok) break;
+            const html = await r.text();
+            const blocks = html.split('class="snip-card"').slice(1);
+            if (blocks.length === 0) break;
+            let addedThisPage = 0;
+            for (const blk of blocks) {
+              const slugMatch = blk.match(/onclick="window\.location\.href='\?snippet=([^']+)'"/);
+              if (!slugMatch) continue;
+              const slug = slugMatch[1].trim();
+              if (!/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
+              const id = `s1:${slug}`;
+              if (seenIds.has(id)) continue;
+              const cat = normalizeSnippetCat((blk.match(/data-cat="([^"]+)"/) || [])[1] || 'Tools');
+              const titleRaw = (blk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) || blk.match(/font-weight:700[^>]*>([^<]+)</i) || [])[1] || slug;
+              const descRaw = (blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i) || [])[1] || '';
+              const title = decodeHtmlEntities(titleRaw.replace(/<[^>]+>/g, '').trim()) || slug;
+              const description = decodeHtmlEntities(descRaw.replace(/<[^>]+>/g, '').trim()).slice(0, 180);
+              if (isBlockedSnippetText(`${slug} ${title} ${description}`)) continue;
+              seenIds.add(id);
+              addedThisPage += 1;
+              items.push({
+                id,
+                source: 's1',
+                sourceLabel: 'Pustaka A',
+                slug,
+                title,
+                category: cat,
+                language: slug.endsWith('.py') ? 'python' : 'javascript',
+                description: description || `Kode Bot WA / REST API ${cat} gratis siap pakai (${slug}).`,
+                preview: slug,
+              });
+            }
+            if (addedThisPage === 0) break;
+          } catch {
+            break;
           }
-        } catch {
-          // Non-fatal: still return Source 2
         }
       };
 
@@ -2116,17 +2154,24 @@ export function createApp() {
           for (const row of list) {
             const slug = String(row?.slug || '').trim();
             if (!slug || !/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
+            const id = `s2:${slug}`;
+            if (seenIds.has(id)) continue;
             const cat = normalizeSnippetCat(String(row?.category || 'Tools'));
+            const title = String(row?.title || slug).trim();
+            const description = String(row?.description || `Kode Bot WA / REST API ${cat} gratis siap pakai.`).slice(0, 200);
+            const preview = String(row?.preview || slug).slice(0, 240);
+            if (isBlockedSnippetText(`${slug} ${title} ${description} ${preview}`)) continue;
+            seenIds.add(id);
             items.push({
-              id: `s2:${slug}`,
+              id,
               source: 's2',
               sourceLabel: 'Pustaka B',
               slug,
-              title: String(row?.title || slug).trim(),
+              title,
               category: cat,
               language: String(row?.language || 'javascript').toLowerCase(),
-              description: String(row?.description || `Snippet ${cat} gratis siap pakai.`).slice(0, 200),
-              preview: String(row?.preview || slug).slice(0, 140),
+              description,
+              preview: preview.slice(0, 140),
             });
           }
         } catch {

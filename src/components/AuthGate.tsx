@@ -466,7 +466,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     </div>
   );
 
-  const epCount = serverStatus?.totalEndpoints || 62;
+  const epCount = serverStatus?.totalEndpoints || 44;
   const adminClaimAvailable = serverStatus && !serverStatus.adminPasswordConfigured;
 
   return (
@@ -477,7 +477,8 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           <img
             src={ASSETS.mangaComicCoverCoder}
             alt="Ilustrasi komik Manga developer coding dengan panel dinamis"
-            referrerPolicy="no-referrer"
+            loading="eager"
+            decoding="sync"
             onError={() => setArtFailed(true)}
             className="w-full h-full object-cover object-[50%_26%]"
           />
@@ -536,13 +537,14 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             <img
               src={ASSETS.mangaComicCoverCoder}
               alt="Ilustrasi komik Manga developer coding dengan panel dinamis"
-              referrerPolicy="no-referrer"
+              loading="eager"
+              decoding="sync"
               onError={() => setArtFailed(true)}
               className="w-full h-full object-cover object-[50%_22%]"
             />
             <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
             <div className="absolute bottom-3 left-4 font-mono text-[11px] font-bold text-white/95 pointer-events-none">
-              REST API Hub · 215+ Code Snippets
+              REST API Aktif · Kode Bot WA Gratis
             </div>
           </div>
         )}
@@ -564,7 +566,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     Bangun Lebih Cepat.
                   </h1>
                   <p className="text-sm text-[#4A4842] leading-[1.7] font-medium">
-                    Akses {epCount} endpoint REST API aktif, 215+ snippet JavaScript &amp; Node.js siap salin, serta playground langsung di satu workspace.
+                    Akses {epCount} REST API aktif terverifikasi dan ratusan kode Bot WhatsApp &amp; scraper siap salin dalam satu menu Tools. 100% gratis tanpa API key berbayar.
                   </p>
                 </div>
 
@@ -626,11 +628,11 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     <div className="font-mono text-2xl font-bold tabular-nums text-[#D61F26]">
                       215+
                     </div>
-                    <div className="text-[11px] text-[#5C5A54] font-medium mt-0.5">Code Snippet</div>
+                    <div className="text-[11px] text-[#5C5A54] font-medium mt-0.5">Kode Bot WA</div>
                   </div>
                   <div>
                     <div className="font-mono text-2xl font-bold tabular-nums text-[#0A0A0A]">
-                      10
+                      9
                     </div>
                     <div className="text-[11px] text-[#5C5A54] font-medium mt-0.5">Kategori</div>
                   </div>

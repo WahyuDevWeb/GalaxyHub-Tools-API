@@ -33,13 +33,12 @@ export const NEXA_FOLDERS: string[] = [
   "Random",
   "Search",
   "Berita",
-  "Info",
   "Islami",
   "Uploader"
 ];
 
-// Strictly synced FREE-ONLY endpoints (needKey === false) from https://api.nexadev.my.id/
-// Total: 62 free endpoints (0 paid / dashboard-key endpoints included).
+// Strictly audited FREE, NO-KEY, NO-LIMIT, LIVE-WORKING endpoints from https://api.nexadev.my.id/
+// Total: 44 verified active endpoints (broken 500/502/429/timeout & paid/key endpoints removed).
 export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   {
     "id": "tl1",
@@ -98,67 +97,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
     ]
   },
   {
-    "id": "tl4",
-    "name": "HD Gambar",
-    "method": "GET",
-    "path": "/tools/hd/",
-    "folder": "Tools",
-    "subfolder": "",
-    "description": "Tingkatkan resolusi dan kualitas gambar secara otomatis menggunakan AI upscaling.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "image",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL gambar yang ingin ditingkatkan kualitasnya.",
-        "defaultValue": "https://images.unsplash.com/photo-1541963463532-d68292c34b19"
-      }
-    ]
-  },
-  {
-    "id": "tl8",
-    "name": "Autotrace",
-    "method": "GET",
-    "path": "/api/autotrace/",
-    "folder": "Tools",
-    "subfolder": "",
-    "description": "Ubah gambar raster/logo menjadi vektor secara otomatis.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "url",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL gambar atau logo yang ingin di-trace."
-      }
-    ]
-  },
-  {
-    "id": "tl9",
-    "name": "PNG to JPG",
-    "method": "GET",
-    "path": "/api/pngtojpg/",
-    "folder": "Tools",
-    "subfolder": "",
-    "description": "Konversi gambar format PNG menjadi JPG.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "image",
-    "params": [
-      {
-        "name": "url",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL gambar PNG yang ingin dikonversi ke JPG."
-      }
-    ]
-  },
-  {
     "id": "tl11",
     "name": "MP4 to Foto Live",
     "method": "GET",
@@ -176,27 +114,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
         "required": true,
         "placeholder": "URL video MP4 yang ingin diubah menjadi foto live.",
         "defaultValue": "https://c.termai.cc/v111/rlNTnHF.mp4"
-      }
-    ]
-  },
-  {
-    "id": "dl1",
-    "name": "AIO Downloader",
-    "method": "GET",
-    "path": "/api/aio",
-    "folder": "Downloader",
-    "subfolder": "",
-    "description": "Unduh video, audio, atau reels dari TikTok, Instagram, YouTube, Facebook, Twitter, dll.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "url",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL media video/reels dari platform sosial media.",
-        "defaultValue": "https://vt.tiktok.com/ZS2x9a9d"
       }
     ]
   },
@@ -222,125 +139,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
     ]
   },
   {
-    "id": "a1",
-    "name": "Animekuindo Search",
-    "method": "GET",
-    "path": "/anime",
-    "folder": "Anime",
-    "subfolder": "Animekuindo",
-    "description": "Mencari judul anime subtitle Indonesia melalui database Animekuindo.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "search",
-        "type": "string",
-        "required": true,
-        "placeholder": "Kata kunci judul anime.",
-        "defaultValue": "one piece"
-      }
-    ]
-  },
-  {
-    "id": "a2",
-    "name": "Animekuindo Details",
-    "method": "GET",
-    "path": "/anime",
-    "folder": "Anime",
-    "subfolder": "Animekuindo",
-    "description": "Dapatkan informasi lengkap, synopsis, genre, dan daftar episode dari Animekuindo.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "details",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL detail anime dari hasil pencarian.",
-        "defaultValue": "https://s2.animekuindo.life/anime/oshi-no-ko-season-3-subtitle-indonesia/"
-      }
-    ]
-  },
-  {
-    "id": "a3",
-    "name": "Animekuindo Stream",
-    "method": "GET",
-    "path": "/anime",
-    "folder": "Anime",
-    "subfolder": "Animekuindo",
-    "description": "Dapatkan link streaming server video untuk episode tertentu.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "stream",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL streaming episode anime.",
-        "defaultValue": "https://s2.animekuindo.life/oshi-no-ko-season-3-episode-7-subtitle-indonesia/"
-      }
-    ]
-  },
-  {
-    "id": "a4",
-    "name": "Animekuindo Recent",
-    "method": "GET",
-    "path": "/anime",
-    "folder": "Anime",
-    "subfolder": "Animekuindo",
-    "description": "Menampilkan daftar update episode anime subtitle Indonesia terbaru.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "recent",
-        "type": "number",
-        "required": true,
-        "placeholder": "Selalu diisi nilai 1.",
-        "defaultValue": "1"
-      },
-      {
-        "name": "page",
-        "type": "number",
-        "required": true,
-        "placeholder": "Nomor halaman pencarian.",
-        "defaultValue": "1"
-      }
-    ]
-  },
-  {
-    "id": "a5",
-    "name": "Animekuindo Completed",
-    "method": "GET",
-    "path": "/anime",
-    "folder": "Anime",
-    "subfolder": "Animekuindo",
-    "description": "Menampilkan daftar anime tamat terbaru.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "completed",
-        "type": "number",
-        "required": true,
-        "placeholder": "Selalu diisi nilai 1.",
-        "defaultValue": "1"
-      },
-      {
-        "name": "page",
-        "type": "number",
-        "required": true,
-        "placeholder": "Nomor halaman.",
-        "defaultValue": "1"
-      }
-    ]
-  },
-  {
     "id": "as1",
     "name": "Animasu Search",
     "method": "GET",
@@ -358,48 +156,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
         "required": true,
         "placeholder": "Judul anime.",
         "defaultValue": "jujutsu kaisen"
-      }
-    ]
-  },
-  {
-    "id": "as2",
-    "name": "Animasu Details",
-    "method": "GET",
-    "path": "/animasu",
-    "folder": "Anime",
-    "subfolder": "Animasu",
-    "description": "Dapatkan info detail genre, skor, episode dan sinopsis anime Animasu.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "details",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL detail anime.",
-        "defaultValue": "https://v1.animasu.work/anime/jujutsu-kaisen-subtitle-indo/"
-      }
-    ]
-  },
-  {
-    "id": "as3",
-    "name": "Animasu Stream",
-    "method": "GET",
-    "path": "/animasu",
-    "folder": "Anime",
-    "subfolder": "Animasu",
-    "description": "Ambil link sreaming video Animasu resolusi 360p-720p.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "stream",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL episode streaming.",
-        "defaultValue": "https://v1.animasu.work/nonton-jujutsu-kaisen-tv-episode-10-indo/"
       }
     ]
   },
@@ -596,27 +352,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
         "required": false,
         "placeholder": "Nomor halaman (default: 1).",
         "defaultValue": "1"
-      }
-    ]
-  },
-  {
-    "id": "km5",
-    "name": "Komiku Chapter",
-    "method": "GET",
-    "path": "/komiku/chapter",
-    "folder": "Anime",
-    "subfolder": "Komiku",
-    "description": "Mengambil gambar/halaman chapter komik berdasarkan slug.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "slug",
-        "type": "string",
-        "required": true,
-        "placeholder": "Slug chapter komik.",
-        "defaultValue": "..."
       }
     ]
   },
@@ -1181,55 +916,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
     ]
   },
   {
-    "id": "cv19",
-    "name": "MP4 to ASCII Art",
-    "method": "GET",
-    "path": "/api/toascli/",
-    "folder": "Canvas",
-    "subfolder": "",
-    "description": "Ubah video MP4 menjadi video ASCII art full color.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "video",
-    "params": [
-      {
-        "name": "url",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL video MP4 yang ingin diubah ke ASCII art.",
-        "defaultValue": "https://c.termai.cc/v130/lUwyo.mp4"
-      }
-    ]
-  },
-  {
-    "id": "cv20",
-    "name": "Music Card",
-    "method": "GET",
-    "path": "/api/musiccard/",
-    "folder": "Canvas",
-    "subfolder": "",
-    "description": "Buat video MP4 kartu music player dari judul lagu dan nama artis.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "video",
-    "params": [
-      {
-        "name": "lagu",
-        "type": "string",
-        "required": true,
-        "placeholder": "Judul lagu.",
-        "defaultValue": "amnesia"
-      },
-      {
-        "name": "artis",
-        "type": "string",
-        "required": true,
-        "placeholder": "Nama artis atau penyanyi.",
-        "defaultValue": "Al-Ghazali"
-      }
-    ]
-  },
-  {
     "id": "cv21",
     "name": "Foto to ASCII Art",
     "method": "GET",
@@ -1247,41 +933,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
         "required": true,
         "placeholder": "URL foto yang ingin diubah ke ASCII art.",
         "defaultValue": "https://clooud.my.id/uploder/uploads/qifebjnteq.jpg"
-      }
-    ]
-  },
-  {
-    "id": "cv22",
-    "name": "Smeme",
-    "method": "GET",
-    "path": "/smeme",
-    "folder": "Canvas",
-    "subfolder": "",
-    "description": "Buat meme dari gambar dengan teks atas dan bawah.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "image",
-    "params": [
-      {
-        "name": "url",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL gambar yang ingin dijadikan meme.",
-        "defaultValue": "https://picsum.photos/id/237/800/600.jpg"
-      },
-      {
-        "name": "top",
-        "type": "string",
-        "required": true,
-        "placeholder": "Teks bagian atas.",
-        "defaultValue": "Halo bree"
-      },
-      {
-        "name": "bottom",
-        "type": "string",
-        "required": true,
-        "placeholder": "Teks bagian bawah.",
-        "defaultValue": "Ini smeme"
       }
     ]
   },
@@ -1344,68 +995,6 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
     "keyParam": "",
     "outputType": "",
     "params": []
-  },
-  {
-    "id": "in1",
-    "name": "Info Gempa BMKG",
-    "method": "GET",
-    "path": "/tools/infogempa/",
-    "folder": "Info",
-    "subfolder": "",
-    "description": "Menampilkan data seismik gempa bumi terbaru berskala di atas 5.0 SR langsung dari BMKG.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": []
-  },
-  {
-    "id": "in2",
-    "name": "Info Cuaca",
-    "method": "GET",
-    "path": "/api/cuaca",
-    "folder": "Info",
-    "subfolder": "",
-    "description": "Cek informasi perkiraan cuaca kota tertentu secara real-time.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "q",
-        "type": "string",
-        "required": true,
-        "placeholder": "Nama kota atau wilayah.",
-        "defaultValue": "bandung"
-      },
-      {
-        "name": "index",
-        "type": "number",
-        "required": false,
-        "placeholder": "Indeks hari/sesi cuaca.",
-        "defaultValue": "1"
-      }
-    ]
-  },
-  {
-    "id": "in3",
-    "name": "Metadata Channel",
-    "method": "GET",
-    "path": "/api/channel/",
-    "folder": "Info",
-    "subfolder": "",
-    "description": "Mengambil informasi metadata dan detail dari saluran (channel) WhatsApp.",
-    "needKey": false,
-    "keyParam": "",
-    "outputType": "",
-    "params": [
-      {
-        "name": "url",
-        "type": "string",
-        "required": true,
-        "placeholder": "URL channel WhatsApp.",
-        "defaultValue": "https://whatsapp.com/channel/0029Vb7TkCcD38CStrAMMb3N"
-      }
-    ]
   },
   {
     "id": "is1",

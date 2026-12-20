@@ -25,9 +25,10 @@ export interface UnifiedSnippetItem {
 
 interface CodeSnippetsViewProps {
   authHeader: string;
+  embedded?: boolean;
 }
 
-export function CodeSnippetsView({ authHeader }: CodeSnippetsViewProps) {
+export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsViewProps) {
   const [items, setItems] = useState<UnifiedSnippetItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -148,41 +149,70 @@ export function CodeSnippetsView({ authHeader }: CodeSnippetsViewProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
-        <div className="space-y-1.5">
-          <div className="font-mono text-xs font-bold text-[#D61F26]">
-            Pustaka Kode Gratis · {items.length} Snippet
-          </div>
-          <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A] leading-tight">
-            Koleksi Snippet Siap Salin
-          </h1>
-          <p className="text-sm text-[#52504A] max-w-2xl font-medium">
-            Seluruh kode Node.js &amp; JavaScript untuk AI, Downloader, Canvas, Tools, Scraper, dan Uploader — 100% gratis tanpa batas.
+      {embedded ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm text-[#52504A] font-medium">
+            {items.length} kode REST API, scraper, &amp; plugin Bot WhatsApp gratis tanpa API key berbayar.
           </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 w-full lg:w-auto">
-          <div className="relative flex-1 lg:w-72">
-            <Search className="w-4 h-4 text-[#0A0A0A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari snippet (mis. ai, tiktok, brat)..."
-              className="manga-input w-full pl-9 pr-3.5 py-2.5 text-sm font-medium"
-            />
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-72">
+              <Search className="w-4 h-4 text-[#0A0A0A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari kode bot WA / scraper..."
+                className="manga-input w-full pl-9 pr-3.5 py-2 text-sm font-medium"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={loadCatalog}
+              disabled={loading}
+              className="manga-btn-paper p-2 cursor-pointer shrink-0 disabled:opacity-50"
+              title="Muat ulang daftar kode"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={loadCatalog}
-            disabled={loading}
-            className="manga-btn-paper p-2.5 cursor-pointer shrink-0 disabled:opacity-50"
-            title="Muat ulang daftar snippet"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
+          <div className="space-y-1.5">
+            <div className="font-mono text-xs font-bold text-[#D61F26]">
+              Pustaka Kode Gratis · {items.length} Snippet
+            </div>
+            <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A] leading-tight">
+              Koleksi Snippet Siap Salin
+            </h1>
+            <p className="text-sm text-[#52504A] max-w-2xl font-medium">
+              Seluruh kode Node.js &amp; JavaScript untuk AI, Downloader, Canvas, Tools, Scraper, dan Uploader — 100% gratis tanpa batas.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 w-full lg:w-auto">
+            <div className="relative flex-1 lg:w-72">
+              <Search className="w-4 h-4 text-[#0A0A0A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari snippet (mis. ai, tiktok, brat)..."
+                className="manga-input w-full pl-9 pr-3.5 py-2.5 text-sm font-medium"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={loadCatalog}
+              disabled={loading}
+              className="manga-btn-paper p-2.5 cursor-pointer shrink-0 disabled:opacity-50"
+              title="Muat ulang daftar snippet"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Source filter row */}
       <div className="flex flex-wrap items-center justify-between gap-3">

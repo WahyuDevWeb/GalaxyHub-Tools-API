@@ -49,7 +49,7 @@ import { NotificationBell, type AppNotificationItem } from './components/Notific
 import { LiveChatDrawer } from './components/LiveChatDrawer';
 import { AdminDashboardView } from './components/AdminDashboardView';
 
-type AppView = 'overview' | 'tools' | 'snippets' | 'api' | 'saved' | 'about' | 'admin';
+type AppView = 'overview' | 'tools' | 'api' | 'saved' | 'about' | 'admin';
 
 const SESSION_TOKEN_STORAGE = 'gh_token';
 const SESSION_USER_STORAGE = 'gh_user_cache';
@@ -57,7 +57,6 @@ const SESSION_USER_STORAGE = 'gh_user_cache';
 const BASE_NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'tools', label: 'Tools' },
-  { id: 'snippets', label: 'Snippets' },
   { id: 'api', label: 'API Docs' },
   { id: 'saved', label: 'Saved' },
   { id: 'about', label: 'About' },
@@ -116,6 +115,7 @@ export default function App() {
   }, [sessionUser, otpToken]);
 
   const [view, setView] = useState<AppView>('overview');
+  const [toolsTab, setToolsTab] = useState<'apis' | 'bot'>('apis');
   const [category, setCategory] = useState<'all' | ToolCategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTool, setActiveTool] = useState<ToolDef | null>(null);
@@ -962,15 +962,18 @@ export default function App() {
                     Halo, {sessionUser.name} · Akun Terverifikasi
                   </div>
                   <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.2rem] text-[#0A0A0A] leading-[1.08]">
-                    Markas {TOOLS_CATALOG.length} REST API Gratis &amp; 215+ Code Snippet.
+                    Markas {TOOLS_CATALOG.length} REST API Aktif &amp; Kode Bot WA Gratis.
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    Tools, Downloader, Anime, Canvas, Random, Search, Berita, Info, Islami, &amp; Uploader — plus ratusan snippet siap salin untuk bot WhatsApp, Telegram, dan web. 100% gratis tanpa kuota.
+                    Semua REST API terverifikasi aktif dan seluruh kode scraper / plugin bot WhatsApp disatukan di menu Tools. Bebas API key berbayar, bebas error, 100% gratis.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <button
                       type="button"
-                      onClick={() => setView('tools')}
+                      onClick={() => {
+                        setToolsTab('apis');
+                        setView('tools');
+                      }}
                       className="manga-btn-ink px-6 py-3 text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       <span>Buka Semua Tools</span>
@@ -978,10 +981,13 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setView('snippets')}
+                      onClick={() => {
+                        setToolsTab('bot');
+                        setView('tools');
+                      }}
                       className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
                     >
-                      Jelajahi Snippets
+                      Kode Bot WA &amp; Scraper
                     </button>
                     <button
                       type="button"
@@ -1011,7 +1017,7 @@ export default function App() {
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { num: '01', label: 'REST API Gratis', value: String(TOOLS_CATALOG.length), accent: 'text-[#0A0A0A]' },
-                  { num: '02', label: 'Code Snippets', value: '215+', accent: 'text-[#D61F26]' },
+                  { num: '02', label: 'Kode Bot WA', value: '200+', accent: 'text-[#D61F26]' },
                   { num: '03', label: 'Kategori Aktif', value: String(CATEGORIES.length - 1), accent: 'text-[#0A0A0A]' },
                   { num: '04', label: 'Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#D61F26]' },
                 ].map((stat) => (
@@ -1069,86 +1075,106 @@ export default function App() {
               transition={{ duration: 0.22 }}
               className="space-y-6"
             >
-              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
                 <div>
                   <div className="inline-block manga-stamp px-2.5 py-0.5 text-[11px] mb-2">
-                    KATALOG LENGKAP
+                    TOOLS &amp; BOT WA TERPADU
                   </div>
                   <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-                    Semua Tools ({filteredTools.length})
+                    {toolsTab === 'apis'
+                      ? `Semua Tools API (${filteredTools.length})`
+                      : 'Kode Bot WA & Scraper'}
                   </h1>
                 </div>
 
-                <div className="relative w-full lg:w-80">
-                  <Search className="w-4 h-4 text-[#0A0A0A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari tool atau endpoint..."
-                    className="manga-input w-full pl-10 pr-4 py-2.5 text-sm font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 overflow-x-auto pb-2">
-                {CATEGORIES.map((cat) => {
-                  const active = category === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCategory(cat.id)}
-                      className={`px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                        active ? 'manga-btn-ink' : 'manga-btn-paper'
-                      }`}
-                    >
-                      {cat.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {filteredTools.length === 0 ? (
-                <div className="manga-panel p-12 text-center space-y-3">
-                  <p className="text-sm text-[#52504A] font-medium">Tidak ada endpoint yang cocok dengan pencarian Anda.</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setCategory('all');
-                    }}
-                    className="manga-btn-ink px-5 py-2 text-xs cursor-pointer"
-                  >
-                    Reset Filter
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {filteredTools.map((tool, idx) => (
-                    <ToolCard
-                      key={tool.id}
-                      index={idx + 1}
-                      tool={tool}
-                      isFavorite={favorites.includes(tool.id)}
-                      onToggleFavorite={handleToggleFavorite}
-                      onOpen={setActiveTool}
+                {toolsTab === 'apis' && (
+                  <div className="relative w-full lg:w-80">
+                    <Search className="w-4 h-4 text-[#0A0A0A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Cari tool atau endpoint..."
+                      className="manga-input w-full pl-10 pr-4 py-2.5 text-sm font-medium"
                     />
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          )}
+                  </div>
+                )}
+              </div>
 
-          {view === 'snippets' && (
-            <motion.div
-              key="view-snippets"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.22 }}
-            >
-              <CodeSnippetsView authHeader={authHeader} />
+              {/* Unified Tabs inside Tools (REST API + Bot WA / Scraper Snippets) */}
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setToolsTab('apis')}
+                  className={`px-5 py-2.5 text-xs font-bold whitespace-nowrap cursor-pointer ${
+                    toolsTab === 'apis' ? 'manga-btn-crimson' : 'manga-btn-paper'
+                  }`}
+                >
+                  REST API Aktif ({TOOLS_CATALOG.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolsTab('bot')}
+                  className={`px-5 py-2.5 text-xs font-bold whitespace-nowrap cursor-pointer ${
+                    toolsTab === 'bot' ? 'manga-btn-crimson' : 'manga-btn-paper'
+                  }`}
+                >
+                  Kode Bot WA &amp; Scraper
+                </button>
+              </div>
+
+              {toolsTab === 'apis' ? (
+                <>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-2">
+                    {CATEGORIES.map((cat) => {
+                      const active = category === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setCategory(cat.id)}
+                          className={`px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                            active ? 'manga-btn-ink' : 'manga-btn-paper'
+                          }`}
+                        >
+                          {cat.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {filteredTools.length === 0 ? (
+                    <div className="manga-panel p-12 text-center space-y-3">
+                      <p className="text-sm text-[#52504A] font-medium">Tidak ada endpoint yang cocok dengan pencarian Anda.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setCategory('all');
+                        }}
+                        className="manga-btn-ink px-5 py-2 text-xs cursor-pointer"
+                      >
+                        Reset Filter
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {filteredTools.map((tool, idx) => (
+                        <ToolCard
+                          key={tool.id}
+                          index={idx + 1}
+                          tool={tool}
+                          isFavorite={favorites.includes(tool.id)}
+                          onToggleFavorite={handleToggleFavorite}
+                          onOpen={setActiveTool}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <CodeSnippetsView authHeader={authHeader} embedded />
+              )}
             </motion.div>
           )}
 

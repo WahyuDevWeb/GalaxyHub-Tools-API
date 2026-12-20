@@ -1571,29 +1571,6 @@ export function createApp() {
     res.json({ ok: true, user: publicAccount(acc) });
   });
 
-  // Save or clear personal Nexa API Key (from https://api.nexadev.my.id/home/dashboard.php)
-  app.post('/api/auth/nexa-key', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authedUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const { nexaApiKey } = req.body || {};
-    if (typeof nexaApiKey !== 'string') {
-      res.status(400).json({ error: 'Format API Key tidak valid.' });
-      return;
-    }
-    const cleaned = nexaApiKey.trim();
-    if (cleaned.length > 160) {
-      res.status(400).json({ error: 'API Key maksimal 160 karakter.' });
-      return;
-    }
-    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
-    acc.nexaApiKey = cleaned;
-    flushStoreSync();
-    persistAccountToVault(req, res, acc);
-    res.json({ ok: true, user: publicAccount(acc) });
-  });
-
   // Permanently delete account down to the root ("Hapus Akun Permanen")
   app.delete('/api/auth/account', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
@@ -1654,106 +1631,7 @@ export function createApp() {
       msg
     );
 
-  // Fast, zero-quota API key validation with multi-endpoint fallback so valid keys never hang/timeout
-  app.post('/api/nexa/test-key', requireAuth, async (req: AuthedRequest, res: Response) => {
-    const t0 = Date.now();
-    try {
-      const provided = typeof req.body?.nexaApiKey === 'string' ? req.body.nexaApiKey.trim() : '';
-      const candidateKey =
-        provided || req.authedUser?.nexaApiKey || (process.env.NEXA_API_KEY || '').trim();
-      if (!candidateKey) {
-        res.status(400).json({
-          ok: false,
-          code: 'NEXA_KEY_REQUIRED',
-          error: 'Masukkan API Key terlebih dahulu sebelum menekan Tes Koneksi.',
-        });
-        return;
-      }
-
-      // Send ONLY ?key=... (NO action params) so zero credits/quota are consumed!
-      const probePaths = ['/api/deepseek-v4-flash', '/api/capcutpreset', '/api/netflix', '/api/region'];
-      let lastNetworkError = '';
-
-      for (const probePath of probePaths) {
-        const testUrl = new URL(probePath, NEXA_API_BASE);
-        testUrl.searchParams.set('key', candidateKey);
-
-        try {
-          const upstreamResp = await fetch(testUrl.toString(), {
-            headers: {
-              'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)',
-              Accept: 'application/json',
-            },
-            signal: AbortSignal.timeout(12_000),
-          });
-
-          const latencyMs = Date.now() - t0;
-          const text = await upstreamResp.text();
-          let parsed: Record<string, unknown> | null = null;
-          try {
-            parsed = JSON.parse(text) as Record<string, unknown>;
-          } catch {
-            parsed = null;
-          }
-
-          const msgStr = extractUpstreamMessage(parsed, '').trim();
-          const nestedResult =
-            parsed?.result && typeof parsed.result === 'object' && !Array.isArray(parsed.result)
-              ? (parsed.result as Record<string, unknown>)
-              : null;
-          const isExplicitFail = parsed?.status === false || nestedResult?.success === false;
-
-          if (
-            upstreamResp.status === 401 ||
-            upstreamResp.status === 403 ||
-            (isExplicitFail && isKeyRejectionMsg(msgStr))
-          ) {
-            res.status(400).json({
-              ok: false,
-              code: 'NEXA_KEY_INVALID',
-              latencyMs,
-              error: msgStr || `API Key ditolak (HTTP ${upstreamResp.status}). Pastikan key aktif & disalin dengan benar.`,
-            });
-            return;
-          }
-
-          // If key passed auth (either 200 OK or "parameter text/q wajib diisi"), key is VALID without consuming quota!
-          if (upstreamResp.ok || (upstreamResp.status === 400 && !isKeyRejectionMsg(msgStr))) {
-            res.json({
-              ok: true,
-              latencyMs,
-              message: `API Key aktif & terhubung! (${latencyMs}ms)`,
-            });
-            return;
-          }
-
-          // Try next fast fallback on 5xx / 429 transient issues
-          lastNetworkError = msgStr || `Server mengembalikan HTTP ${upstreamResp.status}`;
-        } catch (err) {
-          const isTimeout = err instanceof Error && err.name === 'TimeoutError';
-          lastNetworkError = isTimeout
-            ? 'Server API sedang lambat merespons (timeout).'
-            : err instanceof Error
-            ? err.message
-            : 'Gagal terhubung ke server API.';
-        }
-      }
-
-      res.status(502).json({
-        ok: false,
-        latencyMs: Date.now() - t0,
-        error: `${lastNetworkError || 'Server API sedang sibuk.'} Silakan coba Tes Koneksi lagi beberapa saat.`,
-      });
-    } catch {
-      res.status(502).json({
-        ok: false,
-        latencyMs: Date.now() - t0,
-        error: 'Gagal menghubungi server pengujian. Silakan coba lagi.',
-      });
-    }
-  });
-
-  // Strict allowlisted Gateway Proxy: Web Kita -> https://api.nexadev.my.id -> dashboard.php key
+  // Strict allowlisted Gateway Proxy for free-only endpoints
   const handleNexaProxy = async (req: AuthedRequest, res: Response): Promise<void> => {
     const start = Date.now();
     try {
@@ -2378,64 +2256,6 @@ export function createApp() {
       },
       users,
     });
-  });
-
-  app.post('/api/admin/global-config', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
-    const { globalApiKey, upstreamLimitTotal, addUpstreamLimit, defaultSignupLimit } = req.body || {};
-    if (typeof globalApiKey === 'string') {
-      globalConfig.globalApiKey = globalApiKey.trim().slice(0, 160);
-    }
-    if (typeof upstreamLimitTotal === 'number' && Number.isFinite(upstreamLimitTotal) && upstreamLimitTotal >= 0) {
-      globalConfig.upstreamLimitTotal = Math.floor(upstreamLimitTotal);
-    }
-    if (typeof addUpstreamLimit === 'number' && Number.isFinite(addUpstreamLimit) && addUpstreamLimit > 0) {
-      globalConfig.upstreamLimitTotal += Math.floor(addUpstreamLimit);
-    }
-    if (typeof defaultSignupLimit === 'number' && Number.isFinite(defaultSignupLimit) && defaultSignupLimit >= 0) {
-      globalConfig.defaultSignupLimit = Math.min(100000, Math.floor(defaultSignupLimit));
-    }
-    globalConfig.updatedAt = new Date().toISOString();
-    flushStoreSync();
-    res.json({ ok: true, globalConfig: { ...globalConfig, globalApiKey: getEffectiveGlobalApiKey() } });
-  });
-
-  app.post('/api/admin/users/limit', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const amount = Number(req.body?.amount);
-    const mode = req.body?.mode === 'set' ? 'set' : 'add';
-    const notifyNote = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 240) : '';
-    if (!email || !Number.isFinite(amount)) {
-      res.status(400).json({ error: 'Email user dan jumlah limit harus valid.' });
-      return;
-    }
-    const acc = accountsByEmail.get(email);
-    if (!acc) {
-      res.status(404).json({ error: 'Akun user tidak ditemukan.' });
-      return;
-    }
-    const prev = Math.max(0, Math.floor(acc.limitBalance ?? 0));
-    const next = mode === 'set' ? Math.max(0, Math.floor(amount)) : Math.max(0, prev + Math.floor(amount));
-    const diff = next - prev;
-    acc.limitBalance = isAdminEmail(email) ? 999999 : next;
-
-    // Auto-notify user when Admin adds limit!
-    if (diff > 0) {
-      addNotification(
-        email,
-        `TopUp +${diff.toLocaleString('id-ID')} Limit Berhasil!`,
-        `Admin telah menambahkan +${diff.toLocaleString('id-ID')} limit ke akun Anda. Sisa limit sekarang: ${acc.limitBalance.toLocaleString('id-ID')}.${notifyNote ? ` Catatan: ${notifyNote}` : ''}`,
-        'topup'
-      );
-      addChatMessage(
-        email,
-        'admin',
-        req.authedUser!.email,
-        req.authedUser!.name,
-        `TopUp +${diff.toLocaleString('id-ID')} Limit berhasil ditambahkan! Sisa limit Anda sekarang: ${acc.limitBalance.toLocaleString('id-ID')}.`
-      );
-    }
-    flushStoreSync();
-    res.json({ ok: true, user: publicAccount(acc) });
   });
 
   app.post('/api/admin/users/notify', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {

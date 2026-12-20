@@ -1,11 +1,9 @@
 export const ASSETS = {
   comicAuthPoster: '/src/assets/images/manga_cover_poster_1797707471076.jpg',
-  mangaEntryMonograph: '/src/assets/images/manga_entry_monograph_1797762495789.jpg',
-  mangaCoderHero: '/src/assets/images/manga_coder_hero_1797764325250.jpg',
+  mangaComicCoverCoder: '/src/assets/images/manga_comic_cover_coder_1797765531639.jpg',
   mangaCreatorDesk: '/src/assets/images/manga_creator_desk_1797762498314.jpg',
   developerAvatar: 'https://files.catbox.moe/95o9fj.jpg',
   developerAvatarFallback: '/src/assets/images/comic_wahyu_avatar_1797704589671.jpg',
-  defaultVideoBg: '/bg.mp4',
 };
 
 export const DEVELOPER = {
@@ -23,9 +21,6 @@ export const DEVELOPER = {
   github: 'https://github.com/WahyuDevWeb',
   githubHandle: '@WahyuDevWeb',
   whatsappChannel: 'https://whatsapp.com/channel/0029VbAJ93DBA1f2iYxqQ42c',
-  nexaApiBase: 'https://api.nexadev.my.id',
-  nexaDashboardUrl: 'https://api.nexadev.my.id/home/dashboard.php',
-  pinterestRef: 'https://pin.it/2mp37TvdH',
 };
 
 export const SOCIAL_LINKS = [

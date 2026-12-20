@@ -335,6 +335,20 @@ function verifySessionToken(token: string): VerifiedSession | null {
 
 const SESSION_COOKIE_NAME = 'gh_session';
 const SESSION_MAX_AGE_SEC = 7 * 24 * 60 * 60;
+const VAULT_COOKIE_NAME = 'gh_vault';
+const VAULT_MAX_AGE_SEC = 365 * 24 * 60 * 60;
+
+interface VaultEntry {
+  id: string;
+  email: string;
+  name: string;
+  ph: string; // scrypt passwordHash
+  ak: string; // galaxyhub bot apiKey
+  nk?: string; // external endpoint apiKey
+  cj?: boolean; // channelJoined
+  ca: string; // createdAt ISO
+  tr: number; // totalRequests
+}
 
 function readCookie(req: Request, name: string): string | null {
   const header = req.headers.cookie;
@@ -352,17 +366,124 @@ function readCookie(req: Request, name: string): string | null {
 }
 
 function setSessionCookie(res: Response, token: string): void {
-  res.setHeader(
+  res.append(
     'Set-Cookie',
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${SESSION_MAX_AGE_SEC}; HttpOnly; Secure; SameSite=None; Partitioned`
   );
 }
 
 function clearSessionCookie(res: Response): void {
-  res.setHeader(
+  res.append(
     'Set-Cookie',
     `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
   );
+}
+
+function readVaultEntries(req: Request): VaultEntry[] {
+  try {
+    const token = readCookie(req, VAULT_COOKIE_NAME);
+    if (!token) return [];
+    const dot = token.indexOf('.');
+    if (dot === -1) return [];
+    const encoded = token.slice(0, dot);
+    const sig = token.slice(dot + 1);
+    const expectedSig = crypto
+      .createHmac('sha256', getSigningSecret())
+      .update(`vault:${encoded}`)
+      .digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return [];
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is VaultEntry =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as VaultEntry).email === 'string' &&
+        typeof (item as VaultEntry).ph === 'string' &&
+        isValidEmail((item as VaultEntry).email)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeVaultEntries(res: Response, entries: VaultEntry[]): void {
+  const trimmed = entries.slice(-5);
+  if (trimmed.length === 0) {
+    res.append(
+      'Set-Cookie',
+      `${VAULT_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+    return;
+  }
+  const encoded = Buffer.from(JSON.stringify(trimmed)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`vault:${encoded}`)
+    .digest('base64url');
+  const value = `${encoded}.${sig}`;
+  if (value.length > 3800) {
+    // Keep only the most recent entries to stay safely under 4KB cookie limit
+    writeVaultEntries(res, trimmed.slice(1));
+    return;
+  }
+  res.append(
+    'Set-Cookie',
+    `${VAULT_COOKIE_NAME}=${encodeURIComponent(value)}; Path=/; Max-Age=${VAULT_MAX_AGE_SEC}; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function hydrateAccountFromVault(req: Request, email: string): StoredAccount | undefined {
+  const normalized = email.trim().toLowerCase();
+  const existing = accountsByEmail.get(normalized);
+  if (existing) return existing;
+  const entries = readVaultEntries(req);
+  const found = entries.find((e) => e.email.toLowerCase() === normalized);
+  if (!found) return undefined;
+  const restored: StoredAccount = {
+    id: found.id || `usr_${crypto.randomBytes(10).toString('hex')}`,
+    email: normalized,
+    name: (found.name || normalized.split('@')[0]).slice(0, 64),
+    provider: 'email-otp',
+    emailVerified: true,
+    apiKey: found.ak || generateApiKey(normalized),
+    nexaApiKey: typeof found.nk === 'string' ? found.nk.slice(0, 160) : '',
+    channelJoined: Boolean(found.cj),
+    createdAt: typeof found.ca === 'string' ? found.ca : new Date().toISOString(),
+    totalRequests: Number.isFinite(found.tr) ? Number(found.tr) : 0,
+    passwordHash: found.ph,
+  };
+  accountsByEmail.set(normalized, restored);
+  if (restored.apiKey && !revokedApiKeys.has(restored.apiKey)) {
+    apiKeysToEmail.set(restored.apiKey, normalized);
+  }
+  flushStoreSync();
+  return restored;
+}
+
+function persistAccountToVault(req: Request, res: Response, acc: StoredAccount): void {
+  if (acc.provider !== 'email-otp' || !acc.passwordHash) return;
+  const current = readVaultEntries(req).filter((e) => e.email.toLowerCase() !== acc.email.toLowerCase());
+  current.push({
+    id: acc.id,
+    email: acc.email.toLowerCase(),
+    name: acc.name.slice(0, 64),
+    ph: acc.passwordHash,
+    ak: acc.apiKey,
+    nk: acc.nexaApiKey ? acc.nexaApiKey.slice(0, 160) : undefined,
+    cj: Boolean(acc.channelJoined),
+    ca: acc.createdAt,
+    tr: acc.totalRequests || 0,
+  });
+  writeVaultEntries(res, current);
+}
+
+function removeAccountFromVault(req: Request, res: Response, email: string): void {
+  const normalized = email.trim().toLowerCase();
+  const next = readVaultEntries(req).filter((e) => e.email.toLowerCase() !== normalized);
+  writeVaultEntries(res, next);
 }
 
 function isSafeCookieMutation(req: Request): boolean {
@@ -703,7 +824,7 @@ export function createApp() {
       }
 
       const normalizedEmail = email.trim().toLowerCase();
-      const existingAcc = accountsByEmail.get(normalizedEmail);
+      const existingAcc = accountsByEmail.get(normalizedEmail) || hydrateAccountFromVault(req, normalizedEmail);
 
       // Block spam re-registration when account already exists!
       if (otpPurpose === 'register' && existingAcc && existingAcc.passwordHash) {
@@ -849,15 +970,18 @@ export function createApp() {
 
       otpByEmail.delete(normalizedEmail);
 
-      const account = getOrCreateAccount(
-        normalizedEmail,
-        typeof name === 'string' && name.trim() ? name.trim() : normalizedEmail.split('@')[0],
-        'email-otp',
-        false
-      );
+      const account =
+        hydrateAccountFromVault(req, normalizedEmail) ||
+        getOrCreateAccount(
+          normalizedEmail,
+          typeof name === 'string' && name.trim() ? name.trim() : normalizedEmail.split('@')[0],
+          'email-otp',
+          false
+        );
 
       account.passwordHash = hashPassword(password);
       flushStoreSync();
+      persistAccountToVault(req, res, account);
 
       const sessionPayload: VerifiedSession = {
         userId: account.id,
@@ -868,6 +992,7 @@ export function createApp() {
         expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
       };
       const token = signSessionToken(sessionPayload);
+      markUserOnline(account.email);
       setSessionCookie(res, token);
 
       res.json({
@@ -893,7 +1018,7 @@ export function createApp() {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const account = accountsByEmail.get(normalizedEmail);
+    const account = accountsByEmail.get(normalizedEmail) || hydrateAccountFromVault(req, normalizedEmail);
     if (!account) {
       res.status(404).json({
         code: 'ACCOUNT_NOT_FOUND',
@@ -926,6 +1051,8 @@ export function createApp() {
       emailVerified: true,
       expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
     });
+    markUserOnline(account.email);
+    persistAccountToVault(req, res, account);
     setSessionCookie(res, token);
     res.json({ ok: true, token, user: publicAccount(account) });
   });
@@ -998,6 +1125,7 @@ export function createApp() {
     const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
     acc.channelJoined = true;
     flushStoreSync();
+    persistAccountToVault(req, res, acc);
     res.json({ ok: true, user: publicAccount(acc) });
   });
 
@@ -1013,6 +1141,7 @@ export function createApp() {
     acc.apiKey = generateApiKey(acc.email);
     apiKeysToEmail.set(acc.apiKey, acc.email);
     flushStoreSync();
+    persistAccountToVault(req, res, acc);
     res.json({ ok: true, user: publicAccount(acc) });
   });
 
@@ -1035,6 +1164,7 @@ export function createApp() {
     const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
     acc.nexaApiKey = cleaned;
     flushStoreSync();
+    persistAccountToVault(req, res, acc);
     res.json({ ok: true, user: publicAccount(acc) });
   });
 
@@ -1059,6 +1189,7 @@ export function createApp() {
     }
     otpByEmail.delete(email);
     flushStoreSync();
+    removeAccountFromVault(req, res, email);
     clearSessionCookie(res);
     res.json({ ok: true, deleted: true });
   });

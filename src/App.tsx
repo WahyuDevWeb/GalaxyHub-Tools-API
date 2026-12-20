@@ -526,9 +526,38 @@ export default function App() {
         />
       )}
 
-      {/* Top Navigation Bar (with top-right 3-dot menu for API Key & Account controls) */}
-      <header className="sticky top-0 z-30 bg-[#FAF8F3]/95 backdrop-blur-sm border-b-[3px] border-[#0A0A0A]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      {/* Top Sticky Chrome: Pinned User & Online Status Bar AT THE VERY TOP + Main Navbar */}
+      <header className="sticky top-0 z-30 border-b-[3px] border-[#0A0A0A] bg-[#FAF8F3]/95 backdrop-blur-sm">
+        {/* VERY TOP BAR: Live Registered Online Users + Active Logged-In User */}
+        <div className="bg-[#0A0A0A] text-[#FAF8F3] border-b border-white/15">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
+              <Users className="w-3.5 h-3.5 text-[#19C37D] shrink-0" />
+              <span className="tabular-nums text-white">
+                {presence ? presence.onlineCount : '—'} Online
+              </span>
+              <span className="text-white/40 hidden sm:inline">·</span>
+              <span className="text-[#DCDAD2] hidden sm:inline tabular-nums">
+                {presence ? `${presence.totalRegistered} Pengguna Terdaftar` : 'Menghubungkan...'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDotsMenuOpen((o) => !o)}
+              className="inline-flex items-center gap-2 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer"
+              title={`${sessionUser.name} (${sessionUser.email})`}
+            >
+              <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
+                {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
+              </span>
+              <span className="truncate max-w-[140px] sm:max-w-[220px]">{sessionUser.name}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={() => setView('overview')}
@@ -562,18 +591,8 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right zone: Live online registered users + 3-dot menu (⋮) + mobile nav button */}
+          {/* Right zone: 3-dot menu (⋮) + mobile nav button */}
           <div className="flex items-center gap-2 shrink-0">
-            {presence && (
-              <div
-                title={`${presence.onlineCount} pengguna terdaftar sedang online dari total ${presence.totalRegistered} akun`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] font-mono text-[11px] font-bold text-[#0A0A0A] whitespace-nowrap"
-              >
-                <span className="w-2 h-2 rounded-full bg-[#0F7B53] animate-pulse shrink-0" />
-                <span>{presence.onlineCount}</span>
-                <span className="hidden sm:inline text-[#52504A]">Online</span>
-              </div>
-            )}
             <div ref={dotsMenuRef} className="relative">
               <button
                 type="button"
@@ -748,26 +767,7 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-4 flex flex-col gap-3">
-                  {/* Accurate Live Registered Users Online Card */}
-                  <div className="bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[5px_5px_0px_#0A0A0A] p-4 flex items-center justify-between gap-3">
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0F7B53]">
-                        <span className="w-2 h-2 rounded-full bg-[#0F7B53] animate-pulse shrink-0" />
-                        <span>PENGGUNA ONLINE</span>
-                      </div>
-                      <div className="font-mono text-2xl font-bold text-[#0A0A0A] tabular-nums leading-tight">
-                        {presence ? presence.onlineCount : '—'}
-                        <span className="text-xs font-medium text-[#52504A] ml-1.5">
-                          / {presence ? `${presence.totalRegistered} terdaftar` : 'memuat...'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="w-10 h-10 bg-[#0A0A0A] text-[#FAF8F3] border-2 border-[#0A0A0A] flex items-center justify-center shrink-0">
-                      <Users className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  <div className="manga-panel-ink p-5 space-y-2">
+                  <div className="manga-panel-ink p-6 space-y-2.5">
                     <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">
                       CH. 01 · CREATOR
                     </div>
@@ -775,7 +775,7 @@ export default function App() {
                       {DEVELOPER.name}
                     </div>
                     <p className="text-xs text-[#DCDAD2] leading-relaxed">
-                      Platform tools &amp; REST API cepat buatan Wahyu Ramadhan dengan gaya Manga Jepang monokrom yang tajam.
+                      Platform tools &amp; REST API cepat buatan {DEVELOPER.name} ({DEVELOPER.telegramHandle}) dengan gaya Manga Jepang monokrom yang tajam.
                     </p>
                   </div>
                 </div>

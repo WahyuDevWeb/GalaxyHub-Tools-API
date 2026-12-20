@@ -938,38 +938,85 @@ function getOrCreateAccount(
   return created;
 }
 
-// Verify Firebase ID token cryptographically via firebase-admin (zero IAM needed)
+// Verify Firebase ID token cryptographically via firebase-admin with Identity Toolkit REST fallback
 async function verifyFirebaseIdToken(
   idToken: string
 ): Promise<{ uid: string; email: string; name: string; emailVerified: boolean } | null> {
-  if (!idToken) return null;
+  if (!idToken || idToken.length > 4096) return null;
   const tokenHash = crypto.createHash('sha256').update(idToken).digest('hex');
   const now = Date.now();
   const cached = firebaseTokenCache.get(tokenHash);
   if (cached && cached.expiresAt > now) {
     return cached.user;
   }
+
+  let verified: { uid: string; email: string; name: string; emailVerified: boolean } | null = null;
+
   try {
     const decoded = await adminAuth.verifyIdToken(idToken);
-    if (!decoded.uid || !decoded.email) return null;
-    const verified = {
-      uid: decoded.uid,
-      email: decoded.email.toLowerCase(),
-      name: (decoded.name as string | undefined) || decoded.email.split('@')[0],
-      emailVerified: Boolean(decoded.email_verified),
-    };
-    if (verified.emailVerified) {
-      if (firebaseTokenCache.size > 500) {
-        const firstKey = firebaseTokenCache.keys().next().value;
-        if (firstKey) firebaseTokenCache.delete(firstKey);
-      }
-      firebaseTokenCache.set(tokenHash, { user: verified, expiresAt: now + 5 * 60 * 1000 });
+    if (decoded.uid && decoded.email) {
+      verified = {
+        uid: decoded.uid,
+        email: decoded.email.toLowerCase(),
+        name: (decoded.name as string | undefined) || decoded.email.split('@')[0],
+        emailVerified: Boolean(decoded.email_verified),
+      };
     }
-    return verified;
   } catch (err) {
-    console.error('Firebase ID token verification failed:', err);
-    return null;
+    console.warn('firebase-admin verifyIdToken failed, attempting Identity Toolkit lookup fallback:', err instanceof Error ? err.message : String(err));
   }
+
+  if (!verified) {
+    const apiKey = getFirebaseWebApiKey();
+    if (apiKey) {
+      try {
+        const lookupResp = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken }),
+          }
+        );
+        if (lookupResp.ok) {
+          const payload = (await lookupResp.json()) as {
+            users?: Array<{
+              localId?: string;
+              email?: string;
+              displayName?: string;
+              emailVerified?: boolean;
+              disabled?: boolean;
+              providerUserInfo?: Array<{ providerId?: string }>;
+            }>;
+          };
+          const fbRecord = payload.users?.[0];
+          if (fbRecord && !fbRecord.disabled && fbRecord.localId && fbRecord.email) {
+            const hasGoogle = Array.isArray(fbRecord.providerUserInfo)
+              ? fbRecord.providerUserInfo.some((p) => p.providerId === 'google.com')
+              : false;
+            verified = {
+              uid: fbRecord.localId,
+              email: fbRecord.email.toLowerCase(),
+              name: fbRecord.displayName || fbRecord.email.split('@')[0],
+              emailVerified: Boolean(fbRecord.emailVerified || hasGoogle),
+            };
+          }
+        }
+      } catch (lookupErr) {
+        console.error('Identity Toolkit lookup fallback failed:', lookupErr);
+      }
+    }
+  }
+
+  if (verified && verified.emailVerified) {
+    if (firebaseTokenCache.size > 500) {
+      const firstKey = firebaseTokenCache.keys().next().value;
+      if (firstKey) firebaseTokenCache.delete(firstKey);
+    }
+    firebaseTokenCache.set(tokenHash, { user: verified, expiresAt: now + 5 * 60 * 1000 });
+  }
+
+  return verified;
 }
 
 interface AuthedRequest extends Request {
@@ -1472,6 +1519,50 @@ export function createApp() {
       email: account.email,
       name: account.name,
       provider: account.provider,
+      emailVerified: true,
+      expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
+    });
+    markUserOnline(account.email);
+    persistAccountToVault(req, res, account);
+    setSessionCookie(res, token);
+    res.json({ ok: true, token, user: publicAccount(account) });
+  });
+
+  // Google Sign-In / Sign-Up exchange: verifies Firebase ID token and issues signed HttpOnly session + Bearer token
+  app.post('/api/auth/google', async (req: Request, res: Response) => {
+    if (!isSafeCookieMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
+      return;
+    }
+    const rawToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    if (!rawToken || rawToken.length > 4096) {
+      res.status(400).json({ error: 'Token login Google tidak ditemukan. Silakan coba lagi.' });
+      return;
+    }
+
+    const fbUser = await verifyFirebaseIdToken(rawToken);
+    if (!fbUser || !fbUser.email) {
+      res.status(401).json({
+        error: 'Verifikasi akun Google gagal atau sesi Google kedaluwarsa. Silakan ulangi login Google.',
+      });
+      return;
+    }
+    if (!fbUser.emailVerified) {
+      res.status(403).json({
+        error: 'Alamat email Google Anda belum terverifikasi.',
+      });
+      return;
+    }
+
+    hydrateAccountFromVault(req, fbUser.email);
+    const account = getOrCreateAccount(fbUser.email, fbUser.name, 'google', true);
+    syncAccountToDb(account);
+
+    const token = signSessionToken({
+      userId: account.id,
+      email: account.email,
+      name: account.name,
+      provider: 'google',
       emailVerified: true,
       expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
     });

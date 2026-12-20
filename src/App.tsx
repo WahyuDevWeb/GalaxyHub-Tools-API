@@ -19,6 +19,7 @@ import {
   auth,
   deleteUserAccountPermanently,
   ensureUserProfile,
+  getRedirectUser,
   loadFavoriteToolIds,
   loadUserLogs,
   recordToolUsage,
@@ -219,60 +220,76 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    // Complete pending redirect login fallback (used when popups are blocked)
+    getRedirectUser().catch(() => null);
+
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser && fbUser.emailVerified) {
+      const isGoogleProvider = Boolean(
+        fbUser?.providerData?.some((p) => p.providerId === 'google.com')
+      );
+      if (fbUser && (fbUser.emailVerified || isGoogleProvider)) {
         setFirebaseUser(fbUser);
         try {
           const idToken = await fbUser.getIdToken();
           if (!active) return;
           setFirebaseToken(idToken);
 
-          const meResp = await fetch('/api/auth/me', {
+          let serverToken = '';
+          let serverUser: AuthSessionUser | null = null;
+          const googleResp = await fetch('/api/auth/google', {
+            method: 'POST',
             credentials: 'same-origin',
             headers: {
-              Authorization: `Bearer ${idToken}`,
+              'Content-Type': 'application/json',
               'X-Requested-With': 'GalaxyHub',
             },
+            body: JSON.stringify({ idToken }),
           });
-          let serverKey = `glx_${fbUser.uid.slice(0, 18)}`;
-          let serverNexaKey = '';
-          let serverChannelJoined = false;
-          let serverRequests = 0;
-          let serverIsAdmin = false;
-          let serverRole: 'admin' | 'user' = 'user';
-          if (meResp.ok) {
-            const meData = await meResp.json();
-            if (meData?.user) {
-              if (meData.user.apiKey) serverKey = meData.user.apiKey;
-              if (meData.user.nexaApiKey) serverNexaKey = meData.user.nexaApiKey;
-              serverChannelJoined = Boolean(meData.user.channelJoined);
-              serverRequests = Number(meData.user.totalRequests || 0);
-              serverIsAdmin = Boolean(meData.user.isAdmin);
-              serverRole = meData.user.role === 'admin' ? 'admin' : 'user';
-            }
+          if (googleResp.ok) {
+            const googleData = await googleResp.json();
+            if (googleData?.token) serverToken = String(googleData.token);
+            if (googleData?.user) serverUser = googleData.user as AuthSessionUser;
           }
 
-          const profile = await ensureUserProfile(fbUser, serverKey);
+          if (!active) return;
+          const serverKey = serverUser?.apiKey || `glx_${fbUser.uid.slice(0, 18)}`;
+          const serverNexaKey = serverUser?.nexaApiKey || '';
+          const serverChannelJoined = Boolean(serverUser?.channelJoined);
+          const serverRequests = Number(serverUser?.totalRequests || 0);
+          const serverIsAdmin = Boolean(serverUser?.isAdmin);
+          const serverRole: 'admin' | 'user' = serverUser?.role === 'admin' ? 'admin' : 'user';
+
+          // Non-blocking Firestore profile sync: failures must never break Google login or downgrade Admin
+          let profile: Awaited<ReturnType<typeof ensureUserProfile>> | null = null;
+          try {
+            profile = await ensureUserProfile(fbUser, serverKey);
+          } catch (fsErr) {
+            console.warn('Firestore profile sync skipped:', fsErr);
+          }
           if (!active) return;
 
-          const effectiveNexaKey = profile.nexaApiKey || serverNexaKey || '';
-          const effectiveChannelJoined = Boolean(profile.channelJoined || serverChannelJoined || serverIsAdmin);
+          const effectiveNexaKey = profile?.nexaApiKey || serverNexaKey || '';
+          const effectiveChannelJoined = Boolean(
+            profile?.channelJoined || serverChannelJoined || serverIsAdmin
+          );
 
           const nextUser: AuthSessionUser = {
-            id: fbUser.uid,
-            email: profile.email,
-            name: profile.displayName,
+            id: serverUser?.id || fbUser.uid,
+            email: serverUser?.email || profile?.email || fbUser.email || '',
+            name: serverUser?.name || profile?.displayName || fbUser.displayName || 'Developer',
             provider: 'google',
             emailVerified: true,
-            apiKey: serverKey.startsWith('glx_') ? serverKey : profile.apiKey,
+            apiKey: serverKey.startsWith('glx_') ? serverKey : profile?.apiKey || serverKey,
             nexaApiKey: effectiveNexaKey,
             channelJoined: effectiveChannelJoined,
-            totalRequests: Math.max(profile.totalRequests, serverRequests),
+            totalRequests: Math.max(profile?.totalRequests || 0, serverRequests),
             role: serverRole,
             isAdmin: serverIsAdmin,
           };
+
+          if (serverToken) setOtpToken(serverToken);
           setSessionUser(nextUser);
-          persistSessionLocally('', nextUser);
+          persistSessionLocally(serverToken || readStoredToken(), nextUser);
 
           const [favIds, history] = await Promise.all([
             loadFavoriteToolIds(fbUser.uid),
@@ -284,19 +301,24 @@ export default function App() {
         } catch (err) {
           console.error('Auth sync error:', err);
           if (!active) return;
-          setSessionUser({
-            id: fbUser.uid,
-            email: fbUser.email || '',
-            name: fbUser.displayName || 'Developer',
-            provider: 'google',
-            emailVerified: true,
-            apiKey: `glx_${fbUser.uid.slice(0, 16)}`,
-            nexaApiKey: '',
-            channelJoined: false,
-            totalRequests: 0,
-            role: 'user',
-            isAdmin: false,
-          });
+          const cached = readStoredUser();
+          if (cached && cached.email.toLowerCase() === (fbUser.email || '').toLowerCase()) {
+            setSessionUser(cached);
+          } else {
+            setSessionUser({
+              id: fbUser.uid,
+              email: fbUser.email || '',
+              name: fbUser.displayName || 'Developer',
+              provider: 'google',
+              emailVerified: true,
+              apiKey: `glx_${fbUser.uid.slice(0, 16)}`,
+              nexaApiKey: '',
+              channelJoined: false,
+              totalRequests: 0,
+              role: 'user',
+              isAdmin: false,
+            });
+          }
         }
         if (active) setAuthReady(true);
         return;
@@ -305,11 +327,11 @@ export default function App() {
       setFirebaseUser(null);
       setFirebaseToken('');
 
-      // Check persisted email-OTP/Admin token (survives Desktop Mode toggles & page reloads!)
+      // Check persisted email-OTP/Admin/Google session token (survives Desktop Mode toggles & page reloads!)
       const storedToken = readStoredToken();
       const storedUser = readStoredUser();
 
-      if (sessionUserRef.current?.provider === 'email-otp' && storedToken) {
+      if (sessionUserRef.current && storedToken && sessionUserRef.current.provider === 'email-otp') {
         if (active) setAuthReady(true);
         return;
       }

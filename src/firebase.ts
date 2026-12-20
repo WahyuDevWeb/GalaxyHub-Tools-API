@@ -1,8 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut as fbSignOut,
   deleteUser,
   type User as FirebaseUser,
@@ -29,6 +33,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+setPersistence(auth, browserLocalPersistence).catch(() => {});
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -95,9 +100,104 @@ export async function testConnection(): Promise<void> {
   }
 }
 
+export interface GoogleAuthErrorInfo {
+  code: string;
+  message: string;
+  canRedirect: boolean;
+  silent?: boolean;
+}
+
+export function formatGoogleAuthError(err: unknown): GoogleAuthErrorInfo {
+  const rawCode =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  const code = rawCode || rawMessage.match(/auth\/[a-z-]+/)?.[0] || '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+
+  if (code === 'auth/popup-closed-by-user') {
+    return {
+      code,
+      message: 'Jendela login Google ditutup sebelum selesai.',
+      canRedirect: false,
+      silent: true,
+    };
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return {
+      code,
+      message: 'Permintaan login Google sebelumnya dibatalkan. Silakan klik ulang tombol Google.',
+      canRedirect: false,
+      silent: true,
+    };
+  }
+  if (code === 'auth/popup-blocked') {
+    return {
+      code,
+      message:
+        'Browser memblokir popup Google. Izinkan popup di browser atau gunakan tombol Login Google (Mode Redirect) di bawah.',
+      canRedirect: true,
+    };
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      code,
+      message: `Domain "${host}" belum diizinkan di Firebase Authentication. Tambahkan "${host}" di Firebase Console → Authentication → Settings → Authorized domains.`,
+      canRedirect: false,
+    };
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      code,
+      message:
+        'Provider Google belum diaktifkan di Firebase Console. Aktifkan Google Sign-In pada menu Authentication → Sign-in method.',
+      canRedirect: false,
+    };
+  }
+  if (code === 'auth/network-request-failed') {
+    return {
+      code,
+      message: 'Koneksi ke Google gagal. Periksa koneksi internet atau matikan pemblokir iklan lalu coba lagi.',
+      canRedirect: false,
+    };
+  }
+  if (code === 'auth/web-storage-unsupported' || code === 'auth/third-party-cookie-blocked') {
+    return {
+      code,
+      message:
+        'Penyimpanan browser/cookie diblokir. Coba buka di Chrome/Safari biasa (bukan in-app browser) atau gunakan Mode Redirect.',
+      canRedirect: true,
+    };
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return {
+      code,
+      message: 'Email ini sudah terdaftar dengan metode lain. Silakan masuk menggunakan Email & Password.',
+      canRedirect: false,
+    };
+  }
+  return {
+    code: code || 'unknown',
+    message: rawMessage
+      ? `Gagal login dengan Google (${code || 'error'}): ${rawMessage}`
+      : 'Gagal menghubungkan akun Google. Silakan coba lagi.',
+    canRedirect: false,
+  };
+}
+
 export async function signInWithGoogle(): Promise<FirebaseUser> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  await signInWithRedirect(auth, googleProvider);
+}
+
+export async function getRedirectUser(): Promise<FirebaseUser | null> {
+  const result = await getRedirectResult(auth);
+  return result?.user ?? null;
 }
 
 export async function signOutFirebase(): Promise<void> {

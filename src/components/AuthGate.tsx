@@ -12,7 +12,11 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { ASSETS, DEVELOPER } from '../data/developer';
-import { signInWithGoogle } from '../firebase';
+import {
+  formatGoogleAuthError,
+  signInWithGoogle,
+  signInWithGoogleRedirect,
+} from '../firebase';
 
 export interface AuthSessionUser {
   id: string;
@@ -53,6 +57,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const [honeypot, setHoneypot] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googlePopupBlocked, setGooglePopupBlocked] = useState(false);
   const [error, setError] = useState('');
   const [accountExistsHint, setAccountExistsHint] = useState(false);
   const [notice, setNotice] = useState('');
@@ -79,6 +84,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const navigateScreen = (next: Screen) => {
     setError('');
     setNotice('');
+    setGooglePopupBlocked(false);
     setAccountExistsHint(false);
     setShowPassword(false);
     if (next === 'register' || next === 'reset') {
@@ -240,15 +246,51 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const handleGoogleLogin = async () => {
     setError('');
     setNotice('');
+    setGooglePopupBlocked(false);
     setGoogleLoading(true);
     try {
-      await signInWithGoogle();
+      const fbUser = await signInWithGoogle();
+      const idToken = await fbUser.getIdToken();
+      const resp = await fetch('/api/auth/google', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
+        body: JSON.stringify({ idToken }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.user || !data?.token) {
+        setError(data?.error || 'Gagal menyimpan sesi login Google di server. Silakan coba lagi.');
+        return;
+      }
+      onEmailAuthenticated(data.token, data.user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setError(msg);
+      const info = formatGoogleAuthError(err);
+      if (info.canRedirect) {
+        setGooglePopupBlocked(true);
+      }
+      if (info.silent) {
+        setNotice(info.message);
+      } else {
+        setError(info.message);
       }
     } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleGoogleRedirect = async () => {
+    setError('');
+    setNotice('Mengarahkan ke halaman login Google...');
+    setGoogleLoading(true);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const info = formatGoogleAuthError(err);
+      setNotice('');
+      setError(info.message);
       setGoogleLoading(false);
     }
   };
@@ -278,34 +320,48 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   };
 
   const renderGoogleButton = () => (
-    <button
-      type="button"
-      onClick={handleGoogleLogin}
-      disabled={googleLoading}
-      className="w-full py-3.5 px-5 bg-[#FFFFFF] border border-[#0A0A0A]/25 hover:border-[#0A0A0A] text-[#0A0A0A] font-semibold text-sm transition-colors flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
-    >
-      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          fill="#4285F4"
-          d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-        />
-        <path
-          fill="#34A853"
-          d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
-        />
-        <path
-          fill="#FBBC05"
-          d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
-        />
-        <path
-          fill="#EA4335"
-          d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-        />
-      </svg>
-      <span className="whitespace-nowrap">
-        {googleLoading ? 'Menghubungkan...' : 'Lanjutkan dengan Google'}
-      </span>
-    </button>
+    <div className="space-y-2.5">
+      <button
+        type="button"
+        onClick={handleGoogleLogin}
+        disabled={googleLoading}
+        className="w-full py-3.5 px-5 bg-[#FFFFFF] border border-[#0A0A0A]/25 hover:border-[#0A0A0A] text-[#0A0A0A] font-semibold text-sm transition-colors flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
+      >
+        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            fill="#4285F4"
+            d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+          />
+          <path
+            fill="#34A853"
+            d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+          />
+        </svg>
+        <span className="whitespace-nowrap">
+          {googleLoading ? 'Menghubungkan...' : 'Lanjutkan dengan Google'}
+        </span>
+      </button>
+
+      {googlePopupBlocked && (
+        <button
+          type="button"
+          onClick={handleGoogleRedirect}
+          disabled={googleLoading}
+          className="w-full py-2.5 px-4 bg-[#0A0A0A] hover:bg-[#1E1E1E] text-[#FAF8F3] font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Buka Login Google (Mode Redirect)</span>
+        </button>
+      )}
+    </div>
   );
 
   const epCount = serverStatus?.totalEndpoints || 62;
@@ -410,6 +466,24 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </p>
                 </div>
 
+                {/* Error / Notice Banner */}
+                {error && (
+                  <div
+                    role="alert"
+                    className="border border-[#D61F26] bg-[#D61F26]/10 text-[#9B151B] px-4 py-3 text-xs font-semibold leading-relaxed"
+                  >
+                    {error}
+                  </div>
+                )}
+                {!error && notice && (
+                  <div
+                    role="status"
+                    className="border border-[#0A0A0A]/25 bg-white text-[#0A0A0A] px-4 py-3 text-xs font-medium leading-relaxed"
+                  >
+                    {notice}
+                  </div>
+                )}
+
                 {/* Primary Actions */}
                 <div className="space-y-3">
                   <button
@@ -493,6 +567,14 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     className="border border-[#D61F26] bg-[#D61F26]/10 text-[#9B151B] px-4 py-3 text-xs font-semibold leading-relaxed"
                   >
                     {error}
+                  </div>
+                )}
+                {!error && notice && (
+                  <div
+                    role="status"
+                    className="border border-[#0A0A0A]/25 bg-white text-[#0A0A0A] px-4 py-3 text-xs font-medium leading-relaxed"
+                  >
+                    {notice}
                   </div>
                 )}
 

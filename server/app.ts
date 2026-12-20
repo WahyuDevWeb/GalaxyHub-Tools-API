@@ -9,7 +9,7 @@ import {
   NEXA_ENDPOINTS,
   NEXA_FOLDERS,
   type NexaEndpointDef,
-} from '../src/data/nexaEndpoints';
+} from '../src/data/nexaEndpoints.ts';
 
 export interface SessionUser {
   id: string;

@@ -1006,6 +1006,21 @@ export function createApp() {
     });
   });
 
+  // Helper to read real error messages from upstream JSON (message, error, msg, result string, or result.message)
+  const extractUpstreamMessage = (parsed: unknown, fallback: string): string => {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
+    const obj = parsed as Record<string, unknown>;
+    const direct = obj.message || obj.error || obj.msg;
+    if (typeof direct === 'string' && direct.trim()) return direct.trim();
+    if (typeof obj.result === 'string' && obj.result.trim()) return obj.result.trim();
+    if (obj.result && typeof obj.result === 'object' && !Array.isArray(obj.result)) {
+      const nested = obj.result as Record<string, unknown>;
+      const nestedMsg = nested.message || nested.error || nested.msg;
+      if (typeof nestedMsg === 'string' && nestedMsg.trim()) return nestedMsg.trim();
+    }
+    return fallback;
+  };
+
   // Test Nexa API key connectivity against https://api.nexadev.my.id/api/region
   app.post('/api/nexa/test-key', requireAuth, async (req: AuthedRequest, res: Response) => {
     const t0 = Date.now();
@@ -1043,11 +1058,16 @@ export function createApp() {
         parsed = null;
       }
 
-      const msgStr = String(parsed?.message || parsed?.msg || parsed?.error || '').trim();
+      const msgStr = extractUpstreamMessage(parsed, '').trim();
+      const nestedResult =
+        parsed?.result && typeof parsed.result === 'object' && !Array.isArray(parsed.result)
+          ? (parsed.result as Record<string, unknown>)
+          : null;
       const keyRejected =
         upstreamResp.status === 401 ||
         upstreamResp.status === 403 ||
-        (parsed?.status === false && /key|api|limit|invalid|expired|unauth/i.test(msgStr));
+        ((parsed?.status === false || nestedResult?.success === false) &&
+          /key|api|limit|invalid|expired|unauth|wajib/i.test(msgStr));
 
       if (!upstreamResp.ok || keyRejected) {
         res.status(400).json({
@@ -1204,14 +1224,14 @@ export function createApp() {
       }
 
       if (!upstreamResp.ok) {
-        const obj = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>;
-        const msg = String(obj.message || obj.error || obj.msg || `Upstream HTTP ${upstreamResp.status}`);
+        const msg = extractUpstreamMessage(parsed, `Upstream HTTP ${upstreamResp.status}`);
         const needsKeyHint =
-          endpoint.needKey || /apikey|api.?key|unauthorized|invalid key|expired/i.test(msg);
-        res.status(upstreamResp.status === 429 ? 429 : 502).json({
+          endpoint.needKey ||
+          upstreamResp.status === 401 ||
+          /apikey|api.?key|unauthorized|invalid key|expired|wajib diisi/i.test(msg);
+        res.status(upstreamResp.status === 429 ? 429 : upstreamResp.status === 401 ? 401 : 502).json({
           ok: false,
           code: needsKeyHint ? 'NEXA_KEY_REQUIRED' : 'UPSTREAM_ERROR',
-          dashboardUrl: needsKeyHint ? NEXA_DASHBOARD_URL : undefined,
           upstreamStatus: upstreamResp.status,
           latencyMs,
           error: msg.slice(0, 260),
@@ -1219,15 +1239,19 @@ export function createApp() {
         return;
       }
 
-      // Check Nexa JSON-level key error
+      // Check JSON-level key error (supports top-level status:false and nested result.success:false)
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const rec = parsed as Record<string, unknown>;
-        const recMsg = String(rec.message || rec.error || rec.msg || '');
-        if (rec.status === false && /key|api.?key|expired|limit|invalid/i.test(recMsg)) {
+        const nestedRes =
+          rec.result && typeof rec.result === 'object' && !Array.isArray(rec.result)
+            ? (rec.result as Record<string, unknown>)
+            : null;
+        const recMsg = extractUpstreamMessage(rec, '');
+        const isJsonFail = rec.status === false || nestedRes?.success === false;
+        if (isJsonFail && /key|api.?key|expired|limit|invalid|wajib/i.test(recMsg)) {
           res.status(401).json({
             ok: false,
             code: /limit/i.test(recMsg) ? 'RATE_LIMIT' : 'NEXA_KEY_REQUIRED',
-            dashboardUrl: NEXA_DASHBOARD_URL,
             latencyMs,
             error: recMsg.slice(0, 240),
           });

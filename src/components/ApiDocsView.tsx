@@ -11,7 +11,6 @@ import {
   RefreshCw,
   ShieldAlert,
   Square,
-  Zap,
 } from 'lucide-react';
 import { TOOLS_CATALOG, type ToolDef } from '../data/toolsCatalog';
 import { auth } from '../firebase';
@@ -257,65 +256,43 @@ export function ApiDocsView({
         </p>
       </div>
 
-      {/* Two Clean Cards: Bot Key + Free Unlimited Access */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
-                <Bot className="w-4 h-4" />
-                <span>01. API Key Bot Pribadi</span>
-              </div>
-              <span className="font-mono text-[11px] text-[#0F7B53] font-bold">Aktif</span>
+      {/* Bot API Key Card */}
+      <div className="manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
+              <Bot className="w-4 h-4" />
+              <span>API Key Bot Pribadi</span>
             </div>
-            <p className="text-xs text-[#52504A] leading-relaxed">
-              Opsional untuk autentikasi skrip Bot WhatsApp / Telegram Anda ke{' '}
-              <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
-            </p>
-            <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
-              <code className="block font-mono text-xs font-bold text-[#0A0A0A] break-all">
-                {apiKey}
-              </code>
-            </div>
+            <span className="font-mono text-[11px] text-[#0F7B53] font-bold">Aktif</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleCopyKey}
-              className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Disalin' : 'Salin Key'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRegenerateKey}
-              className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Rotasi Key</span>
-            </button>
+          <p className="text-xs text-[#52504A] leading-relaxed">
+            Opsional untuk autentikasi skrip Bot WhatsApp / Telegram Anda ke{' '}
+            <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
+          </p>
+          <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
+            <code className="block font-mono text-xs font-bold text-[#0A0A0A] break-all">
+              {apiKey}
+            </code>
           </div>
         </div>
-
-        <div className="manga-panel bg-[#0A0A0A] text-[#FAF8F3] p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#19C37D]">
-              <Zap className="w-4 h-4" />
-              <span>02. Akses Penuh Tanpa Biaya</span>
-            </div>
-            <div className="font-display text-2xl sm:text-3xl text-white">
-              Siap Pakai · Langsung Jalan
-            </div>
-            <p className="text-xs text-[#DCDAD2] leading-relaxed">
-              Semua endpoint yang membutuhkan key berbayar sudah disaring keluar. Seluruh fitur web dapat langsung dijalankan bebas tanpa TopUp maupun kuota.
-            </p>
-          </div>
-          <div className="pt-2 border-t border-white/15 font-mono text-[11px] text-[#DCDAD2] flex flex-wrap gap-x-4 gap-y-1">
-            <span>{TOOLS_CATALOG.length} Endpoint Gratis</span>
-            <span>·</span>
-            <span>0 Endpoint Berbayar</span>
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleCopyKey}
+            className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copied ? 'Disalin' : 'Salin Key'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onRegenerateKey}
+            className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Rotasi Key</span>
+          </button>
         </div>
       </div>
 

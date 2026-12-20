@@ -19,6 +19,8 @@ export interface AuthSessionUser {
   provider: 'email-otp' | 'google';
   emailVerified: boolean;
   apiKey: string;
+  nexaApiKey: string;
+  channelJoined: boolean;
   totalRequests: number;
 }
 
@@ -29,10 +31,10 @@ interface AuthGateProps {
 interface ServerStatus {
   emailProviderConfigured: boolean;
   emailProvider: 'resend' | 'smtp' | 'none';
-  geminiConfigured: boolean;
+  totalEndpoints?: number;
 }
 
-type Screen = 'intro' | 'register' | 'login';
+type Screen = 'intro' | 'register' | 'login' | 'reset';
 
 export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const [screen, setScreen] = useState<Screen>('intro');
@@ -45,6 +47,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const [accountExistsHint, setAccountExistsHint] = useState(false);
   const [notice, setNotice] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
@@ -68,17 +71,20 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const navigateScreen = (next: Screen) => {
     setError('');
     setNotice('');
-    if (next === 'register') {
+    setAccountExistsHint(false);
+    if (next === 'register' || next === 'reset') {
       setOtpStep('email');
+      setOtpDigits(['', '', '', '', '', '']);
     }
     setScreen(next);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const handleSendOtp = async (e?: React.FormEvent) => {
+  const handleSendOtp = async (purpose: 'register' | 'reset', e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError('');
     setNotice('');
+    setAccountExistsHint(false);
     if (!email.trim() || !email.includes('@')) {
       setError('Masukkan alamat email yang valid.');
       return;
@@ -93,10 +99,14 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           email: email.trim(),
           name: name.trim(),
           website: honeypot,
+          purpose,
         }),
       });
       const data = await resp.json();
       if (!resp.ok) {
+        if (data.code === 'ACCOUNT_EXISTS') {
+          setAccountExistsHint(true);
+        }
         setError(data.error || 'Gagal mengirim kode verifikasi email.');
         return;
       }
@@ -119,6 +129,10 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
       setError('Masukkan lengkap 6 digit kode verifikasi dari email.');
       return;
     }
+    if (password.length < 6) {
+      setError('Password wajib diisi minimal 6 karakter agar Anda tidak perlu minta kode email lagi saat login berikutnya.');
+      return;
+    }
     setLoading(true);
     try {
       const resp = await fetch('/api/auth/verify-otp', {
@@ -129,7 +143,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           email: email.trim(),
           code,
           name: name.trim(),
-          password: password.length >= 6 ? password : undefined,
+          password,
           website: honeypot,
         }),
       });
@@ -235,6 +249,8 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     </button>
   );
 
+  const epCount = serverStatus?.totalEndpoints || 72;
+
   return (
     <div className="min-h-screen w-full relative">
       <AnimatePresence mode="wait">
@@ -247,7 +263,6 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             transition={{ duration: 0.24 }}
             className="flex flex-col items-center px-4 pb-16"
           >
-            {/* Opening Japanese Manga Tankōbon Cover */}
             <div className="w-full min-h-[100svh] flex flex-col items-center justify-center py-8 gap-6">
               <div className="w-full max-w-[460px] lg:max-w-[500px] relative min-h-[540px] sm:min-h-[600px] overflow-hidden border-[3px] border-[#0A0A0A] shadow-[10px_10px_0px_#0A0A0A] bg-[#FAF8F3] flex flex-col justify-between">
                 <img
@@ -257,29 +272,24 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   className="absolute inset-0 w-full h-full object-cover"
                 />
 
-                {/* Top manga masthead */}
                 <div className="relative z-10 p-5 sm:p-6 flex items-center justify-between gap-3">
                   <span className="inline-block bg-[#0A0A0A] text-[#FAF8F3] border-2 border-[#FAF8F3] shadow-[4px_4px_0px_#D61F26] px-3.5 py-1.5 font-display text-base sm:text-lg tracking-tight">
                     GALAXYHUB
                   </span>
-                  <span className="manga-stamp px-2.5 py-1 text-xs">
-                    VOL. 01
-                  </span>
+                  <span className="manga-stamp px-2.5 py-1 text-xs">VOL. 02</span>
                 </div>
 
-                {/* Bottom stark sumi-ink narrative caption box */}
                 <div className="relative z-10 m-5 sm:m-6 p-5 sm:p-6 bg-[#0A0A0A]/94 border-2 border-[#FAF8F3] shadow-[5px_5px_0px_#D61F26]">
                   <h1 className="font-display text-2xl sm:text-[1.9rem] leading-[1.15] text-[#FAF8F3]">
-                    68+ Tools Digital &amp; REST API dalam Satu Markas.
+                    {epCount} Tools Digital &amp; REST API dalam Satu Markas.
                   </h1>
                   <p className="text-xs sm:text-sm text-[#DCDAD2] mt-3 leading-relaxed">
-                    Downloader, AI Studio, Stalker, Islami, Anime, Info &amp; Developer Tools. Wajib verifikasi email asli sebelum masuk.
+                    AI, Downloader, Search, Islami, Anime, Canvas &amp; Developer Tools. Akun tersimpan permanen dan aman meski Anda logout.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Clean CTA directly below the opening manga cover */}
             <div className="w-full max-w-[460px] lg:max-w-[500px] manga-panel p-6 text-center space-y-3">
               <button
                 type="button"
@@ -300,9 +310,9 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           </motion.main>
         )}
 
-        {screen === 'register' && (
+        {(screen === 'register' || screen === 'reset') && (
           <motion.section
-            key="screen-register"
+            key={`screen-${screen}`}
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
@@ -312,7 +322,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             <div className="w-full max-w-[480px] flex items-center justify-between">
               <button
                 type="button"
-                onClick={() => navigateScreen('intro')}
+                onClick={() => navigateScreen(screen === 'reset' ? 'login' : 'intro')}
                 className="manga-btn-paper px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -326,23 +336,28 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             <div className="w-full max-w-[480px] manga-panel screentone-light p-7 sm:p-10 space-y-5">
               <div className="space-y-1.5 bg-[#FFFFFF] p-4 border-2 border-[#0A0A0A]">
                 <div className="font-mono text-[11px] font-bold text-[#D61F26] tracking-wider uppercase">
-                  Halaman Pendaftaran
+                  {screen === 'reset' ? 'Pemulihan Password' : 'Halaman Pendaftaran'}
                 </div>
                 <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A] leading-tight">
-                  Daftar Akun Baru
+                  {screen === 'reset' ? 'Reset Password' : 'Daftar Akun Baru'}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#52504A]">
-                  Terima kode 6 digit asli di inbox email Anda atau daftar instan lewat Google.
+                  {screen === 'reset'
+                    ? 'Masukkan email terdaftar untuk menerima kode 6 digit dan membuat password baru.'
+                    : 'Akun cukup didaftarkan sekali. Setelah logout, Anda tetap bisa masuk dengan email & password tanpa kehilangan data.'}
                 </p>
               </div>
 
-              {renderGoogleButton()}
-
-              <div className="flex items-center gap-3 font-mono text-[11px] font-bold text-[#52504A]">
-                <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
-                <span>ATAU DAFTAR EMAIL</span>
-                <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
-              </div>
+              {screen === 'register' && (
+                <>
+                  {renderGoogleButton()}
+                  <div className="flex items-center gap-3 font-mono text-[11px] font-bold text-[#52504A]">
+                    <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
+                    <span>ATAU DAFTAR EMAIL</span>
+                    <div className="h-[2px] flex-1 bg-[#0A0A0A]" />
+                  </div>
+                </>
+              )}
 
               <AnimatePresence mode="wait">
                 {otpStep === 'email' ? (
@@ -352,7 +367,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.16 }}
-                    onSubmit={handleSendOtp}
+                    onSubmit={(e) => handleSendOtp(screen === 'reset' ? 'reset' : 'register', e)}
                     className="space-y-3.5"
                   >
                     <input
@@ -366,20 +381,22 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       aria-hidden="true"
                     />
 
-                    <div className="space-y-1">
-                      <label htmlFor="reg-name" className="block text-xs font-bold text-[#0A0A0A]">
-                        Nama Lengkap
-                      </label>
-                      <input
-                        id="reg-name"
-                        type="text"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Contoh: Wahyu Ramadhan"
-                        className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
-                        required
-                      />
-                    </div>
+                    {screen === 'register' && (
+                      <div className="space-y-1">
+                        <label htmlFor="reg-name" className="block text-xs font-bold text-[#0A0A0A]">
+                          Nama Lengkap
+                        </label>
+                        <input
+                          id="reg-name"
+                          type="text"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="Contoh: Wahyu Ramadhan"
+                          className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
+                          required
+                        />
+                      </div>
+                    )}
 
                     <div className="space-y-1">
                       <label htmlFor="reg-email" className="block text-xs font-bold text-[#0A0A0A]">
@@ -401,13 +418,22 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
 
                     {serverStatus && !serverStatus.emailProviderConfigured && (
                       <div className="border-2 border-[#0A0A0A] bg-[#F2EFE8] px-3.5 py-2.5 text-xs text-[#0A0A0A] leading-relaxed font-medium">
-                        OTP email siap dipakai setelah <code className="font-mono font-bold">RESEND_API_KEY</code> atau <code className="font-mono font-bold">SMTP_*</code> diisi di Vercel / Secrets. Untuk akses cepat sekarang, tekan tombol <strong>Masuk dengan Google</strong> di atas.
+                        Untuk akun yang tersimpan permanen di Cloud tanpa perlu OTP, gunakan tombol <strong>Masuk dengan Google</strong> di atas. (OTP email aktif otomatis saat <code className="font-mono font-bold">RESEND_API_KEY</code> atau <code className="font-mono font-bold">SMTP_*</code> diisi.)
                       </div>
                     )}
 
                     {error && (
-                      <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-semibold">
-                        {error}
+                      <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-semibold space-y-2">
+                        <div>{error}</div>
+                        {accountExistsHint && (
+                          <button
+                            type="button"
+                            onClick={() => navigateScreen('login')}
+                            className="bg-white text-[#0A0A0A] border border-[#0A0A0A] px-3 py-1 text-[11px] font-bold cursor-pointer"
+                          >
+                            Langsung Masuk ke Halaman Login →
+                          </button>
+                        )}
                       </div>
                     )}
                     {notice && (
@@ -471,7 +497,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
 
                     <div className="space-y-1">
                       <label htmlFor="otp-pw" className="block text-xs font-bold text-[#0A0A0A]">
-                        Set Password Login Berikutnya (Opsional)
+                        {screen === 'reset' ? 'Password Baru (Wajib)' : 'Buat Password Login (Wajib)'}
                       </label>
                       <div className="relative">
                         <KeyRound className="w-4 h-4 text-[#0A0A0A]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -482,6 +508,8 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Minimal 6 karakter"
                           className="manga-input w-full pl-10 pr-3.5 py-2.5 text-sm font-medium"
+                          required
+                          minLength={6}
                         />
                       </div>
                     </div>
@@ -498,13 +526,13 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       className="manga-btn-crimson w-full py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                     >
                       <ShieldCheck className="w-4 h-4" />
-                      <span>{loading ? 'Memeriksa...' : 'Verifikasi & Buka Markas'}</span>
+                      <span>{loading ? 'Memeriksa...' : 'Verifikasi & Simpan Akun'}</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={cooldown > 0 || loading}
-                      onClick={() => handleSendOtp()}
+                      onClick={() => handleSendOtp(screen === 'reset' ? 'reset' : 'register')}
                       className="w-full text-xs font-bold text-[#0A0A0A] hover:text-[#D61F26] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -572,7 +600,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   Masuk ke Akun
                 </h2>
                 <p className="text-xs sm:text-sm text-[#52504A]">
-                  Masuk dengan email &amp; password terverifikasi atau gunakan akun Google Anda.
+                  Data akun tetap tersimpan aman saat logout. Masuk kembali pakai email &amp; password atau Google.
                 </p>
               </div>
 
@@ -600,9 +628,18 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="login-pw" className="block text-xs font-bold text-[#0A0A0A]">
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="login-pw" className="block text-xs font-bold text-[#0A0A0A]">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => navigateScreen('reset')}
+                      className="text-[11px] font-bold text-[#D61F26] hover:underline cursor-pointer"
+                    >
+                      Lupa Password?
+                    </button>
+                  </div>
                   <input
                     id="login-pw"
                     type="password"

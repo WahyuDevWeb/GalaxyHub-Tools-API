@@ -1,9 +1,15 @@
 import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
-import { GoogleGenAI } from '@google/genai';
 import fs from 'fs';
 import path from 'path';
+import {
+  NEXA_API_BASE,
+  NEXA_DASHBOARD_URL,
+  NEXA_ENDPOINTS,
+  NEXA_FOLDERS,
+  type NexaEndpointDef,
+} from '../src/data/nexaEndpoints';
 
 export interface SessionUser {
   id: string;
@@ -12,6 +18,8 @@ export interface SessionUser {
   provider: 'email-otp' | 'google';
   emailVerified: boolean;
   apiKey: string;
+  nexaApiKey: string;
+  channelJoined: boolean;
   createdAt: string;
   totalRequests: number;
 }
@@ -22,14 +30,13 @@ interface StoredAccount extends SessionUser {
 
 interface OtpRecord {
   email: string;
+  purpose: 'register' | 'reset';
   codeHash: string;
   expiresAt: number;
   attempts: number;
   lastSentAt: number;
   sendCountHour: number;
   windowStart: number;
-  verifiedTicket?: string;
-  ticketExpiresAt?: number;
 }
 
 interface VerifiedSession {
@@ -41,13 +48,35 @@ interface VerifiedSession {
   expiresAt: number;
 }
 
+interface PersistedDbSnapshot {
+  version: number;
+  accounts: StoredAccount[];
+  revokedApiKeys: string[];
+}
+
 // Runtime secrets (falls back to cryptographically strong ephemeral memory key)
 const RUNTIME_SECRET = crypto.randomBytes(32).toString('hex');
 function getSigningSecret(): string {
   return process.env.SESSION_SECRET || process.env.OTP_SECRET || RUNTIME_SECRET;
 }
 
-// In-memory stores (kept clean, bounded, fast; Firestore mirrors profile for Firebase users)
+// Fast lookup map of allowlisted Nexa endpoints (strict SSRF allowlist)
+const NEXA_ENDPOINT_MAP = new Map<string, NexaEndpointDef>();
+for (const ep of NEXA_ENDPOINTS) {
+  NEXA_ENDPOINT_MAP.set(ep.id, ep);
+}
+
+// Persistent account storage path (uses ./data/accounts.json locally, /tmp on read-only serverless)
+function resolveStorePath(): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return '/tmp/galaxyhub-accounts.json';
+  }
+  return path.resolve(process.cwd(), 'data', 'accounts.json');
+}
+
+const STORE_PATH = resolveStorePath();
+
+// In-memory mirrors synced atomically to STORE_PATH
 const accountsByEmail = new Map<string, StoredAccount>();
 const apiKeysToEmail = new Map<string, string>();
 const revokedApiKeys = new Set<string>();
@@ -58,6 +87,77 @@ const firebaseTokenCache = new Map<
   string,
   { user: { uid: string; email: string; name: string; emailVerified: boolean }; expiresAt: number }
 >();
+
+let persistTimer: NodeJS.Timeout | null = null;
+
+function loadStoreFromDisk(): void {
+  try {
+    if (!fs.existsSync(STORE_PATH)) return;
+    const raw = fs.readFileSync(STORE_PATH, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<PersistedDbSnapshot>;
+    if (Array.isArray(parsed.revokedApiKeys)) {
+      for (const k of parsed.revokedApiKeys) {
+        if (typeof k === 'string') revokedApiKeys.add(k);
+      }
+    }
+    if (Array.isArray(parsed.accounts)) {
+      for (const acc of parsed.accounts) {
+        if (acc && typeof acc.email === 'string' && isValidEmail(acc.email)) {
+          const email = acc.email.toLowerCase();
+          const hydrated: StoredAccount = {
+            id: typeof acc.id === 'string' ? acc.id : `usr_${crypto.randomBytes(10).toString('hex')}`,
+            email,
+            name: typeof acc.name === 'string' ? acc.name.slice(0, 64) : email.split('@')[0],
+            provider: acc.provider === 'google' ? 'google' : 'email-otp',
+            emailVerified: Boolean(acc.emailVerified),
+            apiKey: typeof acc.apiKey === 'string' ? acc.apiKey : generateApiKey(email),
+            nexaApiKey: typeof acc.nexaApiKey === 'string' ? acc.nexaApiKey.slice(0, 160) : '',
+            channelJoined: Boolean(acc.channelJoined),
+            createdAt: typeof acc.createdAt === 'string' ? acc.createdAt : new Date().toISOString(),
+            totalRequests: Number.isFinite(acc.totalRequests) ? Number(acc.totalRequests) : 0,
+            passwordHash: typeof acc.passwordHash === 'string' ? acc.passwordHash : undefined,
+          };
+          accountsByEmail.set(email, hydrated);
+          if (hydrated.apiKey && !revokedApiKeys.has(hydrated.apiKey)) {
+            apiKeysToEmail.set(hydrated.apiKey, email);
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt/missing file on initial boot
+  }
+}
+
+function flushStoreSync(): void {
+  try {
+    const dir = path.dirname(STORE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const payload: PersistedDbSnapshot = {
+      version: 2,
+      accounts: Array.from(accountsByEmail.values()),
+      revokedApiKeys: Array.from(revokedApiKeys).slice(-500),
+    };
+    const tmpPath = `${STORE_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmpPath, STORE_PATH);
+  } catch {
+    // Read-only filesystem fallback — silently keep in-memory store
+  }
+}
+
+function schedulePersist(): void {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    flushStoreSync();
+  }, 1500);
+}
+
+// Hydrate persistent accounts immediately on server boot
+loadStoreFromDisk();
 
 // Load Firebase web config public API key for stateless ID token verification (no IAM needed)
 function getFirebaseWebApiKey(): string | null {
@@ -75,29 +175,19 @@ function getFirebaseWebApiKey(): string | null {
   return process.env.VITE_FIREBASE_API_KEY || null;
 }
 
-// Shared Gemini client factory
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-}
-
 // Email provider check
 function getEmailProvider(): 'resend' | 'smtp' | 'none' {
   if (process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 5) {
     return 'resend';
   }
-  if (
-    process.env.SMTP_HOST &&
-    process.env.SMTP_USER &&
-    process.env.SMTP_PASS
-  ) {
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
     return 'smtp';
   }
   return 'none';
+}
+
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160;
 }
 
 function generateApiKey(email?: string): string {
@@ -249,65 +339,36 @@ function isSafeCookieMutation(req: Request): boolean {
   }
 }
 
-function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160;
-}
-
-// Strict SSRF guard for user-supplied URLs
-function isSafePublicUrl(rawUrl: string): URL | null {
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    const host = parsed.hostname.toLowerCase();
-    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
-      return null;
-    }
-    // Block IPv4 loopback, private, link-local, metadata, unspecified
-    const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (ipv4Match) {
-      const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
-      if (
-        a === 0 ||
-        a === 10 ||
-        a === 127 ||
-        (a === 169 && b === 254) ||
-        (a === 172 && b >= 16 && b <= 31) ||
-        (a === 192 && b === 168) ||
-        a >= 224
-      ) {
-        return null;
-      }
-    }
-    // Block IPv6 loopback/private literals
-    if (host.startsWith('[') || host.includes(':')) {
-      if (host === '[::1]' || host === '::1' || host.startsWith('[fe80:') || host.startsWith('[fc') || host.startsWith('[fd')) {
-        return null;
-      }
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 // Send real HTML OTP email via Resend or SMTP
-async function sendVerificationEmail(toEmail: string, code: string, name?: string): Promise<void> {
+async function sendVerificationEmail(
+  toEmail: string,
+  code: string,
+  name?: string,
+  purpose: 'register' | 'reset' = 'register'
+): Promise<void> {
   const provider = getEmailProvider();
   const safeName = (name || 'Developer').replace(/[<>]/g, '').slice(0, 60);
-  const subject = `${code} — Kode Verifikasi GalaxyHub Tools`;
-  const textBody = `Halo ${safeName},\n\nKode verifikasi email Anda untuk GalaxyHub Tools & API adalah: ${code}\n\nKode ini berlaku selama 10 menit dan jangan dibagikan ke siapa pun.\n\nSalam hangat,\nWahyu Ramadhan — GalaxyHub`;
+  const titleText =
+    purpose === 'reset' ? 'Reset Password Akun GalaxyHub' : 'Kode Verifikasi GalaxyHub Tools';
+  const subject = `${code} — ${titleText}`;
+  const intro =
+    purpose === 'reset'
+      ? `Halo ${safeName}, masukkan kode 6 digit ini untuk membuat password baru akun GalaxyHub Anda.`
+      : `Halo ${safeName}, masukkan kode 6 digit berikut untuk memverifikasi alamat email Anda.`;
+  const textBody = `${intro}\n\nKode: ${code}\n\nBerlaku selama 10 menit. Jangan bagikan kode ini ke siapa pun.\n\nSalam hangat,\nWahyu Ramadhan — GalaxyHub`;
   const htmlBody = `
-    <div style="background:#050712;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:36px 20px;">
-      <div style="max-width:480px;margin:0 auto;background:#0d132b;border:1px solid rgba(139,92,246,0.32);border-radius:16px;padding:32px;">
-        <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;margin-bottom:8px;">GalaxyHub Tools &amp; API</div>
-        <p style="font-size:14px;color:#94a3b8;margin:0 0 24px 0;">Halo ${safeName}, masukkan kode 6 digit berikut untuk memverifikasi alamat email Anda.</p>
-        <div style="background:#060918;border:1px solid rgba(34,211,238,0.45);border-radius:12px;padding:20px;text-align:center;margin-bottom:24px;">
-          <span style="font-family:'Courier New',monospace;font-size:34px;font-weight:700;letter-spacing:0.28em;color:#22d3ee;">${code}</span>
+    <div style="background:#FAF8F3;color:#0A0A0A;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:36px 20px;">
+      <div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:3px solid #0A0A0A;box-shadow:6px 6px 0 #0A0A0A;padding:32px;">
+        <div style="display:inline-block;background:#0A0A0A;color:#FAF8F3;padding:6px 12px;font-size:16px;font-weight:800;margin-bottom:16px;">GALAXYHUB</div>
+        <h2 style="font-size:20px;margin:0 0 10px 0;">${titleText}</h2>
+        <p style="font-size:14px;color:#35332E;margin:0 0 24px 0;">${intro}</p>
+        <div style="background:#FAF8F3;border:2px solid #0A0A0A;padding:20px;text-align:center;margin-bottom:24px;">
+          <span style="font-family:'Courier New',monospace;font-size:34px;font-weight:800;letter-spacing:0.28em;color:#D61F26;">${code}</span>
         </div>
-        <p style="font-size:13px;color:#94a3b8;line-height:1.5;margin:0 0 20px 0;">
-          Kode berlaku selama <strong style="color:#e2e8f0;">10 menit</strong>. Abaikan email ini jika Anda tidak merasa mendaftar.
+        <p style="font-size:13px;color:#52504A;line-height:1.5;margin:0 0 20px 0;">
+          Kode berlaku selama <strong>10 menit</strong>. Abaikan email ini jika Anda tidak merasa memintanya.
         </p>
-        <div style="border-top:1px solid rgba(148,163,184,0.16);padding-top:16px;font-size:12px;color:#64748b;">
+        <div style="border-top:2px solid #0A0A0A;padding-top:16px;font-size:12px;color:#52504A;">
           Dikembangkan oleh Wahyu Ramadhan · wahyuramadhandev@gmail.com
         </div>
       </div>
@@ -369,12 +430,19 @@ function publicAccount(acc: StoredAccount): SessionUser {
     provider: acc.provider,
     emailVerified: acc.emailVerified,
     apiKey: acc.apiKey,
+    nexaApiKey: acc.nexaApiKey || '',
+    channelJoined: Boolean(acc.channelJoined),
     createdAt: acc.createdAt,
     totalRequests: acc.totalRequests,
   };
 }
 
-function getOrCreateAccount(email: string, name: string, provider: 'email-otp' | 'google'): StoredAccount {
+function getOrCreateAccount(
+  email: string,
+  name: string,
+  provider: 'email-otp' | 'google',
+  persistNow = false
+): StoredAccount {
   const key = email.toLowerCase();
   const existing = accountsByEmail.get(key);
   if (existing) {
@@ -392,16 +460,22 @@ function getOrCreateAccount(email: string, name: string, provider: 'email-otp' |
     provider,
     emailVerified: true,
     apiKey,
+    nexaApiKey: '',
+    channelJoined: false,
     createdAt: new Date().toISOString(),
     totalRequests: 0,
   };
   accountsByEmail.set(key, created);
   apiKeysToEmail.set(apiKey, key);
+  if (persistNow) flushStoreSync();
+  else schedulePersist();
   return created;
 }
 
 // Verify Firebase ID token via public Identity Toolkit REST lookup with bounded 5-min SHA-256 cache
-async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; email: string; name: string; emailVerified: boolean } | null> {
+async function verifyFirebaseIdToken(
+  idToken: string
+): Promise<{ uid: string; email: string; name: string; emailVerified: boolean } | null> {
   const apiKey = getFirebaseWebApiKey();
   if (!apiKey || !idToken) return null;
   const tokenHash = crypto.createHash('sha256').update(idToken).digest('hex');
@@ -449,22 +523,29 @@ interface AuthedRequest extends Request {
   authedUser?: SessionUser;
 }
 
-// Middleware: requires verified session Bearer token, verified Firebase ID token, OR valid personal API key
+// Middleware: requires valid personal API key, verified HttpOnly cookie, OR verified Bearer token
 async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
-    // 1. Check personal API key (header x-api-key or query apikey for WhatsApp/Telegram bot cURL calls)
+    // 1. Check personal API key (header x-api-key or query apikey for WhatsApp/Telegram bots)
     const queryApiKey = typeof req.query.apikey === 'string' ? req.query.apikey.trim() : '';
     const headerApiKey = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '';
     const providedApiKey = headerApiKey || queryApiKey;
     if (providedApiKey && providedApiKey.startsWith('glx_') && !revokedApiKeys.has(providedApiKey)) {
       const mappedEmail = apiKeysToEmail.get(providedApiKey) || verifySignedApiKey(providedApiKey);
       if (mappedEmail) {
-        const acc = getOrCreateAccount(mappedEmail, mappedEmail.split('@')[0], 'email-otp');
-        if (acc.emailVerified) {
-          if (!apiKeysToEmail.has(providedApiKey)) {
-            apiKeysToEmail.set(providedApiKey, mappedEmail);
-            acc.apiKey = providedApiKey;
-          }
+        const existingAcc = accountsByEmail.get(mappedEmail);
+        if (existingAcc && existingAcc.emailVerified) {
+          existingAcc.totalRequests += 1;
+          schedulePersist();
+          req.authedUser = publicAccount(existingAcc);
+          next();
+          return;
+        }
+        // Only recreate if key passed cryptographic HMAC verification
+        if (!existingAcc && verifySignedApiKey(providedApiKey)) {
+          const acc = getOrCreateAccount(mappedEmail, mappedEmail.split('@')[0], 'email-otp', true);
+          acc.apiKey = providedApiKey;
+          apiKeysToEmail.set(providedApiKey, mappedEmail);
           acc.totalRequests += 1;
           req.authedUser = publicAccount(acc);
           next();
@@ -473,16 +554,27 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
       }
     }
 
-    // 2. Check HttpOnly signed session cookie FIRST for zero-latency local verification
+    // 2. Check HttpOnly signed session cookie
     const cookieToken = readCookie(req, SESSION_COOKIE_NAME);
     if (cookieToken) {
       const cookieSession = verifySessionToken(cookieToken);
       if (cookieSession && cookieSession.emailVerified && isSafeCookieMutation(req)) {
-        const acc = getOrCreateAccount(cookieSession.email, cookieSession.name, cookieSession.provider);
-        acc.totalRequests += 1;
-        req.authedUser = publicAccount(acc);
-        next();
-        return;
+        const acc = accountsByEmail.get(cookieSession.email.toLowerCase());
+        if (acc) {
+          acc.totalRequests += 1;
+          schedulePersist();
+          req.authedUser = publicAccount(acc);
+          next();
+          return;
+        }
+        // Google sessions can transparently re-hydrate from verified cookie while Firestore owns profile
+        if (cookieSession.provider === 'google') {
+          const hydrated = getOrCreateAccount(cookieSession.email, cookieSession.name, 'google');
+          hydrated.totalRequests += 1;
+          req.authedUser = publicAccount(hydrated);
+          next();
+          return;
+        }
       }
     }
 
@@ -491,17 +583,18 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
     if (bearerToken) {
-      // 3a. Server-signed OTP session token
       const otpSession = verifySessionToken(bearerToken);
       if (otpSession && otpSession.emailVerified) {
-        const acc = getOrCreateAccount(otpSession.email, otpSession.name, otpSession.provider);
-        acc.totalRequests += 1;
-        req.authedUser = publicAccount(acc);
-        next();
-        return;
+        const acc = accountsByEmail.get(otpSession.email.toLowerCase());
+        if (acc) {
+          acc.totalRequests += 1;
+          schedulePersist();
+          req.authedUser = publicAccount(acc);
+          next();
+          return;
+        }
       }
 
-      // 3b. Firebase Auth ID token (cached locally for 5 min)
       const fbUser = await verifyFirebaseIdToken(bearerToken);
       if (fbUser && fbUser.emailVerified) {
         const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
@@ -512,43 +605,19 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
       }
     }
 
-    if (!bearerToken && !cookieToken) {
-      res.status(401).json({ error: 'Autentikasi diperlukan. Silakan daftar atau login dengan email terverifikasi.' });
+    if (!bearerToken && !cookieToken && !providedApiKey) {
+      res.status(401).json({
+        error: 'Autentikasi diperlukan. Silakan daftar atau login dengan email terverifikasi.',
+      });
       return;
     }
 
-    res.status(401).json({ error: 'Sesi berakhir atau email belum terverifikasi. Silakan login kembali.' });
+    res.status(401).json({
+      error: 'Sesi berakhir atau akun tidak ditemukan. Silakan login kembali.',
+    });
   } catch {
     res.status(401).json({ error: 'Gagal memverifikasi sesi pengguna.' });
   }
-}
-
-async function cachedFetchJson(url: string, ttlMs = 60_000, headers?: Record<string, string>): Promise<unknown> {
-  const now = Date.now();
-  const cached = responseCache.get(url);
-  if (cached && cached.expiresAt > now) {
-    return cached.data;
-  }
-  const resp = await fetch(url, {
-    headers: {
-      'User-Agent': 'GalaxyHub-Tools/1.0 (+https://t.me/WahyuDevWeb)',
-      Accept: 'application/json',
-      ...headers,
-    },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!resp.ok) {
-    const errBody = await resp.text().catch(() => '');
-    throw new Error(`HTTP ${resp.status}: ${errBody.slice(0, 120) || resp.statusText}`);
-  }
-  const data = await resp.json();
-  // Keep cache bounded
-  if (responseCache.size > 300) {
-    const firstKey = responseCache.keys().next().value;
-    if (firstKey) responseCache.delete(firstKey);
-  }
-  responseCache.set(url, { data, expiresAt: now + ttlMs });
-  return data;
 }
 
 export function createApp() {
@@ -571,16 +640,18 @@ export function createApp() {
       ok: true,
       emailProviderConfigured: emailProvider !== 'none',
       emailProvider,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
       firebaseEnabled: Boolean(getFirebaseWebApiKey()),
+      serverNexaKeyConfigured: Boolean(process.env.NEXA_API_KEY && process.env.NEXA_API_KEY.trim().length > 0),
+      totalEndpoints: NEXA_ENDPOINTS.length,
     });
   });
 
-  // Step 1: Send real 6-digit email OTP verification code
+  // Step 1: Send real 6-digit email OTP verification code (with strict anti-spam & duplicate-account guard)
   app.post('/api/auth/send-otp', async (req: Request, res: Response) => {
     try {
-      const { email, name, website } = req.body || {};
-      // Honeypot anti-bot field
+      const { email, name, website, purpose } = req.body || {};
+      const otpPurpose: 'register' | 'reset' = purpose === 'reset' ? 'reset' : 'register';
+
       if (typeof website === 'string' && website.trim().length > 0) {
         res.status(400).json({ error: 'Permintaan ditolak.' });
         return;
@@ -592,12 +663,32 @@ export function createApp() {
       }
 
       const normalizedEmail = email.trim().toLowerCase();
+      const existingAcc = accountsByEmail.get(normalizedEmail);
+
+      // Block spam re-registration when account already exists!
+      if (otpPurpose === 'register' && existingAcc && existingAcc.passwordHash) {
+        res.status(409).json({
+          code: 'ACCOUNT_EXISTS',
+          error:
+            'Email ini sudah terdaftar dan data akun Anda aman. Silakan langsung masuk di halaman Login dengan email dan password Anda (tanpa perlu daftar ulang).',
+        });
+        return;
+      }
+
+      if (otpPurpose === 'reset' && !existingAcc) {
+        res.status(404).json({
+          code: 'ACCOUNT_NOT_FOUND',
+          error: 'Email ini belum terdaftar. Silakan daftar akun baru terlebih dahulu.',
+        });
+        return;
+      }
+
       const provider = getEmailProvider();
       if (provider === 'none') {
         res.status(503).json({
           code: 'EMAIL_NOT_CONFIGURED',
           error:
-            'Server email OTP belum dikonfigurasi. Tambahkan RESEND_API_KEY atau SMTP_HOST/SMTP_USER/SMTP_PASS di Secrets / Vercel Environment Variables untuk mengirim kode verifikasi asli ke email, atau gunakan tombol Masuk dengan Google yang sudah terverifikasi.',
+            'Server email OTP belum dikonfigurasi. Gunakan tombol Masuk dengan Google agar akun tersimpan permanen di Cloud, atau isi RESEND_API_KEY / SMTP_* di Environment Variables.',
         });
         return;
       }
@@ -606,14 +697,14 @@ export function createApp() {
       const now = Date.now();
       const hourMs = 60 * 60 * 1000;
 
-      // IP rate limit: max 20 OTP sends/hour
+      // Strict IP rate limit: max 15 OTP sends/hour
       const ipRec = ipSendRate.get(clientIp);
-      if (ipRec && now - ipRec.windowStart < hourMs && ipRec.count >= 20) {
-        res.status(429).json({ error: 'Terlalu banyak permintaan dari jaringan ini. Coba lagi nanti.' });
+      if (ipRec && now - ipRec.windowStart < hourMs && ipRec.count >= 15) {
+        res.status(429).json({ error: 'Terlalu banyak permintaan kode dari jaringan ini. Coba lagi nanti.' });
         return;
       }
 
-      // Per-email cooldown (60s) & hourly cap (6)
+      // Per-email cooldown (60s) & hourly cap (4/hour) to prevent email spam
       const prev = otpByEmail.get(normalizedEmail);
       if (prev) {
         const waitSec = Math.ceil((60_000 - (now - prev.lastSentAt)) / 1000);
@@ -621,17 +712,25 @@ export function createApp() {
           res.status(429).json({ error: `Tunggu ${waitSec} detik sebelum mengirim ulang kode.` });
           return;
         }
-        if (now - prev.windowStart < hourMs && prev.sendCountHour >= 6) {
-          res.status(429).json({ error: 'Batas pengiriman kode per jam tercapai. Coba lagi nanti.' });
+        if (now - prev.windowStart < hourMs && prev.sendCountHour >= 4) {
+          res.status(429).json({
+            error: 'Batas maksimal 4 kode per jam tercapai demi keamanan akun. Silakan tunggu beberapa saat.',
+          });
           return;
         }
       }
 
       const code = String(crypto.randomInt(100000, 1000000));
-      await sendVerificationEmail(normalizedEmail, code, typeof name === 'string' ? name : undefined);
+      await sendVerificationEmail(
+        normalizedEmail,
+        code,
+        typeof name === 'string' ? name : existingAcc?.name,
+        otpPurpose
+      );
 
       otpByEmail.set(normalizedEmail, {
         email: normalizedEmail,
+        purpose: otpPurpose,
         codeHash: hashOtp(normalizedEmail, code),
         expiresAt: now + 10 * 60 * 1000,
         attempts: 0,
@@ -647,7 +746,8 @@ export function createApp() {
 
       res.json({
         ok: true,
-        message: `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Periksa kotak masuk atau folder spam.`,
+        purpose: otpPurpose,
+        message: `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`,
         expiresInSeconds: 600,
         cooldownSeconds: 60,
       });
@@ -658,7 +758,7 @@ export function createApp() {
     }
   });
 
-  // Step 2: Verify 6-digit email OTP code and create verified session (+ optional password setup)
+  // Step 2: Verify 6-digit email OTP code, require password (>=6 chars), and persist account permanently
   app.post('/api/auth/verify-otp', async (req: Request, res: Response) => {
     try {
       const { email, code, name, password, website } = req.body || {};
@@ -672,6 +772,12 @@ export function createApp() {
       }
       if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
         res.status(400).json({ error: 'Kode verifikasi harus berupa 6 digit angka.' });
+        return;
+      }
+      if (typeof password !== 'string' || password.length < 6) {
+        res.status(400).json({
+          error: 'Password wajib diisi minimal 6 karakter agar Anda bisa login kembali tanpa minta kode email lagi.',
+        });
         return;
       }
 
@@ -701,18 +807,17 @@ export function createApp() {
         return;
       }
 
-      // Code matched! Remove OTP immediately so it cannot be replayed
       otpByEmail.delete(normalizedEmail);
 
       const account = getOrCreateAccount(
         normalizedEmail,
         typeof name === 'string' && name.trim() ? name.trim() : normalizedEmail.split('@')[0],
-        'email-otp'
+        'email-otp',
+        false
       );
 
-      if (typeof password === 'string' && password.length >= 6) {
-        account.passwordHash = hashPassword(password);
-      }
+      account.passwordHash = hashPassword(password);
+      flushStoreSync();
 
       const sessionPayload: VerifiedSession = {
         userId: account.id,
@@ -720,7 +825,7 @@ export function createApp() {
         name: account.name,
         provider: 'email-otp',
         emailVerified: true,
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
+        expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
       };
       const token = signSessionToken(sessionPayload);
       setSessionCookie(res, token);
@@ -735,32 +840,57 @@ export function createApp() {
     }
   });
 
-  // Login with verified email + password (for returning email-OTP users)
+  // Login with persisted verified email + password
   app.post('/api/auth/login', (req: Request, res: Response) => {
     const { email, password } = req.body || {};
-    if (typeof email !== 'string' || !isValidEmail(email.trim()) || typeof password !== 'string' || password.length < 6) {
-      res.status(400).json({ error: 'Email atau password tidak valid.' });
+    if (typeof email !== 'string' || !isValidEmail(email.trim())) {
+      res.status(400).json({ error: 'Masukkan alamat email yang valid.' });
       return;
     }
+    if (typeof password !== 'string' || password.length < 6) {
+      res.status(400).json({ error: 'Password minimal 6 karakter.' });
+      return;
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
     const account = accountsByEmail.get(normalizedEmail);
-    if (!account || !account.passwordHash || !verifyPassword(password, account.passwordHash)) {
-      res.status(401).json({ error: 'Email atau password salah. Pastikan akun sudah diverifikasi lewat kode email.' });
+    if (!account) {
+      res.status(404).json({
+        code: 'ACCOUNT_NOT_FOUND',
+        error: 'Akun dengan email ini belum terdaftar atau sudah dihapus permanen. Silakan daftar akun baru.',
+      });
       return;
     }
+    if (!account.passwordHash) {
+      res.status(400).json({
+        code: 'NO_PASSWORD',
+        error:
+          account.provider === 'google'
+            ? 'Akun ini terdaftar lewat Google. Silakan gunakan tombol Masuk dengan Google.'
+            : 'Akun ini belum mengatur password. Gunakan fitur Lupa Password untuk membuat password.',
+      });
+      return;
+    }
+    if (!verifyPassword(password, account.passwordHash)) {
+      res.status(401).json({
+        error: 'Password salah. Periksa kembali password Anda atau gunakan Lupa Password.',
+      });
+      return;
+    }
+
     const token = signSessionToken({
       userId: account.id,
       email: account.email,
       name: account.name,
       provider: account.provider,
       emailVerified: true,
-      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
     });
     setSessionCookie(res, token);
     res.json({ ok: true, token, user: publicAccount(account) });
   });
 
-  // Logout: clears persistent HttpOnly session cookie
+  // Logout: ONLY clears session cookie. Account data ALWAYS stays safe & persisted!
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     if (!isSafeCookieMutation(req)) {
       res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
@@ -770,7 +900,7 @@ export function createApp() {
     res.json({ ok: true });
   });
 
-  // Get current authenticated user info & personal API key (also mints HttpOnly cookie for Google users)
+  // Get current authenticated user info & personal API keys
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
     if (req.authedUser && req.authedUser.emailVerified) {
       const token = signSessionToken({
@@ -779,702 +909,365 @@ export function createApp() {
         name: req.authedUser.name,
         provider: req.authedUser.provider,
         emailVerified: true,
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
       });
       setSessionCookie(res, token);
     }
     res.json({ ok: true, user: req.authedUser });
   });
 
-  // Regenerate personal API key (HMAC-signed so bot keys survive restarts)
+  // Persist WhatsApp Channel Join confirmation
+  app.post('/api/auth/channel-joined', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const { joined } = req.body || {};
+    if (joined !== true) {
+      res.status(400).json({ error: 'Konfirmasi bergabung ke saluran WhatsApp diperlukan.' });
+      return;
+    }
+    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
+    acc.channelJoined = true;
+    flushStoreSync();
+    res.json({ ok: true, user: publicAccount(acc) });
+  });
+
+  // Regenerate personal GalaxyHub API key (for WhatsApp/Telegram bots)
   app.post('/api/auth/regenerate-key', requireAuth, (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    const acc = accountsByEmail.get(req.authedUser.email);
-    if (!acc) {
-      res.status(404).json({ error: 'Akun tidak ditemukan.' });
-      return;
-    }
+    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
     revokedApiKeys.add(acc.apiKey);
     apiKeysToEmail.delete(acc.apiKey);
     acc.apiKey = generateApiKey(acc.email);
     apiKeysToEmail.set(acc.apiKey, acc.email);
+    flushStoreSync();
     res.json({ ok: true, user: publicAccount(acc) });
   });
 
-  // Server-side Gemini AI Tools Endpoint (Interactions API)
-  app.post('/api/ai/run', requireAuth, async (req: AuthedRequest, res: Response) => {
-    const start = Date.now();
+  // Save or clear personal Nexa API Key (from https://api.nexadev.my.id/home/dashboard.php)
+  app.post('/api/auth/nexa-key', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const { nexaApiKey } = req.body || {};
+    if (typeof nexaApiKey !== 'string') {
+      res.status(400).json({ error: 'Format API Key tidak valid.' });
+      return;
+    }
+    const cleaned = nexaApiKey.trim();
+    if (cleaned.length > 160) {
+      res.status(400).json({ error: 'API Key maksimal 160 karakter.' });
+      return;
+    }
+    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
+    acc.nexaApiKey = cleaned;
+    flushStoreSync();
+    res.json({ ok: true, user: publicAccount(acc) });
+  });
+
+  // Permanently delete account down to the root ("Hapus Akun Permanen")
+  app.delete('/api/auth/account', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const { confirm } = req.body || {};
+    if (confirm !== 'HAPUS') {
+      res.status(400).json({ error: 'Ketik HAPUS untuk mengonfirmasi penghapusan akun permanen.' });
+      return;
+    }
+    const email = req.authedUser.email.toLowerCase();
+    const acc = accountsByEmail.get(email);
+    if (acc) {
+      revokedApiKeys.add(acc.apiKey);
+      apiKeysToEmail.delete(acc.apiKey);
+      accountsByEmail.delete(email);
+    }
+    otpByEmail.delete(email);
+    flushStoreSync();
+    clearSessionCookie(res);
+    res.json({ ok: true, deleted: true });
+  });
+
+  // Return synced Nexa API catalog
+  app.get('/api/nexa/catalog', (_req, res) => {
+    res.json({
+      ok: true,
+      base: NEXA_API_BASE,
+      dashboardUrl: NEXA_DASHBOARD_URL,
+      folders: NEXA_FOLDERS,
+      total: NEXA_ENDPOINTS.length,
+      endpoints: NEXA_ENDPOINTS,
+    });
+  });
+
+  // Test Nexa API key connectivity against https://api.nexadev.my.id/api/region
+  app.post('/api/nexa/test-key', requireAuth, async (req: AuthedRequest, res: Response) => {
+    const t0 = Date.now();
     try {
-      const ai = getGeminiClient();
-      if (!ai) {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY belum tersedia di server. Tambahkan pada Settings > Secrets atau Vercel Environment Variables.',
+      const provided = typeof req.body?.nexaApiKey === 'string' ? req.body.nexaApiKey.trim() : '';
+      const candidateKey =
+        provided || req.authedUser?.nexaApiKey || (process.env.NEXA_API_KEY || '').trim();
+      if (!candidateKey) {
+        res.status(400).json({
+          ok: false,
+          code: 'NEXA_KEY_REQUIRED',
+          dashboardUrl: NEXA_DASHBOARD_URL,
+          error: 'Masukkan API Key terlebih dahulu.',
         });
         return;
       }
 
-      const { mode, prompt, language, tone } = req.body || {};
-      if (typeof prompt !== 'string' || !prompt.trim()) {
-        res.status(400).json({ error: 'Prompt tidak boleh kosong.' });
-        return;
+      const testUrl = new URL('/api/region', NEXA_API_BASE);
+      testUrl.searchParams.set('key', candidateKey);
+
+      const upstreamResp = await fetch(testUrl.toString(), {
+        headers: {
+          'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      const latencyMs = Date.now() - t0;
+      const text = await upstreamResp.text();
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        parsed = null;
       }
-      if (prompt.length > 6000) {
-        res.status(400).json({ error: 'Prompt maksimal 6.000 karakter.' });
+
+      const msgStr = String(parsed?.message || parsed?.msg || parsed?.error || '').trim();
+      const keyRejected =
+        upstreamResp.status === 401 ||
+        upstreamResp.status === 403 ||
+        (parsed?.status === false && /key|api|limit|invalid|expired|unauth/i.test(msgStr));
+
+      if (!upstreamResp.ok || keyRejected) {
+        res.status(400).json({
+          ok: false,
+          code: 'NEXA_KEY_INVALID',
+          latencyMs,
+          error: msgStr || `API Key ditolak (HTTP ${upstreamResp.status}). Pastikan key aktif.`,
+        });
         return;
-      }
-
-      const instructions: Record<string, string> = {
-        chat: 'Kamu adalah asisten AI GalaxyHub buatan Wahyu Ramadhan. Jawab dalam Bahasa Indonesia yang ramah, jelas, ringkas, dan akurat.',
-        code: `Kamu adalah Senior Software Engineer. Buat atau perbaiki kode ${typeof language === 'string' ? language : 'TypeScript'} yang bersih, aman, siap pakai, dan jelaskan singkat poin pentingnya dalam Bahasa Indonesia.`,
-        caption: `Kamu adalah Creative Social Media Strategist. Buat 3 opsi caption menarik beserta hashtag relevan dalam Bahasa Indonesia dengan gaya ${typeof tone === 'string' ? tone : 'santai modern'}.`,
-        translate: `Terjemahkan teks berikut ke bahasa ${typeof language === 'string' ? language : 'Inggris'} dengan gaya ${typeof tone === 'string' ? tone : 'natural'}. Kembalikan hasil terjemahan yang rapi dan alternatif phrasing singkat jika perlu.`,
-        summarize: 'Ringkas teks berikut menjadi inti utama dalam bentuk poin-poin singkat yang mudah dipindai menggunakan Bahasa Indonesia.',
-        muslim: 'Kamu adalah asisten edukasi Islami yang sopan dan moderat. Jelaskan pertanyaan dengan referensi umum Al-Quran/Hadits secara bijak dalam Bahasa Indonesia dan sarankan merujuk ustadz/ulama untuk fatwa hukum spesifik.',
-        prompt: 'Kamu adalah Prompt Engineer berpengalaman. Sempurnakan prompt pengguna menjadi prompt detail yang sangat efektif untuk AI text/image/video, jelaskan alasan peningkatan singkat.',
-        regex: 'Jelaskan atau buatkan ekspresi Regex beserta penjelasan tiap token dan 3 contoh string yang cocok serta tidak cocok dalam Bahasa Indonesia.',
-      };
-
-      const selectedMode = typeof mode === 'string' && mode in instructions ? mode : 'chat';
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: prompt.trim(),
-        system_instruction: instructions[selectedMode],
-        store: false,
-      });
-
-      const outputText = interaction.output_text ?? 'Tidak ada respons teks dari model.';
-      res.json({
-        ok: true,
-        mode: selectedMode,
-        model: 'gemini-helium',
-        result: outputText,
-        latencyMs: Date.now() - start,
-      });
-    } catch (err) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : 'Gagal menghubungi layanan AI.',
-      });
-    }
-  });
-
-  // Unified Public Free API Proxy (Protected by auth or personal API key)
-  app.get('/api/tools/proxy/:tool', requireAuth, async (req: AuthedRequest, res: Response) => {
-    const start = Date.now();
-    const tool = String(req.params.tool || '').toLowerCase();
-    const q = (key: string) => (typeof req.query[key] === 'string' ? String(req.query[key]).trim() : '');
-
-    try {
-      let data: unknown;
-
-      switch (tool) {
-        case 'tiktok': {
-          const url = q('url');
-          const safe = isSafePublicUrl(url);
-          if (!safe || (!safe.hostname.includes('tiktok.com') && !safe.hostname.includes('vm.tiktok.com'))) {
-            res.status(400).json({ error: 'Masukkan tautan video TikTok yang valid.' });
-            return;
-          }
-          try {
-            data = await cachedFetchJson(
-              `https://www.tikwm.com/api/?url=${encodeURIComponent(safe.toString())}&hd=1`,
-              30_000
-            );
-          } catch {
-            // Fallback to official TikTok oEmbed API
-            const oembed = await cachedFetchJson(
-              `https://www.tiktok.com/oembed?url=${encodeURIComponent(safe.toString())}`,
-              60_000
-            );
-            const om = (oembed && typeof oembed === 'object' ? oembed : {}) as Record<string, unknown>;
-            data = {
-              code: 0,
-              msg: 'success (metadata fallback)',
-              data: {
-                title: om.title,
-                author: { nickname: om.author_name, unique_id: om.author_unique_id },
-                cover: om.thumbnail_url,
-                source: safe.toString(),
-              },
-            };
-          }
-          break;
-        }
-
-        case 'youtube-info': {
-          const url = q('url');
-          const safe = isSafePublicUrl(url);
-          if (!safe || (!safe.hostname.includes('youtube.com') && !safe.hostname.includes('youtu.be'))) {
-            res.status(400).json({ error: 'Masukkan tautan YouTube yang valid.' });
-            return;
-          }
-          let videoId = safe.searchParams.get('v') || '';
-          if (!videoId && safe.hostname.includes('youtu.be')) {
-            videoId = safe.pathname.replace('/', '').split('/')[0];
-          }
-          if (!videoId && safe.pathname.includes('/shorts/')) {
-            videoId = safe.pathname.split('/shorts/')[1]?.split('/')[0] || '';
-          }
-          const oembed = await cachedFetchJson(
-            `https://www.youtube.com/oembed?url=${encodeURIComponent(safe.toString())}&format=json`,
-            120_000
-          );
-          data = {
-            ...(typeof oembed === 'object' && oembed ? oembed : {}),
-            videoId: /^[a-zA-Z0-9_-]{6,15}$/.test(videoId) ? videoId : null,
-            thumbnails: /^[a-zA-Z0-9_-]{6,15}$/.test(videoId)
-              ? {
-                  maxres: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
-                  sd: `https://img.youtube.com/vi/${videoId}/sddefault.jpg`,
-                  hq: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
-                  mq: `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`,
-                }
-              : null,
-          };
-          break;
-        }
-
-        case 'og-preview': {
-          const url = q('url');
-          const safe = isSafePublicUrl(url);
-          if (!safe) {
-            res.status(400).json({ error: 'URL publik tidak valid atau tidak diizinkan.' });
-            return;
-          }
-          const resp = await fetch(safe.toString(), {
-            headers: { 'User-Agent': 'Mozilla/5.0 GalaxyHub-MetaBot/1.0' },
-            signal: AbortSignal.timeout(8000),
-          });
-          const html = (await resp.text()).slice(0, 150_000);
-          const pick = (regex: RegExp) => html.match(regex)?.[1]?.replace(/\s+/g, ' ').trim() || null;
-          data = {
-            url: safe.toString(),
-            status: resp.status,
-            contentType: resp.headers.get('content-type'),
-            title:
-              pick(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
-              pick(/<title[^>]*>([^<]+)<\/title>/i),
-            description:
-              pick(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) ||
-              pick(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i),
-            image: pick(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i),
-            siteName: pick(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i),
-          };
-          break;
-        }
-
-        case 'http-check': {
-          const url = q('url');
-          const safe = isSafePublicUrl(url);
-          if (!safe) {
-            res.status(400).json({ error: 'URL publik tidak valid atau tidak diizinkan.' });
-            return;
-          }
-          const t0 = Date.now();
-          const resp = await fetch(safe.toString(), {
-            method: 'GET',
-            redirect: 'manual',
-            headers: { 'User-Agent': 'GalaxyHub-Inspector/1.0' },
-            signal: AbortSignal.timeout(8000),
-          });
-          const headersObj: Record<string, string> = {};
-          resp.headers.forEach((v, k) => {
-            headersObj[k] = v;
-          });
-          data = {
-            url: safe.toString(),
-            status: resp.status,
-            statusText: resp.statusText,
-            responseTimeMs: Date.now() - t0,
-            headers: headersObj,
-          };
-          break;
-        }
-
-        case 'github-user': {
-          const user = q('username').replace(/[^a-zA-Z0-9-]/g, '');
-          if (!user) {
-            res.status(400).json({ error: 'Masukkan username GitHub.' });
-            return;
-          }
-          const [profile, repos] = await Promise.all([
-            cachedFetchJson(`https://api.github.com/users/${encodeURIComponent(user)}`, 120_000),
-            cachedFetchJson(`https://api.github.com/users/${encodeURIComponent(user)}/repos?sort=updated&per_page=8`, 120_000),
-          ]);
-          data = { profile, repos };
-          break;
-        }
-
-        case 'github-repo': {
-          const repo = q('repo').replace(/[^a-zA-Z0-9._/-]/g, '');
-          if (!repo.includes('/')) {
-            res.status(400).json({ error: 'Format harus owner/repo (contoh: vercel/next.js).' });
-            return;
-          }
-          data = await cachedFetchJson(`https://api.github.com/repos/${repo}`, 120_000);
-          break;
-        }
-
-        case 'npm': {
-          const pkg = q('package').replace(/[^a-zA-Z0-9@._/-]/g, '');
-          if (!pkg) {
-            res.status(400).json({ error: 'Masukkan nama paket npm.' });
-            return;
-          }
-          const raw = (await cachedFetchJson(`https://registry.npmjs.org/${encodeURIComponent(pkg)}`, 120_000)) as Record<string, unknown>;
-          const distTags = (raw['dist-tags'] as Record<string, string>) || {};
-          const latestVer = distTags.latest;
-          const versions = (raw.versions as Record<string, Record<string, unknown>>) || {};
-          const latestMeta = latestVer ? versions[latestVer] : undefined;
-          data = {
-            name: raw.name,
-            description: raw.description,
-            latest: latestVer,
-            license: raw.license,
-            homepage: raw.homepage,
-            author: raw.author,
-            maintainers: raw.maintainers,
-            keywords: raw.keywords,
-            dependencies: latestMeta?.dependencies,
-            time: raw.time,
-          };
-          break;
-        }
-
-        case 'ip': {
-          const ip = q('ip').replace(/[^a-fA-F0-9.:]/g, '');
-          data = await cachedFetchJson(`https://ipwho.is/${encodeURIComponent(ip)}`, 180_000);
-          break;
-        }
-
-        case 'dns': {
-          const domain = q('domain').replace(/[^a-zA-Z0-9.-]/g, '');
-          const type = q('type') || 'A';
-          if (!domain) {
-            res.status(400).json({ error: 'Masukkan nama domain.' });
-            return;
-          }
-          data = await cachedFetchJson(
-            `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${encodeURIComponent(type)}`,
-            60_000
-          );
-          break;
-        }
-
-        case 'country': {
-          const name = q('name') || 'indonesia';
-          data = await cachedFetchJson(
-            `https://restcountries.com/v3.1/name/${encodeURIComponent(name)}`,
-            300_000
-          );
-          break;
-        }
-
-        case 'prayer': {
-          const city = q('city') || 'Jakarta';
-          const country = q('country') || 'Indonesia';
-          data = await cachedFetchJson(
-            `https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=${encodeURIComponent(country)}&method=20`,
-            300_000
-          );
-          break;
-        }
-
-        case 'quran-surah': {
-          const num = Math.max(1, Math.min(114, Number(q('surah')) || 1));
-          try {
-            data = await cachedFetchJson(
-              `https://api.alquran.cloud/v1/surah/${num}/editions/quran-uthmani,id.indonesian`,
-              600_000
-            );
-          } catch {
-            // Fallback to eQuran.id v2 API (Indonesian Kemenag)
-            const eq = (await cachedFetchJson(`https://equran.id/api/v2/surat/${num}`, 600_000)) as {
-              data?: {
-                nomor?: number;
-                nama?: string;
-                namaLatin?: string;
-                jumlahAyat?: number;
-                ayat?: Array<{ nomorAyat: number; teksArab: string; teksIndonesia: string }>;
-              };
-            };
-            const s = eq.data;
-            data = {
-              code: 200,
-              status: 'OK (equran.id)',
-              data: [
-                {
-                  number: s?.nomor || num,
-                  name: s?.nama || '',
-                  englishName: s?.namaLatin || `Surah ${num}`,
-                  numberOfAyahs: s?.jumlahAyat || s?.ayat?.length || 0,
-                  ayahs: (s?.ayat || []).map((a) => ({
-                    number: a.nomorAyat,
-                    numberInSurah: a.nomorAyat,
-                    text: a.teksArab,
-                  })),
-                },
-                {
-                  ayahs: (s?.ayat || []).map((a) => ({
-                    number: a.nomorAyat,
-                    numberInSurah: a.nomorAyat,
-                    text: a.teksIndonesia,
-                  })),
-                },
-              ],
-            };
-          }
-          break;
-        }
-
-        case 'quran-random': {
-          const randomAyah = crypto.randomInt(1, 6237);
-          data = await cachedFetchJson(
-            `https://api.alquran.cloud/v1/ayah/${randomAyah}/editions/quran-uthmani,id.indonesian`,
-            0
-          );
-          break;
-        }
-
-        case 'hijri': {
-          const date = q('date'); // DD-MM-YYYY
-          const nowDate = new Date();
-          const formatted =
-            /^\d{2}-\d{2}-\d{4}$/.test(date)
-              ? date
-              : `${String(nowDate.getDate()).padStart(2, '0')}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${nowDate.getFullYear()}`;
-          data = await cachedFetchJson(
-            `https://api.aladhan.com/v1/gToH?date=${encodeURIComponent(formatted)}`,
-            300_000
-          );
-          break;
-        }
-
-        case 'anime-search': {
-          const queryStr = q('q') || 'frieren';
-          try {
-            const kitsu = (await cachedFetchJson(
-              `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(queryStr)}&page[limit]=10`,
-              180_000,
-              { Accept: 'application/vnd.api+json' }
-            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
-            data = {
-              source: 'kitsu.io',
-              data: (kitsu.data || []).map((item) => {
-                const a = item.attributes || {};
-                const score10 = a.averageRating ? Number((Number(a.averageRating) / 10).toFixed(2)) : null;
-                return {
-                  mal_id: item.id,
-                  title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Untitled',
-                  score: score10,
-                  type: a.subtype || 'TV',
-                  episodes: a.episodeCount,
-                  status: a.status,
-                  synopsis: a.synopsis || '',
-                  url: `https://kitsu.io/anime/${a.slug || item.id}`,
-                  images: {
-                    jpg: {
-                      image_url: a.posterImage?.medium || a.posterImage?.small || a.posterImage?.original || '',
-                    },
-                  },
-                };
-              }),
-            };
-          } catch {
-            data = await cachedFetchJson(
-              `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(queryStr)}&limit=10`,
-              120_000
-            );
-          }
-          break;
-        }
-
-        case 'anime-top': {
-          try {
-            const kitsu = (await cachedFetchJson(
-              'https://kitsu.io/api/edge/anime?sort=popularityRank&page[limit]=12',
-              300_000,
-              { Accept: 'application/vnd.api+json' }
-            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
-            data = {
-              source: 'kitsu.io',
-              data: (kitsu.data || []).map((item) => {
-                const a = item.attributes || {};
-                const score10 = a.averageRating ? Number((Number(a.averageRating) / 10).toFixed(2)) : null;
-                return {
-                  mal_id: item.id,
-                  title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Untitled',
-                  score: score10,
-                  type: a.subtype || 'TV',
-                  episodes: a.episodeCount,
-                  status: a.status,
-                  synopsis: a.synopsis || '',
-                  url: `https://kitsu.io/anime/${a.slug || item.id}`,
-                  images: {
-                    jpg: {
-                      image_url: a.posterImage?.medium || a.posterImage?.small || a.posterImage?.original || '',
-                    },
-                  },
-                };
-              }),
-            };
-          } catch {
-            data = await cachedFetchJson('https://api.jikan.moe/v4/top/anime?limit=12', 300_000);
-          }
-          break;
-        }
-
-        case 'manga-search': {
-          const queryStr = q('q') || 'one piece';
-          try {
-            const kitsu = (await cachedFetchJson(
-              `https://kitsu.io/api/edge/manga?filter[text]=${encodeURIComponent(queryStr)}&page[limit]=10`,
-              180_000,
-              { Accept: 'application/vnd.api+json' }
-            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
-            data = {
-              source: 'kitsu.io',
-              data: (kitsu.data || []).map((item) => {
-                const a = item.attributes || {};
-                const score10 = a.averageRating ? Number((Number(a.averageRating) / 10).toFixed(2)) : null;
-                return {
-                  mal_id: item.id,
-                  title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Untitled',
-                  score: score10,
-                  type: a.subtype || 'Manga',
-                  chapters: a.chapterCount,
-                  status: a.status,
-                  synopsis: a.synopsis || '',
-                  url: `https://kitsu.io/manga/${a.slug || item.id}`,
-                  images: {
-                    jpg: {
-                      image_url: a.posterImage?.medium || a.posterImage?.small || a.posterImage?.original || '',
-                    },
-                  },
-                };
-              }),
-            };
-          } catch {
-            data = await cachedFetchJson(
-              `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(queryStr)}&limit=10`,
-              120_000
-            );
-          }
-          break;
-        }
-
-        case 'character-search': {
-          const queryStr = q('q') || 'luffy';
-          try {
-            const kitsu = (await cachedFetchJson(
-              `https://kitsu.io/api/edge/characters?filter[name]=${encodeURIComponent(queryStr)}&page[limit]=8`,
-              180_000,
-              { Accept: 'application/vnd.api+json' }
-            )) as { data?: Array<{ id: string; attributes?: Record<string, any> }> };
-            data = {
-              source: 'kitsu.io',
-              data: (kitsu.data || []).map((item) => {
-                const a = item.attributes || {};
-                return {
-                  mal_id: item.id,
-                  name: a.canonicalName || a.name || 'Character',
-                  name_kanji: a.names?.ja_jp || '',
-                  about: a.description || '',
-                  url: `https://kitsu.io/characters/${a.slug || item.id}`,
-                  images: {
-                    jpg: {
-                      image_url: a.image?.original || a.image?.medium || '',
-                    },
-                  },
-                };
-              }),
-            };
-          } catch {
-            data = await cachedFetchJson(
-              `https://api.jikan.moe/v4/characters?q=${encodeURIComponent(queryStr)}&limit=8`,
-              120_000
-            );
-          }
-          break;
-        }
-
-        case 'waifu': {
-          const category = q('category') || 'waifu';
-          const allowed = ['waifu', 'neko', 'shinobu', 'megumin', 'smile', 'wave', 'wink', 'dance', 'kitsune', 'husbando'];
-          const safeCat = allowed.includes(category) ? category : 'waifu';
-          const nekosCat = ['shinobu', 'megumin'].includes(safeCat) ? 'waifu' : safeCat;
-          try {
-            const nb = (await cachedFetchJson(
-              `https://nekos.best/api/v2/${nekosCat}`,
-              0
-            )) as { results?: Array<{ url?: string; artist_name?: string; source_url?: string }> };
-            const first = nb.results?.[0];
-            if (!first?.url) throw new Error('Empty nekos.best response');
-            data = {
-              url: first.url,
-              artist_name: first.artist_name,
-              source_url: first.source_url,
-              provider: 'nekos.best',
-            };
-          } catch {
-            try {
-              const na = (await cachedFetchJson(
-                'https://api.nekosapi.com/v4/images/random?rating=safe&limit=1',
-                0
-              )) as Array<{ url?: string; source_url?: string }>;
-              if (!na?.[0]?.url) throw new Error('Empty nekosapi response');
-              data = { url: na[0].url, source_url: na[0].source_url, provider: 'nekosapi.com' };
-            } catch {
-              data = await cachedFetchJson(`https://api.waifu.pics/sfw/${safeCat}`, 0);
-            }
-          }
-          break;
-        }
-
-        case 'itunes': {
-          const term = q('q') || 'tulus';
-          data = await cachedFetchJson(
-            `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&limit=10`,
-            120_000
-          );
-          break;
-        }
-
-        case 'cat': {
-          try {
-            data = await cachedFetchJson('https://api.thecatapi.com/v1/images/search?limit=1', 0);
-          } catch {
-            const dog = (await cachedFetchJson('https://dog.ceo/api/breeds/image/random', 0)) as { message?: string };
-            data = [{ id: 'fallback', url: dog.message || '' }];
-          }
-          break;
-        }
-
-        case 'dog': {
-          data = await cachedFetchJson('https://dog.ceo/api/breeds/image/random', 0);
-          break;
-        }
-
-        case 'advice': {
-          data = await cachedFetchJson('https://api.adviceslip.com/advice', 0);
-          break;
-        }
-
-        case 'joke': {
-          try {
-            const jk = (await cachedFetchJson(
-              'https://v2.jokeapi.dev/joke/Any?safe-mode',
-              0
-            )) as { category?: string; type?: string; setup?: string; delivery?: string; joke?: string };
-            data = {
-              type: jk.type || 'single',
-              category: jk.category || 'General',
-              setup: jk.setup || jk.joke || '',
-              punchline: jk.delivery || '',
-              provider: 'jokeapi.dev',
-            };
-          } catch {
-            try {
-              const dad = (await cachedFetchJson('https://icanhazdadjoke.com/', 0)) as { id?: string; joke?: string };
-              data = {
-                type: 'single',
-                category: 'DadJoke',
-                setup: dad.joke || '',
-                punchline: '',
-                provider: 'icanhazdadjoke.com',
-              };
-            } catch {
-              data = await cachedFetchJson('https://official-joke-api.appspot.com/random_joke', 0);
-            }
-          }
-          break;
-        }
-
-        case 'wiki': {
-          const term = q('q') || 'Indonesia';
-          const lang = q('lang') === 'en' ? 'en' : 'id';
-          data = await cachedFetchJson(
-            `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(term.replace(/\s+/g, '_'))}`,
-            180_000
-          );
-          break;
-        }
-
-        case 'weather': {
-          const city = q('city') || 'Jakarta';
-          const geo = (await cachedFetchJson(
-            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=id&format=json`,
-            300_000
-          )) as { results?: Array<{ latitude: number; longitude: number; name: string; country: string; timezone: string }> };
-          const loc = geo.results?.[0];
-          if (!loc) {
-            res.status(404).json({ error: `Kota "${city}" tidak ditemukan.` });
-            return;
-          }
-          const forecast = await cachedFetchJson(
-            `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5`,
-            120_000
-          );
-          data = { location: loc, forecast };
-          break;
-        }
-
-        case 'currency': {
-          const base = (q('base') || 'USD').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
-          data = await cachedFetchJson(`https://open.er-api.com/v6/latest/${base}`, 300_000);
-          break;
-        }
-
-        case 'dictionary': {
-          const word = q('word') || 'galaxy';
-          data = await cachedFetchJson(
-            `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
-            300_000
-          );
-          break;
-        }
-
-        case 'recipe': {
-          const queryStr = q('q') || 'nasi';
-          data = await cachedFetchJson(
-            `https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(queryStr)}`,
-            180_000
-          );
-          break;
-        }
-
-        case 'iss': {
-          data = await cachedFetchJson('https://api.wheretheiss.at/v1/satellites/25544', 5_000);
-          break;
-        }
-
-        default:
-          res.status(404).json({ error: `Endpoint tool "${tool}" tidak ditemukan.` });
-          return;
       }
 
       res.json({
         ok: true,
-        tool,
-        developer: 'Wahyu Ramadhan',
-        latencyMs: Date.now() - start,
-        data,
+        latencyMs,
+        message: 'Koneksi berhasil & API Key aktif!',
+        sample: parsed,
       });
     } catch (err) {
       res.status(502).json({
         ok: false,
-        tool,
-        error: err instanceof Error ? err.message : 'Gagal mengambil data dari sumber publik.',
+        latencyMs: Date.now() - t0,
+        error: err instanceof Error ? err.message : 'Gagal menghubungi server API.',
       });
     }
   });
 
-  // Catch-all for unknown /api/* routes
-  app.all('/api/*', (_req, res) => {
-    res.status(404).json({ error: 'API route tidak ditemukan.' });
-  });
+  // Strict allowlisted Gateway Proxy: Web Kita -> https://api.nexadev.my.id -> dashboard.php key
+  const handleNexaProxy = async (req: AuthedRequest, res: Response): Promise<void> => {
+    const start = Date.now();
+    try {
+      const id = String(req.query.id || req.body?.id || '').trim();
+      const endpoint = NEXA_ENDPOINT_MAP.get(id);
+      if (!endpoint) {
+        res.status(404).json({
+          ok: false,
+          error: 'Endpoint tidak ditemukan.',
+        });
+        return;
+      }
+
+      // Resolve API Key: header x-nexa-key > saved user key > server env key
+      const headerNexaKey = typeof req.headers['x-nexa-key'] === 'string' ? req.headers['x-nexa-key'].trim() : '';
+      const queryNexaKey = typeof req.query.nexakey === 'string' ? req.query.nexakey.trim() : '';
+      const savedUserKey = req.authedUser?.nexaApiKey?.trim() || '';
+      const serverFallbackKey = (process.env.NEXA_API_KEY || '').trim();
+      const resolvedNexaKey = headerNexaKey || queryNexaKey || savedUserKey || serverFallbackKey;
+
+      if (endpoint.needKey && !resolvedNexaKey) {
+        res.status(400).json({
+          ok: false,
+          code: 'NEXA_KEY_REQUIRED',
+          dashboardUrl: NEXA_DASHBOARD_URL,
+          error: `Endpoint "${endpoint.name}" memerlukan API Key. Klik titik tiga (⋮) kanan atas lalu pilih Create API Key.`,
+        });
+        return;
+      }
+
+      // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
+      const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
+      for (const p of endpoint.params) {
+        const rawVal =
+          req.query[p.name] !== undefined
+            ? String(req.query[p.name])
+            : req.body && req.body[p.name] !== undefined
+            ? String(req.body[p.name])
+            : '';
+        const val = rawVal.trim();
+        if (val !== '') {
+          targetUrl.searchParams.set(p.name, val.slice(0, 2000));
+        }
+      }
+
+      if (resolvedNexaKey) {
+        targetUrl.searchParams.set(endpoint.keyParam || 'key', resolvedNexaKey.slice(0, 160));
+      }
+
+      const rawMode = req.query.raw === '1';
+
+      // Fast response cache for identical safe JSON GET calls (30s TTL)
+      const cacheKey = targetUrl.toString();
+      if (!rawMode && !endpoint.needKey) {
+        const cached = responseCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+          res.json({
+            ok: true,
+            cached: true,
+            id: endpoint.id,
+            name: endpoint.name,
+            endpoint: endpoint.path,
+            latencyMs: Date.now() - start,
+            data: cached.data,
+          });
+          return;
+        }
+      }
+
+      const upstreamResp = await fetch(targetUrl.toString(), {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)',
+          Accept: '*/*',
+        },
+        signal: AbortSignal.timeout(18_000),
+      });
+
+      const contentType = (upstreamResp.headers.get('content-type') || '').toLowerCase();
+      const latencyMs = Date.now() - start;
+
+      const isBinary =
+        contentType.startsWith('image/') ||
+        contentType.startsWith('video/') ||
+        contentType.startsWith('audio/') ||
+        contentType.includes('application/octet-stream');
+
+      if (isBinary) {
+        const arrayBuf = await upstreamResp.arrayBuffer();
+        const buf = Buffer.from(arrayBuf);
+        if (rawMode) {
+          res.setHeader('Content-Type', contentType || 'application/octet-stream');
+          res.setHeader('Cache-Control', 'private, max-age=120');
+          res.status(upstreamResp.status).send(buf);
+          return;
+        }
+        // Build safe relative media proxy URL for inline rendering inside ToolRunnerModal
+        const mediaParams = new URLSearchParams();
+        mediaParams.set('id', endpoint.id);
+        mediaParams.set('raw', '1');
+        for (const p of endpoint.params) {
+          const val = targetUrl.searchParams.get(p.name);
+          if (val) mediaParams.set(p.name, val);
+        }
+        res.json({
+          ok: upstreamResp.ok,
+          id: endpoint.id,
+          name: endpoint.name,
+          endpoint: endpoint.path,
+          latencyMs,
+          media: {
+            url: `/api/nexa/proxy?${mediaParams.toString()}`,
+            contentType,
+            outputType: endpoint.outputType || (contentType.startsWith('video/') ? 'mp4' : contentType.startsWith('audio/') ? 'mp3' : 'image'),
+            byteLength: buf.length,
+          },
+        });
+        return;
+      }
+
+      const rawText = await upstreamResp.text();
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = rawText.slice(0, 8000);
+      }
+
+      if (!upstreamResp.ok) {
+        const obj = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>;
+        const msg = String(obj.message || obj.error || obj.msg || `Upstream HTTP ${upstreamResp.status}`);
+        const needsKeyHint =
+          endpoint.needKey || /apikey|api.?key|unauthorized|invalid key|expired/i.test(msg);
+        res.status(upstreamResp.status === 429 ? 429 : 502).json({
+          ok: false,
+          code: needsKeyHint ? 'NEXA_KEY_REQUIRED' : 'UPSTREAM_ERROR',
+          dashboardUrl: needsKeyHint ? NEXA_DASHBOARD_URL : undefined,
+          upstreamStatus: upstreamResp.status,
+          latencyMs,
+          error: msg.slice(0, 260),
+        });
+        return;
+      }
+
+      // Check Nexa JSON-level key error
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, unknown>;
+        const recMsg = String(rec.message || rec.error || rec.msg || '');
+        if (rec.status === false && /key|api.?key|expired|limit|invalid/i.test(recMsg)) {
+          res.status(401).json({
+            ok: false,
+            code: /limit/i.test(recMsg) ? 'RATE_LIMIT' : 'NEXA_KEY_REQUIRED',
+            dashboardUrl: NEXA_DASHBOARD_URL,
+            latencyMs,
+            error: recMsg.slice(0, 240),
+          });
+          return;
+        }
+      }
+
+      if (!endpoint.needKey && upstreamResp.ok) {
+        if (responseCache.size > 250) {
+          const firstKey = responseCache.keys().next().value;
+          if (firstKey) responseCache.delete(firstKey);
+        }
+        responseCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 30_000 });
+      }
+
+      res.json({
+        ok: true,
+        id: endpoint.id,
+        name: endpoint.name,
+        endpoint: endpoint.path,
+        upstreamStatus: upstreamResp.status,
+        latencyMs,
+        data: parsed,
+      });
+    } catch (err) {
+      const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+      res.status(502).json({
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: isTimeout
+          ? 'Waktu habis (>18s) saat menghubungi server API.'
+          : err instanceof Error
+          ? err.message
+          : 'Gagal terhubung ke server API.',
+      });
+    }
+  };
+
+  app.get('/api/nexa/proxy', requireAuth, handleNexaProxy);
+  app.post('/api/nexa/proxy', requireAuth, handleNexaProxy);
 
   return app;
 }

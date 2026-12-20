@@ -4,27 +4,42 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowUpRight,
   Bookmark,
+  ExternalLink,
+  KeyRound,
   LogOut,
   Menu,
+  MoreVertical,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
   auth,
+  deleteUserAccountPermanently,
   ensureUserProfile,
   loadFavoriteToolIds,
   loadUserLogs,
   recordToolUsage,
   saveUserApiKey,
+  saveUserChannelJoined,
+  saveUserNexaApiKey,
   setFavoriteTool,
   signOutFirebase,
   testConnection,
   type ToolLogRecord,
 } from './firebase';
-import { CATEGORIES, TOOLS_CATALOG, type ToolCategoryId, type ToolDef } from './data/toolsCatalog';
+import {
+  CATEGORIES,
+  TOOLS_CATALOG,
+  type ToolCategoryId,
+  type ToolDef,
+} from './data/toolsCatalog';
 import { DEVELOPER, SOCIAL_LINKS } from './data/developer';
 import { VideoBackground } from './components/VideoBackground';
 import { AuthGate, type AuthSessionUser } from './components/AuthGate';
+import { ChannelJoinGate } from './components/ChannelJoinGate';
+import { ApiKeyManagerModal } from './components/ApiKeyManagerModal';
+import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { ToolRunnerModal } from './components/ToolRunnerModal';
 import { ApiDocsView } from './components/ApiDocsView';
 import { AboutDeveloperSection } from './components/AboutDeveloperSection';
@@ -43,7 +58,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string>('');
-  const [otpToken, setOtpToken] = useState<string>(''); // Strictly in memory; cookie persists refresh
+  const [otpToken, setOtpToken] = useState<string>('');
   const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
   const sessionUserRef = useRef<AuthSessionUser | null>(null);
   useEffect(() => {
@@ -55,6 +70,10 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTool, setActiveTool] = useState<ToolDef | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [dotsMenuOpen, setDotsMenuOpen] = useState(false);
+  const [keyManagerOpen, setKeyManagerOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const dotsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [logs, setLogs] = useState<ToolLogRecord[]>([]);
@@ -62,6 +81,18 @@ export default function App() {
   useEffect(() => {
     testConnection();
   }, []);
+
+  // Close 3-dot menu on outside click
+  useEffect(() => {
+    if (!dotsMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (dotsMenuRef.current && !dotsMenuRef.current.contains(e.target as Node)) {
+        setDotsMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [dotsMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -81,17 +112,39 @@ export default function App() {
             },
           });
           let serverKey = `glx_${fbUser.uid.slice(0, 18)}`;
+          let serverNexaKey = '';
+          let serverChannelJoined = false;
           let serverRequests = 0;
           if (meResp.ok) {
             const meData = await meResp.json();
-            if (meData?.user?.apiKey) {
-              serverKey = meData.user.apiKey;
+            if (meData?.user) {
+              if (meData.user.apiKey) serverKey = meData.user.apiKey;
+              if (meData.user.nexaApiKey) serverNexaKey = meData.user.nexaApiKey;
+              serverChannelJoined = Boolean(meData.user.channelJoined);
               serverRequests = Number(meData.user.totalRequests || 0);
             }
           }
 
           const profile = await ensureUserProfile(fbUser, serverKey);
           if (!active) return;
+
+          const effectiveNexaKey = profile.nexaApiKey || serverNexaKey || '';
+          const effectiveChannelJoined = Boolean(profile.channelJoined || serverChannelJoined);
+
+          // Sync Firestore values back to server mirror silently so proxy has latest Nexa key
+          if (effectiveNexaKey && !serverNexaKey) {
+            fetch('/api/auth/nexa-key', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+                'X-Requested-With': 'GalaxyHub',
+              },
+              body: JSON.stringify({ nexaApiKey: effectiveNexaKey }),
+            }).catch(() => {});
+          }
+
           setSessionUser({
             id: fbUser.uid,
             email: profile.email,
@@ -99,6 +152,8 @@ export default function App() {
             provider: 'google',
             emailVerified: true,
             apiKey: serverKey.startsWith('glx_') ? serverKey : profile.apiKey,
+            nexaApiKey: effectiveNexaKey,
+            channelJoined: effectiveChannelJoined,
             totalRequests: Math.max(profile.totalRequests, serverRequests),
           });
 
@@ -119,6 +174,8 @@ export default function App() {
             provider: 'google',
             emailVerified: true,
             apiKey: `glx_${fbUser.uid.slice(0, 16)}`,
+            nexaApiKey: '',
+            channelJoined: false,
             totalRequests: 0,
           });
         }
@@ -129,7 +186,6 @@ export default function App() {
       setFirebaseUser(null);
       setFirebaseToken('');
 
-      // Check HttpOnly persistent session cookie before treating user as logged out
       if (sessionUserRef.current?.provider === 'email-otp') {
         if (active) setAuthReady(true);
         return;
@@ -143,13 +199,17 @@ export default function App() {
         if (resp.ok) {
           const data = await resp.json();
           if (active && data?.user) {
-            setSessionUser(data.user);
+            setSessionUser({
+              ...data.user,
+              nexaApiKey: data.user.nexaApiKey || '',
+              channelJoined: Boolean(data.user.channelJoined),
+            });
             setAuthReady(true);
             return;
           }
         }
       } catch {
-        // Ignore network error during initial session check
+        // Ignore network error during initial boot
       }
 
       if (active) {
@@ -173,11 +233,19 @@ export default function App() {
 
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
     setOtpToken(token);
-    setSessionUser(user);
+    setSessionUser({
+      ...user,
+      nexaApiKey: user.nexaApiKey || '',
+      channelJoined: Boolean(user.channelJoined),
+    });
     setView('overview');
   }, []);
 
+  // Logout ONLY clears session cookie & local UI state — account data is NEVER deleted!
   const handleSignOut = async () => {
+    setDotsMenuOpen(false);
+    setKeyManagerOpen(false);
+    setDeleteModalOpen(false);
     setOtpToken('');
     setSessionUser(null);
     setFavorites([]);
@@ -191,6 +259,110 @@ export default function App() {
     if (firebaseUser) {
       await signOutFirebase().catch(() => {});
     }
+  };
+
+  // Confirm WhatsApp Channel join (persisted in both server store and Firestore)
+  const handleConfirmChannelJoined = async () => {
+    if (!sessionUser) return;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'GalaxyHub',
+    };
+    if (authHeader) headers.Authorization = authHeader;
+
+    const resp = await fetch('/api/auth/channel-joined', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ joined: true }),
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data.error || 'Gagal menyimpan konfirmasi saluran.');
+    }
+
+    if (firebaseUser) {
+      await saveUserChannelJoined(firebaseUser.uid, true).catch(() => {});
+    }
+    setSessionUser((prev) => (prev ? { ...prev, channelJoined: true } : prev));
+  };
+
+  const handleSaveNexaKey = async (nexaApiKey: string) => {
+    if (!sessionUser) return;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'GalaxyHub',
+    };
+    if (authHeader) headers.Authorization = authHeader;
+
+    const resp = await fetch('/api/auth/nexa-key', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ nexaApiKey }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.error || 'Gagal menyimpan API Key.');
+    }
+    if (firebaseUser) {
+      await saveUserNexaApiKey(firebaseUser.uid, nexaApiKey).catch(() => {});
+    }
+    setSessionUser((prev) => (prev ? { ...prev, nexaApiKey } : prev));
+  };
+
+  const handleRegenerateKey = async () => {
+    if (!sessionUser) return;
+    const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+    if (authHeader) headers.Authorization = authHeader;
+    const resp = await fetch('/api/auth/regenerate-key', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+    });
+    const data = await resp.json();
+    if (resp.ok && data?.user?.apiKey) {
+      setSessionUser((prev) => (prev ? { ...prev, apiKey: data.user.apiKey } : prev));
+      if (firebaseUser) {
+        await saveUserApiKey(firebaseUser.uid, data.user.apiKey).catch(() => {});
+      }
+    } else {
+      throw new Error(data?.error || 'Gagal merotasi API key.');
+    }
+  };
+
+  // Permanent account deletion down to the root
+  const handleConfirmDeleteAccount = async () => {
+    if (!sessionUser) return;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'GalaxyHub',
+    };
+    if (authHeader) headers.Authorization = authHeader;
+
+    const resp = await fetch('/api/auth/account', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ confirm: 'HAPUS' }),
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data.error || 'Gagal menghapus akun di server.');
+    }
+
+    if (firebaseUser) {
+      await deleteUserAccountPermanently(firebaseUser);
+    }
+
+    setDeleteModalOpen(false);
+    setKeyManagerOpen(false);
+    setDotsMenuOpen(false);
+    setOtpToken('');
+    setSessionUser(null);
+    setFavorites([]);
+    setLogs([]);
+    setActiveTool(null);
   };
 
   const handleToggleFavorite = async (toolId: string) => {
@@ -228,28 +400,6 @@ export default function App() {
     [firebaseUser]
   );
 
-  const handleRegenerateKey = async () => {
-    if (!sessionUser) return;
-    try {
-      const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
-      if (authHeader) headers.Authorization = authHeader;
-      const resp = await fetch('/api/auth/regenerate-key', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers,
-      });
-      const data = await resp.json();
-      if (resp.ok && data?.user?.apiKey) {
-        setSessionUser((prev) => (prev ? { ...prev, apiKey: data.user.apiKey } : prev));
-        if (firebaseUser) {
-          await saveUserApiKey(firebaseUser.uid, data.user.apiKey).catch(() => {});
-        }
-      }
-    } catch (err) {
-      console.warn('Failed to rotate key:', err);
-    }
-  };
-
   const filteredTools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return TOOLS_CATALOG.filter((tool) => {
@@ -259,8 +409,8 @@ export default function App() {
       return (
         tool.name.toLowerCase().includes(q) ||
         tool.description.toLowerCase().includes(q) ||
-        tool.category.toLowerCase().includes(q) ||
-        (tool.endpoint || '').toLowerCase().includes(q)
+        tool.folder.toLowerCase().includes(q) ||
+        tool.upstreamPath.toLowerCase().includes(q)
       );
     });
   }, [category, searchQuery]);
@@ -270,20 +420,7 @@ export default function App() {
     [favorites]
   );
 
-  const featuredTools = useMemo(() => {
-    const picks = [
-      'tiktok-downloader',
-      'ai-chat',
-      'github-user',
-      'jadwal-sholat',
-      'quran-surah',
-      'anime-search',
-      'weather-forecast',
-      'qr-generator',
-      'json-formatter',
-    ];
-    return picks.map((id) => TOOLS_CATALOG.find((t) => t.id === id)).filter(Boolean) as ToolDef[];
-  }, []);
+  const featuredTools = useMemo(() => TOOLS_CATALOG.slice(0, 9), []);
 
   if (!authReady) {
     return (
@@ -311,10 +448,18 @@ export default function App() {
     <div className="relative min-h-screen flex flex-col">
       <VideoBackground />
 
-      {/* Top Navigation Bar (Strict 3-zone Manga Masthead) */}
+      {/* Mandatory Blocking Popup after login until user joins WhatsApp Channel */}
+      {!sessionUser.channelJoined && (
+        <ChannelJoinGate
+          userName={sessionUser.name}
+          onConfirmJoined={handleConfirmChannelJoined}
+          onSignOut={handleSignOut}
+        />
+      )}
+
+      {/* Top Navigation Bar (with top-right 3-dot menu for API Key & Account controls) */}
       <header className="sticky top-0 z-30 bg-[#FAF8F3]/95 backdrop-blur-sm border-b-[3px] border-[#0A0A0A]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line brand stamp */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={() => setView('overview')}
@@ -323,7 +468,6 @@ export default function App() {
             GALAXYHUB
           </button>
 
-          {/* Zone 2: 5 concise single-line nav links */}
           <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi utama">
             {NAV_ITEMS.map((item) => {
               const active = view === item.id;
@@ -349,16 +493,92 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="hidden md:inline-flex items-center gap-2 manga-btn-paper px-3.5 py-1.5 text-xs whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span className="truncate max-w-[110px]">{firstName}</span>
-              <LogOut className="w-3.5 h-3.5 text-[#D61F26]" />
-            </button>
+          {/* Right zone: 3-dot menu (⋮) + mobile nav button */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div ref={dotsMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setDotsMenuOpen((o) => !o)}
+                aria-label="Menu API Key dan Akun"
+                title="Create API Key & Pengaturan Akun"
+                className="manga-btn-paper p-2 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <MoreVertical className="w-4 h-4 text-[#0A0A0A]" />
+              </button>
+
+              <AnimatePresence>
+                {dotsMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute right-0 mt-2 w-72 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] z-50 overflow-hidden"
+                  >
+                    <div className="px-4 py-3 bg-[#0A0A0A] text-[#FAF8F3] border-b-2 border-[#0A0A0A]">
+                      <div className="font-display text-sm truncate">{sessionUser.name}</div>
+                      <div className="font-mono text-[11px] text-[#DCDAD2] truncate">
+                        {sessionUser.email}
+                      </div>
+                    </div>
+
+                    <div className="p-2 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDotsMenuOpen(false);
+                          setKeyManagerOpen(true);
+                        }}
+                        className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#FAF8F3] border-2 border-transparent hover:border-[#0A0A0A] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <KeyRound className="w-4 h-4 text-[#D61F26] shrink-0" />
+                        <div>
+                          <div>Create API Key</div>
+                          <div className="font-mono text-[10px] text-[#52504A] font-normal">
+                            Buat &amp; kelola kunci API Anda
+                          </div>
+                        </div>
+                      </button>
+
+                      <a
+                        href={DEVELOPER.whatsappChannel}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setDotsMenuOpen(false)}
+                        className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#FAF8F3] border-2 border-transparent hover:border-[#0A0A0A] flex items-center gap-2.5"
+                      >
+                        <ExternalLink className="w-4 h-4 text-[#0F7B53] shrink-0" />
+                        <span>Saluran WhatsApp Resmi</span>
+                      </a>
+
+                      <div className="border-t-2 border-[#0A0A0A]/15 my-1" />
+
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#F2EFE8] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>Keluar ({firstName}) — Data Aman</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDotsMenuOpen(false);
+                          setDeleteModalOpen(true);
+                        }}
+                        className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#D61F26] hover:bg-[#D61F26] hover:text-white flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4 shrink-0" />
+                        <span>Hapus Akun Permanen</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             <button
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
@@ -370,7 +590,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile Nav Drawer */}
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div
@@ -397,21 +616,18 @@ export default function App() {
                   {item.label}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="w-full text-left px-3.5 py-2.5 text-sm font-bold text-[#D61F26] flex items-center gap-2 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Keluar ({firstName})</span>
-              </button>
             </motion.div>
           )}
         </AnimatePresence>
       </header>
 
       {/* Main Content Container */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+      <main
+        className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 ${
+          !sessionUser.channelJoined ? 'pointer-events-none select-none blur-sm' : ''
+        }`}
+        aria-hidden={!sessionUser.channelJoined}
+      >
         <AnimatePresence mode="wait">
           {view === 'overview' && (
             <motion.div
@@ -422,17 +638,16 @@ export default function App() {
               transition={{ duration: 0.22 }}
               className="space-y-12"
             >
-              {/* Tankōbon Manga Hero Spread */}
               <section className="manga-panel screentone-light p-7 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
                 <div className="lg:col-span-8 space-y-5 bg-[#FFFFFF] border-2 border-[#0A0A0A] p-6 sm:p-8 shadow-[5px_5px_0px_#0A0A0A]">
                   <div className="font-mono text-xs font-bold text-[#D61F26]">
-                    Halo, {sessionUser.name} · Akun Email Terverifikasi
+                    Halo, {sessionUser.name} · Akun Terverifikasi
                   </div>
                   <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.2rem] text-[#0A0A0A] leading-[1.08]">
-                    Markas 68+ Tools &amp; REST API Tanpa Ribet.
+                    Markas {TOOLS_CATALOG.length} Tools &amp; REST API Tanpa Ribet.
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    Downloader TikTok &amp; YouTube, AI Studio, Stalker GitHub &amp; NPM, Jadwal Sholat, Al-Quran, Anime, sampai utilitas developer lokal — semua kencang dan bebas gimmick.
+                    AI, Downloader, Tools, Search, Anime/Komik, Canvas, Islami, Berita, Info, Random &amp; SMM — siap pakai untuk website dan bot WhatsApp/Telegram Anda.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <button
@@ -454,22 +669,25 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-4 flex flex-col gap-3">
-                  <div className="manga-panel-ink p-5">
-                    <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">CH. 01 · CREATOR</div>
-                    <div className="font-display text-xl mt-1">{DEVELOPER.name}</div>
-                    <p className="text-xs text-[#DCDAD2] mt-1.5 leading-relaxed">
-                      Siap deploy instan lewat GitHub &amp; Vercel dengan gaya Manga Jepang monokrom yang tajam.
+                  <div className="manga-panel-ink p-5 space-y-2">
+                    <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">
+                      CH. 01 · CREATOR
+                    </div>
+                    <div className="font-display text-xl text-[#FAF8F3]">
+                      {DEVELOPER.name}
+                    </div>
+                    <p className="text-xs text-[#DCDAD2] leading-relaxed">
+                      Platform tools &amp; REST API cepat buatan Wahyu Ramadhan dengan gaya Manga Jepang monokrom yang tajam.
                     </p>
                   </div>
                 </div>
               </section>
 
-              {/* Full-width 4-Column Numbered Stat Strip */}
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { num: '01', label: 'Tools Siap Pakai', value: String(TOOLS_CATALOG.length), accent: 'text-[#0A0A0A]' },
-                  { num: '02', label: 'Kategori Lengkap', value: String(CATEGORIES.length - 1), accent: 'text-[#D61F26]' },
-                  { num: '03', label: 'Tool Tersimpan', value: String(favorites.length), accent: 'text-[#0A0A0A]' },
+                  { num: '02', label: 'Gratis Tanpa Key', value: String(TOOLS_CATALOG.filter((t) => !t.needKey).length), accent: 'text-[#D61F26]' },
+                  { num: '03', label: 'Kategori Aktif', value: String(CATEGORIES.length - 1), accent: 'text-[#0A0A0A]' },
                   { num: '04', label: 'Total Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#D61F26]' },
                 ].map((stat) => (
                   <div key={stat.label} className="manga-panel p-5 flex flex-col justify-between gap-2">
@@ -484,14 +702,13 @@ export default function App() {
                 ))}
               </section>
 
-              {/* Popular Tools Grid */}
               <section className="space-y-5">
                 <div className="flex items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3">
                   <div>
                     <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A]">
-                      Tools Andalan
+                      Endpoint Pilihan
                     </h2>
-                    <p className="text-sm text-[#52504A] font-medium mt-0.5">Langsung pakai tanpa delay.</p>
+                    <p className="text-sm text-[#52504A] font-medium mt-0.5">Langsung tes &amp; salin kode bot WA/Telegram.</p>
                   </div>
                   <button
                     type="button"
@@ -549,7 +766,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Category Filter Bar */}
               <div className="flex items-center gap-2 overflow-x-auto pb-2">
                 {CATEGORIES.map((cat) => {
                   const active = category === cat.id;
@@ -570,7 +786,7 @@ export default function App() {
 
               {filteredTools.length === 0 ? (
                 <div className="manga-panel p-12 text-center space-y-3">
-                  <p className="text-sm text-[#52504A] font-medium">Tidak ada tool yang cocok dengan pencarian Anda.</p>
+                  <p className="text-sm text-[#52504A] font-medium">Tidak ada endpoint yang cocok dengan pencarian Anda.</p>
                   <button
                     type="button"
                     onClick={() => {
@@ -609,8 +825,10 @@ export default function App() {
             >
               <ApiDocsView
                 apiKey={sessionUser.apiKey}
+                nexaApiKey={sessionUser.nexaApiKey}
                 authHeader={authHeader}
-                onRegenerateKey={handleRegenerateKey}
+                onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
+                onOpenKeyManager={() => setKeyManagerOpen(true)}
                 onOpenTool={setActiveTool}
               />
             </motion.div>
@@ -627,19 +845,19 @@ export default function App() {
             >
               <section className="space-y-4">
                 <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-                  Tools Tersimpan
+                  Endpoint Tersimpan
                 </h1>
                 {savedTools.length === 0 ? (
                   <div className="manga-panel p-10 text-center space-y-4">
                     <p className="text-sm text-[#52504A] font-medium">
-                      Belum ada tool favorit. Klik ikon bookmark pada kartu tool mana pun untuk menyimpannya.
+                      Belum ada endpoint favorit. Klik ikon bookmark pada kartu mana pun untuk menyimpannya.
                     </p>
                     <button
                       type="button"
                       onClick={() => setView('tools')}
                       className="manga-btn-ink px-5 py-2.5 text-xs cursor-pointer"
                     >
-                      Pilih Tool Favorit
+                      Pilih Endpoint Favorit
                     </button>
                   </div>
                 ) : (
@@ -665,14 +883,14 @@ export default function App() {
                 <div className="manga-panel overflow-hidden">
                   {logs.length === 0 ? (
                     <div className="p-8 text-sm text-[#52504A] text-center font-medium">
-                      Riwayat akan muncul otomatis setelah Anda menjalankan endpoint API atau AI Studio.
+                      Riwayat akan muncul otomatis setelah Anda menjalankan endpoint GalaxyHub.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
                         <thead className="bg-[#0A0A0A] text-xs font-mono text-[#FAF8F3] border-b-2 border-[#0A0A0A]">
                           <tr>
-                            <th className="py-3 px-4 text-left font-bold">TOOL</th>
+                            <th className="py-3 px-4 text-left font-bold">ENDPOINT</th>
                             <th className="py-3 px-4 text-left font-bold">KATEGORI</th>
                             <th className="py-3 px-4 text-left font-bold">STATUS</th>
                             <th className="py-3 px-4 text-right font-bold">LATENCY</th>
@@ -716,7 +934,6 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      {/* Crisp Monochrome Manga Footer */}
       <footer className="border-t-[3px] border-[#0A0A0A] bg-[#0A0A0A] mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-[#DCDAD2]">
           <div>
@@ -741,11 +958,30 @@ export default function App() {
       <ToolRunnerModal
         tool={activeTool}
         apiKey={sessionUser.apiKey}
+        nexaApiKey={sessionUser.nexaApiKey}
         authHeader={authHeader}
         isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
         onToggleFavorite={handleToggleFavorite}
         onClose={() => setActiveTool(null)}
+        onOpenKeyManager={() => setKeyManagerOpen(true)}
         onLogUsage={handleLogUsage}
+      />
+
+      <ApiKeyManagerModal
+        open={keyManagerOpen}
+        apiKey={sessionUser.apiKey}
+        nexaApiKey={sessionUser.nexaApiKey}
+        authHeader={authHeader}
+        onClose={() => setKeyManagerOpen(false)}
+        onRegenerateKey={handleRegenerateKey}
+        onSaveNexaKey={handleSaveNexaKey}
+      />
+
+      <DeleteAccountModal
+        open={deleteModalOpen}
+        email={sessionUser.email}
+        onClose={() => setDeleteModalOpen(false)}
+        onConfirmDelete={handleConfirmDeleteAccount}
       />
     </div>
   );
@@ -765,7 +1001,6 @@ function ToolCard({
   onOpen: (tool: ToolDef) => void;
 }) {
   const numStr = String(index).padStart(2, '0');
-  const isCrimsonCat = tool.category === 'ai' || tool.category === 'downloader';
 
   return (
     <div
@@ -786,8 +1021,8 @@ function ToolCard({
             <div className="font-mono text-[11px] font-bold flex items-center gap-2">
               <span className="text-[#0A0A0A]">CH.{numStr}</span>
               <span aria-hidden="true" className="text-[#9E9B93]">·</span>
-              <span className={`uppercase ${isCrimsonCat ? 'text-[#D61F26]' : 'text-[#52504A]'}`}>
-                {tool.category}
+              <span className={`uppercase ${tool.needKey ? 'text-[#D61F26]' : 'text-[#52504A]'}`}>
+                {tool.folder}
               </span>
             </div>
             <h3 className="font-display text-base sm:text-lg text-[#0A0A0A] leading-snug">
@@ -816,7 +1051,9 @@ function ToolCard({
       </div>
 
       <div className="flex items-center justify-between gap-2 text-xs pt-2.5 border-t border-[#0A0A0A]/20">
-        <span className="font-mono text-[11px] text-[#52504A] truncate">{tool.unlimitedLabel}</span>
+        <span className={`font-mono text-[11px] truncate ${tool.needKey ? 'text-[#D61F26] font-bold' : 'text-[#52504A]'}`}>
+          {tool.unlimitedLabel}
+        </span>
         <span className="font-display text-xs text-[#0A0A0A] inline-flex items-center gap-0.5 shrink-0">
           BUKA
           <ArrowUpRight className="w-3.5 h-3.5 text-[#D61F26]" />

@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated user account profile, personal API key, and bookmarked tools.",
+      "description": "Authenticated user account profile, personal API key, Nexa API key, WhatsApp channel status, and bookmarked tools.",
       "type": "object",
       "properties": {
         "uid": {
@@ -21,8 +21,15 @@
         },
         "apiKey": {
           "type": "string",
-          "maxLength": 64,
-          "pattern": "^glx_[a-zA-Z0-9_\\-]+$"
+          "maxLength": 160,
+          "pattern": "^glx_[a-zA-Z0-9_.\\-]+$"
+        },
+        "nexaApiKey": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "channelJoined": {
+          "type": "boolean"
         },
         "totalRequests": {
           "type": "integer"
@@ -105,7 +112,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Owner-only user profile document storing verified email, API key, and preferences."
+      "description": "Owner-only user profile document storing verified email, API keys, channel verification state, and preferences."
     },
     "/users/{userId}/logs/{logId}": {
       "schema": { "$ref": "#/entities/ToolUsageLog" },

@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signOut as fbSignOut,
+  deleteUser,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -108,6 +109,8 @@ export interface PersistedProfile {
   email: string;
   displayName: string;
   apiKey: string;
+  nexaApiKey?: string;
+  channelJoined?: boolean;
   totalRequests: number;
   wallpaperUrl?: string;
 }
@@ -137,6 +140,8 @@ export async function ensureUserProfile(
         email: String(data.email || user.email || ''),
         displayName: String(data.displayName || user.displayName || 'Developer'),
         apiKey: String(data.apiKey || defaultApiKey),
+        nexaApiKey: typeof data.nexaApiKey === 'string' ? data.nexaApiKey : '',
+        channelJoined: Boolean(data.channelJoined),
         totalRequests: Number(data.totalRequests || 0),
         wallpaperUrl: typeof data.wallpaperUrl === 'string' ? data.wallpaperUrl : undefined,
       };
@@ -144,11 +149,14 @@ export async function ensureUserProfile(
 
     const safeDisplayName = (user.displayName || user.email?.split('@')[0] || 'Developer').slice(0, 80);
     const safeEmail = (user.email || '').slice(0, 160);
+    const safeKey = defaultApiKey.slice(0, 160);
     await setDoc(ref, {
       uid: user.uid,
       email: safeEmail,
       displayName: safeDisplayName,
-      apiKey: defaultApiKey,
+      apiKey: safeKey,
+      nexaApiKey: '',
+      channelJoined: false,
       totalRequests: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -157,7 +165,9 @@ export async function ensureUserProfile(
       uid: user.uid,
       email: safeEmail,
       displayName: safeDisplayName,
-      apiKey: defaultApiKey,
+      apiKey: safeKey,
+      nexaApiKey: '',
+      channelJoined: false,
       totalRequests: 0,
     };
   } catch (error) {
@@ -165,12 +175,11 @@ export async function ensureUserProfile(
   }
 }
 
-export async function updateUserWallpaper(uid: string, displayName: string, wallpaperUrl: string): Promise<void> {
+export async function saveUserApiKey(uid: string, apiKey: string): Promise<void> {
   const path = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
-      displayName: displayName.slice(0, 80),
-      wallpaperUrl: wallpaperUrl.slice(0, 500),
+      apiKey: apiKey.slice(0, 160),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -178,11 +187,23 @@ export async function updateUserWallpaper(uid: string, displayName: string, wall
   }
 }
 
-export async function saveUserApiKey(uid: string, apiKey: string): Promise<void> {
+export async function saveUserNexaApiKey(uid: string, nexaApiKey: string): Promise<void> {
   const path = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
-      apiKey,
+      nexaApiKey: nexaApiKey.trim().slice(0, 160),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveUserChannelJoined(uid: string, joined: boolean): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      channelJoined: Boolean(joined),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -211,7 +232,6 @@ export async function recordToolUsage(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    // Non-blocking error handling via structured logger
     console.warn('Could not persist usage log:', logPath, error);
   }
 }
@@ -274,5 +294,36 @@ export async function setFavoriteTool(uid: string, toolId: string, favorite: boo
     }
   } catch (error) {
     handleFirestoreError(error, favorite ? OperationType.CREATE : OperationType.DELETE, path);
+  }
+}
+
+// Permanently delete all Firestore user data + Firebase Auth account
+export async function deleteUserAccountPermanently(user: FirebaseUser): Promise<void> {
+  const uid = user.uid;
+  try {
+    // Delete logs subcollection (bounded batches)
+    const logsSnap = await getDocs(
+      query(collection(db, `users/${uid}/logs`), where('userId', '==', uid), limit(100))
+    );
+    await Promise.all(logsSnap.docs.map((d) => deleteDoc(d.ref)));
+
+    // Delete favorites subcollection
+    const favsSnap = await getDocs(
+      query(collection(db, `users/${uid}/favorites`), where('userId', '==', uid), limit(100))
+    );
+    await Promise.all(favsSnap.docs.map((d) => deleteDoc(d.ref)));
+
+    // Delete root profile doc
+    await deleteDoc(doc(db, 'users', uid));
+
+    // Delete Firebase Auth record
+    await deleteUser(user);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('requires-recent-login')) {
+      await fbSignOut(auth).catch(() => {});
+      throw new Error('Data profil telah dihapus. Demi keamanan Google, silakan login ulang lalu klik hapus jika akun Google masih muncul.');
+    }
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
   }
 }

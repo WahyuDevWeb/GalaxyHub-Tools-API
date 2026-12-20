@@ -4,7 +4,6 @@ import {
   Bookmark,
   Check,
   Code2,
-  Coins,
   Copy,
   Download,
   Play,
@@ -15,14 +14,10 @@ import type { ToolDef } from '../data/toolsCatalog';
 interface ToolRunnerModalProps {
   tool: ToolDef | null;
   apiKey: string;
-  limitBalance: number;
-  isAdmin: boolean;
   authHeader: string;
   isFavorite: boolean;
   onToggleFavorite: (toolId: string) => void;
   onClose: () => void;
-  onOpenTopUp: () => void;
-  onLimitUpdated?: (remainingLimit: number) => void;
   onLogUsage: (entry: {
     toolId: string;
     toolName: string;
@@ -65,14 +60,10 @@ function buildSnippets(tool: ToolDef, params: Record<string, string>, apiKey: st
 export function ToolRunnerModal({
   tool,
   apiKey,
-  limitBalance,
-  isAdmin,
   authHeader,
   isFavorite,
   onToggleFavorite,
   onClose,
-  onOpenTopUp,
-  onLimitUpdated,
   onLogUsage,
 }: ToolRunnerModalProps) {
   const [params, setParams] = useState<Record<string, string>>({});
@@ -80,7 +71,6 @@ export function ToolRunnerModal({
   const [snippetLang, setSnippetLang] = useState<'curl' | 'js' | 'python' | 'php'>('curl');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [apiData, setApiData] = useState<unknown>(null);
   const [media, setMedia] = useState<MediaOutput | null>(null);
@@ -96,7 +86,6 @@ export function ToolRunnerModal({
     setParams(defaults);
     setTab('run');
     setError('');
-    setErrorCode(null);
     setApiData(null);
     setMedia(null);
     setLatencyMs(null);
@@ -123,7 +112,6 @@ export function ToolRunnerModal({
     if (!tool) return;
     setLoading(true);
     setError('');
-    setErrorCode(null);
     setApiData(null);
     setMedia(null);
     const t0 = performance.now();
@@ -149,7 +137,6 @@ export function ToolRunnerModal({
       setLatencyMs(json.latencyMs ?? elapsed);
 
       if (!resp.ok || json.ok === false) {
-        setErrorCode(json.code || null);
         setError(json.error || `Gagal menjalankan endpoint (HTTP ${resp.status}).`);
         onLogUsage({
           toolId: tool.id,
@@ -159,10 +146,6 @@ export function ToolRunnerModal({
           latencyMs: elapsed,
         });
         return;
-      }
-
-      if (typeof json.remainingLimit === 'number') {
-        onLimitUpdated?.(json.remainingLimit);
       }
 
       if (json.media) {
@@ -289,16 +272,9 @@ export function ToolRunnerModal({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={onOpenTopUp}
-                className="px-3 py-1.5 text-[11px] font-mono font-bold inline-flex items-center gap-1.5 border-2 border-[#0A0A0A] bg-[#0F7B53] text-white cursor-pointer"
-              >
-                <Coins className="w-3 h-3" />
-                <span>
-                  {isAdmin ? 'Limit: ∞' : `Limit: ${limitBalance.toLocaleString('id-ID')}`}
-                </span>
-              </button>
+              <span className="font-mono text-[11px] font-bold text-[#0F7B53] whitespace-nowrap">
+                Aktif · Siap Pakai
+              </span>
             </div>
 
             {/* Scrollable Body */}
@@ -362,21 +338,8 @@ export function ToolRunnerModal({
 
                   {/* Error Box */}
                   {error && (
-                    <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white p-4 space-y-2.5">
-                      <div className="text-xs sm:text-sm font-bold leading-relaxed">{error}</div>
-                      {errorCode === 'LIMIT_EXHAUSTED' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose();
-                            onOpenTopUp();
-                          }}
-                          className="bg-white text-[#0A0A0A] border-2 border-[#0A0A0A] px-3.5 py-1.5 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
-                        >
-                          <Coins className="w-3.5 h-3.5 text-[#0F7B53]" />
-                          <span>TopUp Limit Sekarang</span>
-                        </button>
-                      )}
+                    <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white p-4 text-xs sm:text-sm font-bold leading-relaxed">
+                      {error}
                     </div>
                   )}
 

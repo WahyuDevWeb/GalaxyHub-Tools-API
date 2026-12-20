@@ -4,12 +4,29 @@ import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
 import {
+  DITZZZX_GIST_BASE,
   NEXA_API_BASE,
+  NEXA_CODE_BASE,
   NEXA_DASHBOARD_URL,
   NEXA_ENDPOINTS,
   NEXA_FOLDERS,
   type NexaEndpointDef,
 } from '../src/data/nexaEndpoints.ts';
+import { adminAuth } from '../src/lib/firebase-admin.ts';
+import { isSqlConfigured } from '../src/db/index.ts';
+import {
+  deleteDbUserByEmail,
+  getAppSetting,
+  insertDbChatMessage,
+  insertDbNotification,
+  listDbChatMessages,
+  listDbNotifications,
+  listDbUsers,
+  markDbChatThreadRead,
+  markDbNotificationRead,
+  setAppSetting,
+  upsertDbUser,
+} from '../src/db/users.ts';
 
 export interface SessionUser {
   id: string;
@@ -207,6 +224,7 @@ function addNotification(
     notifications.splice(0, notifications.length - 600);
   }
   schedulePersist();
+  void insertDbNotification(notif).catch(() => {});
   return notif;
 }
 
@@ -233,6 +251,7 @@ function addChatMessage(
     chatMessages.splice(0, chatMessages.length - 600);
   }
   schedulePersist();
+  void insertDbChatMessage(msg).catch(() => {});
   return msg;
 }
 
@@ -344,8 +363,123 @@ function schedulePersist(): void {
   }, 1500);
 }
 
-// Hydrate persistent accounts immediately on server boot
+// Hydrate local disk mirror immediately (zero network/DB calls on startup)
 loadStoreFromDisk();
+
+// Lazy Cloud SQL PostgreSQL hydration state (runs once on first incoming request)
+let dbHydrated = false;
+let dbHydrationPromise: Promise<void> | null = null;
+let claimedAdminPasswordHash: string | null = null;
+
+async function ensureDbHydrated(): Promise<void> {
+  if (dbHydrated || !isSqlConfigured()) return;
+  if (dbHydrationPromise) return dbHydrationPromise;
+  dbHydrationPromise = (async () => {
+    try {
+      const [dbUsers, dbChats, dbNotifs, adminHash] = await Promise.all([
+        listDbUsers(),
+        listDbChatMessages(),
+        listDbNotifications(),
+        getAppSetting('admin_password_hash'),
+      ]);
+
+      if (adminHash) {
+        claimedAdminPasswordHash = adminHash;
+      }
+
+      for (const row of dbUsers) {
+        const email = row.email.trim().toLowerCase();
+        const admin = isAdminEmail(email);
+        const hydrated: StoredAccount = {
+          id: row.userId,
+          email,
+          name: row.name,
+          provider: row.provider === 'google' ? 'google' : 'email-otp',
+          emailVerified: Boolean(row.emailVerified),
+          role: admin ? 'admin' : 'user',
+          isAdmin: admin,
+          apiKey: row.apiKey,
+          nexaApiKey: '',
+          channelJoined: admin ? true : Boolean(row.channelJoined),
+          limitBalance: admin ? 999999 : 0,
+          totalLimitUsed: 0,
+          createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
+          totalRequests: Number(row.totalRequests || 0),
+          passwordHash: row.passwordHash || undefined,
+          lastSeenAt: Number(row.lastSeenAt || 0),
+        };
+        accountsByEmail.set(email, hydrated);
+        if (hydrated.apiKey && !revokedApiKeys.has(hydrated.apiKey)) {
+          apiKeysToEmail.set(hydrated.apiKey, email);
+        }
+        if (hydrated.lastSeenAt && Date.now() - hydrated.lastSeenAt <= ONLINE_WINDOW_MS) {
+          onlinePresenceByEmail.set(email, hydrated.lastSeenAt);
+        }
+      }
+
+      if (dbChats.length > 0) {
+        chatMessages.splice(
+          0,
+          chatMessages.length,
+          ...dbChats.slice(-600).map((m) => ({
+            id: m.id,
+            threadEmail: m.threadEmail,
+            senderRole: m.senderRole === 'admin' ? ('admin' as const) : ('user' as const),
+            senderEmail: m.senderEmail,
+            senderName: m.senderName,
+            text: m.text,
+            createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : new Date().toISOString(),
+            readByAdmin: Boolean(m.readByAdmin),
+            readByUser: Boolean(m.readByUser),
+          }))
+        );
+      }
+
+      if (dbNotifs.length > 0) {
+        notifications.splice(
+          0,
+          notifications.length,
+          ...dbNotifs.slice(-600).map((n): AppNotification => ({
+            id: n.id,
+            recipient: n.recipient,
+            title: n.title,
+            body: n.body,
+            type:
+              n.type === 'chat' || n.type === 'topup' || n.type === 'purchase_request'
+                ? n.type
+                : 'system',
+            read: Boolean(n.read),
+            createdAt: n.createdAt ? new Date(n.createdAt).toISOString() : new Date().toISOString(),
+          }))
+        );
+      }
+      dbHydrated = true;
+    } catch (err) {
+      console.error('Lazy DB hydration skipped:', err);
+    } finally {
+      dbHydrationPromise = null;
+    }
+  })();
+  return dbHydrationPromise;
+}
+
+function syncAccountToDb(acc: StoredAccount): void {
+  if (!isSqlConfigured()) return;
+  void upsertDbUser({
+    id: acc.id,
+    email: acc.email,
+    name: acc.name,
+    provider: acc.provider,
+    emailVerified: acc.emailVerified,
+    role: acc.role,
+    isAdmin: acc.isAdmin,
+    apiKey: acc.apiKey,
+    channelJoined: acc.channelJoined,
+    totalRequests: acc.totalRequests,
+    passwordHash: acc.passwordHash,
+    lastSeenAt: acc.lastSeenAt,
+  }).catch(() => {});
+}
 
 // Load Firebase web config public API key for stateless ID token verification (no IAM needed)
 function getFirebaseWebApiKey(): string | null {
@@ -800,15 +934,15 @@ function getOrCreateAccount(
   apiKeysToEmail.set(apiKey, key);
   if (persistNow) flushStoreSync();
   else schedulePersist();
+  syncAccountToDb(created);
   return created;
 }
 
-// Verify Firebase ID token via public Identity Toolkit REST lookup with bounded 5-min SHA-256 cache
+// Verify Firebase ID token cryptographically via firebase-admin (zero IAM needed)
 async function verifyFirebaseIdToken(
   idToken: string
 ): Promise<{ uid: string; email: string; name: string; emailVerified: boolean } | null> {
-  const apiKey = getFirebaseWebApiKey();
-  if (!apiKey || !idToken) return null;
+  if (!idToken) return null;
   const tokenHash = crypto.createHash('sha256').update(idToken).digest('hex');
   const now = Date.now();
   const cached = firebaseTokenCache.get(tokenHash);
@@ -816,26 +950,13 @@ async function verifyFirebaseIdToken(
     return cached.user;
   }
   try {
-    const resp = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-        signal: AbortSignal.timeout(7000),
-      }
-    );
-    if (!resp.ok) return null;
-    const data = (await resp.json()) as {
-      users?: Array<{ localId?: string; email?: string; displayName?: string; emailVerified?: boolean }>;
-    };
-    const u = data.users?.[0];
-    if (!u || !u.localId || !u.email) return null;
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    if (!decoded.uid || !decoded.email) return null;
     const verified = {
-      uid: u.localId,
-      email: u.email.toLowerCase(),
-      name: u.displayName || u.email.split('@')[0],
-      emailVerified: Boolean(u.emailVerified),
+      uid: decoded.uid,
+      email: decoded.email.toLowerCase(),
+      name: (decoded.name as string | undefined) || decoded.email.split('@')[0],
+      emailVerified: Boolean(decoded.email_verified),
     };
     if (verified.emailVerified) {
       if (firebaseTokenCache.size > 500) {
@@ -845,7 +966,8 @@ async function verifyFirebaseIdToken(
       firebaseTokenCache.set(tokenHash, { user: verified, expiresAt: now + 5 * 60 * 1000 });
     }
     return verified;
-  } catch {
+  } catch (err) {
+    console.error('Firebase ID token verification failed:', err);
     return null;
   }
 }
@@ -971,16 +1093,25 @@ export function createApp() {
     next();
   });
 
+  // Lazily hydrate accounts, chats, notifications, and settings from PostgreSQL on first API hit
+  app.use('/api', async (_req, _res, next) => {
+    await ensureDbHydrated();
+    next();
+  });
+
   // Public status (reveals only boolean configuration flags, never secrets)
   app.get('/api/auth/status', (_req, res) => {
     const emailProvider = getEmailProvider();
+    const envAdminSet = (process.env.ADMIN_PASSWORD || '').trim().length >= 6;
     res.json({
       ok: true,
       emailProviderConfigured: emailProvider !== 'none',
       emailProvider,
       firebaseEnabled: Boolean(getFirebaseWebApiKey()),
-      serverNexaKeyConfigured: Boolean(process.env.NEXA_API_KEY && process.env.NEXA_API_KEY.trim().length > 0),
       totalEndpoints: NEXA_ENDPOINTS.length,
+      adminEmail: getAdminEmail(),
+      adminPasswordConfigured: envAdminSet || Boolean(claimedAdminPasswordHash),
+      databaseConnected: isSqlConfigured(),
     });
   });
 
@@ -1158,6 +1289,20 @@ export function createApp() {
 
       account.passwordHash = hashPassword(password);
       flushStoreSync();
+      await upsertDbUser({
+        id: account.id,
+        email: account.email,
+        name: account.name,
+        provider: account.provider,
+        emailVerified: true,
+        role: account.role,
+        isAdmin: account.isAdmin,
+        apiKey: account.apiKey,
+        channelJoined: account.channelJoined,
+        totalRequests: account.totalRequests,
+        passwordHash: account.passwordHash,
+        lastSeenAt: Date.now(),
+      }).catch(() => {});
       persistAccountToVault(req, res, account);
 
       const sessionPayload: VerifiedSession = {
@@ -1182,8 +1327,73 @@ export function createApp() {
     }
   });
 
+  // One-time Admin Owner password bootstrap (ONLY active if ADMIN_PASSWORD env is unset & not yet claimed)
+  app.post('/api/auth/admin-claim', async (req: Request, res: Response) => {
+    try {
+      const envAdminPass = (process.env.ADMIN_PASSWORD || '').trim();
+      if (envAdminPass.length >= 6 || claimedAdminPasswordHash) {
+        res.status(409).json({
+          error: 'Password Admin sudah dikonfigurasi dan terkunci. Silakan masuk melalui form Login.',
+        });
+        return;
+      }
+      const { email, password } = req.body || {};
+      if (typeof email !== 'string' || !isAdminEmail(email)) {
+        res.status(403).json({
+          error: 'Aktivasi satu kali ini hanya berlaku untuk email pemilik website yang terdaftar.',
+        });
+        return;
+      }
+      if (typeof password !== 'string' || password.length < 6) {
+        res.status(400).json({ error: 'Password Admin minimal 6 karakter.' });
+        return;
+      }
+      const normalizedEmail = email.trim().toLowerCase();
+      const hashed = hashPassword(password);
+      claimedAdminPasswordHash = hashed;
+      await setAppSetting('admin_password_hash', hashed);
+
+      const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true);
+      adminAcc.role = 'admin';
+      adminAcc.isAdmin = true;
+      adminAcc.channelJoined = true;
+      adminAcc.passwordHash = hashed;
+      adminAcc.lastSeenAt = Date.now();
+      flushStoreSync();
+      await upsertDbUser({
+        id: adminAcc.id,
+        email: adminAcc.email,
+        name: adminAcc.name,
+        provider: adminAcc.provider,
+        emailVerified: true,
+        role: 'admin',
+        isAdmin: true,
+        apiKey: adminAcc.apiKey,
+        channelJoined: true,
+        totalRequests: adminAcc.totalRequests,
+        passwordHash: hashed,
+        lastSeenAt: Date.now(),
+      });
+
+      const token = signSessionToken({
+        userId: adminAcc.id,
+        email: adminAcc.email,
+        name: adminAcc.name,
+        provider: adminAcc.provider,
+        emailVerified: true,
+        expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
+      });
+      markUserOnline(adminAcc.email);
+      setSessionCookie(res, token);
+      res.json({ ok: true, token, user: publicAccount(adminAcc) });
+    } catch (err) {
+      console.error('Admin claim failed:', err);
+      res.status(500).json({ error: 'Gagal menyimpan konfigurasi Admin. Silakan coba lagi.' });
+    }
+  });
+
   // Login with persisted verified email + password
-  app.post('/api/auth/login', (req: Request, res: Response) => {
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
     const { email, password } = req.body || {};
     if (typeof email !== 'string' || !isValidEmail(email.trim())) {
       res.status(400).json({ error: 'Masukkan alamat email yang valid.' });
@@ -1196,32 +1406,37 @@ export function createApp() {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Direct Admin/Owner login via server-side ADMIN_PASSWORD env var (NO registration needed, NO hardcoded secret!)
+    // Direct Admin/Owner login via ADMIN_PASSWORD env var OR one-time claimed scrypt hash (NEVER hardcoded!)
     if (isAdminEmail(normalizedEmail)) {
       const envAdminPass = (process.env.ADMIN_PASSWORD || '').trim();
+      let okAdmin = false;
       if (envAdminPass.length >= 6) {
         const a = Buffer.from(password);
         const b = Buffer.from(envAdminPass);
-        const okMatch = a.length === b.length && crypto.timingSafeEqual(a, b);
-        if (okMatch) {
-          const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true);
-          adminAcc.role = 'admin';
-          adminAcc.isAdmin = true;
-          adminAcc.channelJoined = true;
-          adminAcc.limitBalance = 999999;
-          const token = signSessionToken({
-            userId: adminAcc.id,
-            email: adminAcc.email,
-            name: adminAcc.name,
-            provider: adminAcc.provider,
-            emailVerified: true,
-            expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
-          });
-          markUserOnline(adminAcc.email);
-          setSessionCookie(res, token);
-          res.json({ ok: true, token, user: publicAccount(adminAcc) });
-          return;
-        }
+        okAdmin = a.length === b.length && crypto.timingSafeEqual(a, b);
+      } else if (claimedAdminPasswordHash) {
+        okAdmin = verifyPassword(password, claimedAdminPasswordHash);
+      }
+      if (okAdmin) {
+        const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true);
+        adminAcc.role = 'admin';
+        adminAcc.isAdmin = true;
+        adminAcc.channelJoined = true;
+        adminAcc.limitBalance = 999999;
+        adminAcc.lastSeenAt = Date.now();
+        syncAccountToDb(adminAcc);
+        const token = signSessionToken({
+          userId: adminAcc.id,
+          email: adminAcc.email,
+          name: adminAcc.name,
+          provider: adminAcc.provider,
+          emailVerified: true,
+          expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
+        });
+        markUserOnline(adminAcc.email);
+        setSessionCookie(res, token);
+        res.json({ ok: true, token, user: publicAccount(adminAcc) });
+        return;
       }
     }
 
@@ -1230,7 +1445,7 @@ export function createApp() {
       res.status(404).json({
         code: 'ACCOUNT_NOT_FOUND',
         error: isAdminEmail(normalizedEmail)
-          ? 'Login password Admin belum dikonfigurasi di server (ADMIN_PASSWORD). Gunakan tombol Lanjutkan dengan Google untuk masuk sebagai Admin.'
+          ? 'Password Admin belum diaktifkan. Gunakan tombol Aktivasi Admin Pertama Kali atau masuk dengan Google.'
           : 'Akun dengan email ini belum terdaftar atau sudah dihapus permanen. Silakan daftar akun baru.',
       });
       return;
@@ -1334,6 +1549,7 @@ export function createApp() {
     const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
     acc.channelJoined = true;
     flushStoreSync();
+    syncAccountToDb(acc);
     persistAccountToVault(req, res, acc);
     res.json({ ok: true, user: publicAccount(acc) });
   });
@@ -1350,6 +1566,7 @@ export function createApp() {
     acc.apiKey = generateApiKey(acc.email);
     apiKeysToEmail.set(acc.apiKey, acc.email);
     flushStoreSync();
+    syncAccountToDb(acc);
     persistAccountToVault(req, res, acc);
     res.json({ ok: true, user: publicAccount(acc) });
   });
@@ -1378,7 +1595,7 @@ export function createApp() {
   });
 
   // Permanently delete account down to the root ("Hapus Akun Permanen")
-  app.delete('/api/auth/account', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.delete('/api/auth/account', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
@@ -1398,6 +1615,7 @@ export function createApp() {
     }
     otpByEmail.delete(email);
     flushStoreSync();
+    await deleteDbUserByEmail(email).catch(() => {});
     removeAccountFromVault(req, res, email);
     clearSessionCookie(res);
     res.json({ ok: true, deleted: true });
@@ -1550,58 +1768,22 @@ export function createApp() {
       }
 
       const probeMode = req.query.probe === '1';
-
-      // Enforce user limit balance on real execution calls (Admin is unlimited; probe=1 uses 0 limit)
       const callingAcc = req.authedUser ? accountsByEmail.get(req.authedUser.email.toLowerCase()) : undefined;
-      const callerIsAdmin = Boolean(req.authedUser?.isAdmin);
-      if (!probeMode && !callerIsAdmin && callingAcc && callingAcc.limitBalance <= 0) {
-        res.status(402).json({
-          ok: false,
-          code: 'LIMIT_EXHAUSTED',
-          error: 'Sisa limit Anda habis (0). Silakan klik TopUp Limit untuk menambah kuota akun Anda.',
-        });
-        return;
-      }
 
-      // Always resolve upstream API key from Admin's global default key so users don't need to generate their own!
-      const headerNexaKey = typeof req.headers['x-nexa-key'] === 'string' ? req.headers['x-nexa-key'].trim() : '';
-      const queryNexaKey = typeof req.query.nexakey === 'string' ? req.query.nexakey.trim() : '';
-      const globalDefaultKey = getEffectiveGlobalApiKey();
-      const savedUserKey = req.authedUser?.nexaApiKey?.trim() || '';
-      const resolvedNexaKey =
-        globalDefaultKey || (callerIsAdmin ? headerNexaKey || queryNexaKey || savedUserKey : '');
-
-      if (endpoint.needKey && !resolvedNexaKey) {
-        res.status(400).json({
-          ok: false,
-          code: 'NEXA_KEY_REQUIRED',
-          error: callerIsAdmin
-            ? `Endpoint "${endpoint.name}" memerlukan API Key Default Admin. Atur di menu Admin Panel.`
-            : `Endpoint "${endpoint.name}" sedang menunggu Admin mengaktifkan API Key Default server.`,
-        });
-        return;
-      }
-
-      // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
+      // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted FREE endpoint.path
+      // 100% Free & Unlimited — no paid API keys or quota deductions required!
       const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
-      // In probeMode for key-required endpoints, omit action params so ZERO quota/orders/emails are consumed!
-      if (!(probeMode && endpoint.needKey)) {
-        for (const p of endpoint.params) {
-          const rawVal =
-            req.query[p.name] !== undefined
-              ? String(req.query[p.name])
-              : req.body && req.body[p.name] !== undefined
-              ? String(req.body[p.name])
-              : '';
-          const val = rawVal.trim();
-          if (val !== '') {
-            targetUrl.searchParams.set(p.name, val.slice(0, 2000));
-          }
+      for (const p of endpoint.params) {
+        const rawVal =
+          req.query[p.name] !== undefined
+            ? String(req.query[p.name])
+            : req.body && req.body[p.name] !== undefined
+            ? String(req.body[p.name])
+            : '';
+        const val = rawVal.trim();
+        if (val !== '') {
+          targetUrl.searchParams.set(p.name, val.slice(0, 2000));
         }
-      }
-
-      if (resolvedNexaKey) {
-        targetUrl.searchParams.set(endpoint.keyParam || 'key', resolvedNexaKey.slice(0, 160));
       }
 
       const rawMode = req.query.raw === '1';
@@ -1755,19 +1937,10 @@ export function createApp() {
         responseCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 30_000 });
       }
 
-      // Deduct 1 limit for normal users on real successful executions (NOT on probeMode, NOT for Admin!)
-      let remainingLimit = callingAcc?.limitBalance ?? 0;
-      if (!probeMode && upstreamResp.ok) {
-        globalConfig.upstreamLimitUsed += 1;
-        if (callingAcc) {
-          callingAcc.totalRequests += 1;
-          if (!callerIsAdmin) {
-            callingAcc.limitBalance = Math.max(0, callingAcc.limitBalance - 1);
-            callingAcc.totalLimitUsed += 1;
-          }
-          remainingLimit = callerIsAdmin ? 999999 : callingAcc.limitBalance;
-          schedulePersist();
-        }
+      // Record free request stats only (no quota deduction — 100% Free & Unlimited!)
+      if (!probeMode && upstreamResp.ok && callingAcc) {
+        callingAcc.totalRequests += 1;
+        schedulePersist();
       }
 
       res.json({
@@ -1777,7 +1950,6 @@ export function createApp() {
         endpoint: endpoint.path,
         upstreamStatus: upstreamResp.status,
         latencyMs,
-        remainingLimit,
         data: parsed,
       });
     } catch (err) {
@@ -1798,40 +1970,222 @@ export function createApp() {
   app.post('/api/nexa/proxy', requireAuth, handleNexaProxy);
 
   // =========================================================================
-  // TOP-UP LIMIT REQUESTS (User -> Admin)
+  // FREE CODE SNIPPETS CATALOG & DETAIL (Merged from 2 live free libraries)
   // =========================================================================
-  app.post('/api/limits/request-topup', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authedUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
+  interface UnifiedSnippetItem {
+    id: string;
+    source: 's1' | 's2';
+    sourceLabel: string;
+    slug: string;
+    title: string;
+    category: string;
+    language: string;
+    description: string;
+    preview: string;
+  }
+
+  let snippetsCache: { expiresAt: number; items: UnifiedSnippetItem[]; categories: string[] } | null = null;
+  const snippetDetailCache = new Map<string, { expiresAt: number; code: string }>();
+
+  const decodeHtmlEntities = (str: string): string =>
+    str
+      .replace(/&#0*39;|&apos;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/&#([0-9]+);/g, (_, num) => String.fromCharCode(parseInt(num, 10)))
+      .replace(/&amp;/g, '&');
+
+  const normalizeSnippetCat = (raw: string): string => {
+    const clean = (raw || 'Tools').trim();
+    if (!clean) return 'Tools';
+    if (clean.toLowerCase() === 'ai') return 'AI';
+    if (clean.toLowerCase() === 'tts') return 'TTS';
+    if (clean.toLowerCase() === 'mangga') return 'Komik';
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+  };
+
+  app.get('/api/snippets/catalog', requireAuth, async (_req: AuthedRequest, res: Response) => {
+    try {
+      if (snippetsCache && snippetsCache.expiresAt > Date.now()) {
+        res.json({
+          ok: true,
+          cached: true,
+          total: snippetsCache.items.length,
+          categories: snippetsCache.categories,
+          items: snippetsCache.items,
+        });
+        return;
+      }
+
+      const items: UnifiedSnippetItem[] = [];
+
+      // Fetch Source 1: code.nexadev.my.id/?view=snippets (free HTML catalog)
+      const fetchS1 = async () => {
+        try {
+          const r = await fetch(`${NEXA_CODE_BASE}/?view=snippets`, {
+            headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!r.ok) return;
+          const html = await r.text();
+          const blocks = html.split('class="snip-card"').slice(1);
+          for (const blk of blocks) {
+            const slugMatch = blk.match(/onclick="window\.location\.href='\?snippet=([^']+)'"/);
+            if (!slugMatch) continue;
+            const slug = slugMatch[1].trim();
+            if (!/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
+            const cat = normalizeSnippetCat((blk.match(/data-cat="([^"]+)"/) || [])[1] || 'Tools');
+            const titleRaw = (blk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) || blk.match(/font-weight:700[^>]*>([^<]+)</i) || [])[1] || slug;
+            const descRaw = (blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i) || [])[1] || '';
+            const title = decodeHtmlEntities(titleRaw.replace(/<[^>]+>/g, '').trim()) || slug;
+            const description = decodeHtmlEntities(descRaw.replace(/<[^>]+>/g, '').trim()).slice(0, 180);
+            items.push({
+              id: `s1:${slug}`,
+              source: 's1',
+              sourceLabel: 'Pustaka A',
+              slug,
+              title,
+              category: cat,
+              language: slug.endsWith('.py') ? 'python' : 'javascript',
+              description: description || `Snippet ${cat} gratis siap pakai (${slug}).`,
+              preview: slug,
+            });
+          }
+        } catch {
+          // Non-fatal: still return Source 2
+        }
+      };
+
+      // Fetch Source 2: gist.ditzzzx.my.id/api/snippets (free JSON API)
+      const fetchS2 = async () => {
+        try {
+          const r = await fetch(`${DITZZZX_GIST_BASE}/api/snippets`, {
+            headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!r.ok) return;
+          const json = await r.json();
+          const list = Array.isArray(json) ? json : Array.isArray(json?.snippets) ? json.snippets : [];
+          for (const row of list) {
+            const slug = String(row?.slug || '').trim();
+            if (!slug || !/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
+            const cat = normalizeSnippetCat(String(row?.category || 'Tools'));
+            items.push({
+              id: `s2:${slug}`,
+              source: 's2',
+              sourceLabel: 'Pustaka B',
+              slug,
+              title: String(row?.title || slug).trim(),
+              category: cat,
+              language: String(row?.language || 'javascript').toLowerCase(),
+              description: String(row?.description || `Snippet ${cat} gratis siap pakai.`).slice(0, 200),
+              preview: String(row?.preview || slug).slice(0, 140),
+            });
+          }
+        } catch {
+          // Non-fatal: still return Source 1
+        }
+      };
+
+      await Promise.all([fetchS1(), fetchS2()]);
+
+      const catCount = new Map<string, number>();
+      for (const it of items) {
+        catCount.set(it.category, (catCount.get(it.category) || 0) + 1);
+      }
+      const categories = Array.from(catCount.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([c]) => c);
+
+      snippetsCache = {
+        expiresAt: Date.now() + 5 * 60 * 1000,
+        items,
+        categories,
+      };
+
+      res.json({
+        ok: true,
+        cached: false,
+        total: items.length,
+        categories,
+        items,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal memuat pustaka snippet gratis.',
+      });
     }
-    const rawAmount = Number(req.body?.amount);
-    const amount = Number.isFinite(rawAmount) ? Math.min(100000, Math.max(10, Math.floor(rawAmount))) : 100;
-    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
-    const msgText = `[REQUEST TOPUP LIMIT] Saya ingin membeli/topup +${amount.toLocaleString('id-ID')} Limit.${
-      note ? ` Catatan: ${note}` : ''
-    }`;
-    const chatMsg = addChatMessage(
-      req.authedUser.email,
-      'user',
-      req.authedUser.email,
-      req.authedUser.name,
-      msgText
-    );
-    addNotification(
-      'admin',
-      `Permintaan TopUp +${amount.toLocaleString('id-ID')} Limit`,
-      `${req.authedUser.name} (${req.authedUser.email}) meminta tambahan +${amount} limit.${note ? ` "${note}"` : ''}`,
-      'purchase_request'
-    );
-    addNotification(
-      req.authedUser.email,
-      'Permintaan TopUp Terkirim',
-      `Permintaan +${amount.toLocaleString('id-ID')} limit Anda sudah dikirim ke Admin. Tunggu konfirmasi lewat Live Chat atau notifikasi.`,
-      'system'
-    );
-    flushStoreSync();
-    res.json({ ok: true, message: chatMsg });
+  });
+
+  app.get('/api/snippets/detail', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const source = String(req.query.source || '').trim();
+      const slug = String(req.query.slug || '').trim();
+      if ((source !== 's1' && source !== 's2') || !/^[a-zA-Z0-9._-]+$/.test(slug)) {
+        res.status(400).json({ ok: false, error: 'Parameter source atau slug tidak valid.' });
+        return;
+      }
+
+      const cacheKey = `${source}:${slug}`;
+      const cached = snippetDetailCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.json({ ok: true, cached: true, source, slug, code: cached.code });
+        return;
+      }
+
+      let code = '';
+      if (source === 's1') {
+        const r = await fetch(`${NEXA_CODE_BASE}/?snippet=${encodeURIComponent(slug)}`, {
+          headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!r.ok) {
+          res.status(502).json({ ok: false, error: `Snippet tidak dapat diambil (HTTP ${r.status}).` });
+          return;
+        }
+        const html = await r.text();
+        const tds = [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1]);
+        const codeLines: string[] = [];
+        for (let i = 1; i < tds.length; i += 2) {
+          const cleanLine = decodeHtmlEntities(tds[i].replace(/<[^>]+>/g, ''));
+          codeLines.push(cleanLine);
+        }
+        code = codeLines.join('\n').trim();
+      } else {
+        const r = await fetch(`${DITZZZX_GIST_BASE}/api/snippet?slug=${encodeURIComponent(slug)}`, {
+          headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!r.ok) {
+          res.status(502).json({ ok: false, error: `Snippet tidak dapat diambil (HTTP ${r.status}).` });
+          return;
+        }
+        const json = (await r.json()) as Record<string, unknown>;
+        code = String(json?.content || json?.code || '').trim();
+      }
+
+      if (!code) {
+        res.status(404).json({ ok: false, error: 'Isi kode snippet kosong atau tidak ditemukan.' });
+        return;
+      }
+
+      if (snippetDetailCache.size > 200) {
+        const firstKey = snippetDetailCache.keys().next().value;
+        if (firstKey) snippetDetailCache.delete(firstKey);
+      }
+      snippetDetailCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60 * 1000, code });
+
+      res.json({ ok: true, source, slug, code });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal mengambil isi snippet.',
+      });
+    }
   });
 
   // =========================================================================
@@ -1877,7 +2231,10 @@ export function createApp() {
         changed = true;
       }
     }
-    if (changed) schedulePersist();
+    if (changed) {
+      schedulePersist();
+      void markDbChatThreadRead(threadEmail, req.authedUser.isAdmin).catch(() => {});
+    }
     res.json({ ok: true, threadEmail, messages: items });
   });
 
@@ -1959,6 +2316,7 @@ export function createApp() {
       if (!owned) continue;
       if (markAll || n.id === targetId) {
         n.read = true;
+        void markDbNotificationRead(n.id).catch(() => {});
       }
     }
     flushStoreSync();
@@ -2106,7 +2464,7 @@ export function createApp() {
     res.json({ ok: true, sent: 1 });
   });
 
-  app.delete('/api/admin/users/:email', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+  app.delete('/api/admin/users/:email', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
     const email = String(req.params.email || '').trim().toLowerCase();
     if (!email || isAdminEmail(email)) {
       res.status(400).json({ error: 'Akun Admin utama tidak dapat dihapus.' });
@@ -2123,6 +2481,7 @@ export function createApp() {
     accountsByEmail.delete(email);
     otpByEmail.delete(email);
     flushStoreSync();
+    await deleteDbUserByEmail(email).catch(() => {});
     res.json({ ok: true, deleted: email });
   });
 

@@ -1,6 +1,6 @@
 # GalaxyHub Tools & API
 
-Portal tools digital dan dokumentasi REST API bergaya **Japanese Manga (Ink-on-Newsprint)** dengan sistem **Owner/Admin Full Access**, **API Key Default Global** (user langsung pakai tanpa perlu generate key eksternal), **Saldo & TopUp Limit**, **Live Chat User ↔ Admin**, **Notifikasi Real-Time + Izin Notifikasi Browser**, autentikasi persisten anti-logout saat ganti Mode Desktop/Mobile, bar status pengguna online paling atas, serta siap di-deploy ke **GitHub + Vercel**.
+Portal tools digital, dokumentasi **62 REST API Gratis**, dan perpustakaan **215+ Code Snippet Gratis** bergaya **Japanese Manga (Ink-on-Newsprint)** dengan penyimpanan permanen **PostgreSQL (Cloud SQL + Drizzle ORM)**, desain baru **Entry Screen Developer Coding**, **Studio Monograph About Developer**, **Admin Panel**, **Live Chat User ↔ Admin**, **Notifikasi Real-Time + Izin Notifikasi Browser**, serta sesi persisten anti-logout saat ganti Mode Desktop/Mobile.
 
 Dikembangkan oleh **Wahyu Ramadhan** (`@WahyuDevWeb`).
 
@@ -8,79 +8,54 @@ Dikembangkan oleh **Wahyu Ramadhan** (`@WahyuDevWeb`).
 
 ## Fitur Utama
 
-### 1. Cover Masuk & Autentikasi Editorial Manga
-- Cover awal layar penuh bergaya *Tankōbon Spread* dengan ilustrasi Manga rooftop yang bersih, menampilkan ringkasan **72 Endpoint · 63 Tanpa Key · 11 Kategori**.
-- Halaman **Daftar Akun**, **Masuk Akun**, dan **Lupa / Reset Password** dalam tampilan panel terpisah yang responsif di HP maupun desktop.
-- Dilengkapi **tombol ikon mata** untuk melihat atau menyembunyikan password di seluruh kolom password.
+### 1. Penyimpanan Permanen PostgreSQL (Cloud SQL + Drizzle ORM)
+- Seluruh akun user, hash password **`scrypt`**, status saluran WhatsApp, statistik request, riwayat **Live Chat**, dan **Notifikasi** disimpan permanen di database **PostgreSQL** (`users`, `chat_messages`, `notifications`, `app_settings`).
+- Data tidak akan pernah hilang saat restart server, logout, atau toggle Mode Desktop ON/OFF — hanya terhapus bila pemilik akun menghapus permanen (`HAPUS`) atau dihapus oleh **Admin**.
 
-### 2. Sesi Anti-Logout Saat Mode Desktop ON/OFF & Akun Anti-Hilang
-- **Token sesi & cache profil** tersimpan aman di browser (`localStorage`: `gh_token`, `gh_user_cache`) dan divalidasi ulang via `Authorization: Bearer` + signed `HttpOnly` cookie sehingga **toggle Mode Desktop ON/OFF di browser atau reload halaman tidak lagi mengeluarkan akun ke halaman login**.
-- **3 Lapis Penyimpanan Akun:**
-  1. **Cloud Firestore** untuk akun Google (permanen lintas perangkat).
-  2. **Penyimpanan Atomik Disk** (`/data/accounts.json` lokal / `/tmp/galaxyhub-accounts.json` pada serverless).
-  3. **Signed Account Vault Cookie (`gh_vault`, `HttpOnly`, HMAC-SHA256)** agar akun email-OTP tetap dapat login kembali setelah logout maupun cold start server (dengan `SESSION_SECRET` tetap).
+### 2. Integrasi 3 Sumber Gratis Sekaligus
+1. **62 Endpoint REST API Gratis** (`needKey: false`) dalam **10 kategori**: `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, dan `Uploader`.
+2. **Pustaka Code Snippet A** — 30 snippet bot/web gratis yang diparsing langsung di sisi server dengan cache 5 menit.
+3. **Pustaka Code Snippet B** — 185 snippet Node.js/JS gratis melalui API JSON terpadu dengan cache 5 menit.
+- Halaman **Snippets** menggabungkan **215+ kode gratis** dengan pencarian instan, filter sumber & kategori, penampil kode syntax monospace, tombol **Salin Kode**, dan **Unduh `.js`**.
+
+### 3. Desain Baru Cover Masuk (Developer Coding Hero)
+- Tampilan awal masuk web dirombak penuh menjadi split-screen editorial modern:
+  - Sisi kiri menampilkan ilustrasi Manga eksklusif **developer sedang coding di malam hari** (`manga_coder_hero`) dengan nuansa tinta hitam dan aksen merah.
+  - Sisi kanan menampilkan headline ringkas **`Bangun Lebih Cepat.`**, tombol **Masuk Akun**, **Daftar Akun Baru**, **Lanjutkan dengan Google**, serta ringkasan **62 API Gratis · 215+ Code Snippet · 10 Kategori**.
+  - Seluruh kolom password dilengkapi **tombol ikon mata**.
+
+### 4. Desain Baru Halaman About / Developer (Studio Monograph)
+- Halaman **About** dirancang ulang dengan banner ilustrasi meja kerja malam Tokyo (`manga_creator_desk`), layout asimetris 12 kolom dengan lencana terverifikasi biru, daftar kapabilitas bersih, dan buku kontak monokrom ke Email, Telegram, TikTok, YouTube, GitHub, serta Saluran WhatsApp Resmi.
+
+### 5. Sesi Anti-Logout Saat Mode Desktop ON/OFF & Akun Anti-Hilang
+- Token sesi tervalidasi via `Authorization: Bearer` + signed `HttpOnly` cookie sehingga toggle Mode Desktop ON/OFF atau reload halaman tidak mengeluarkan akun.
 - **Anti-Spam OTP & Proteksi Akun:** Deteksi duplikat email (`409 ACCOUNT_EXISTS`), jeda kirim ulang 60 detik, batas per jam per email/IP, batas 5 percobaan salah, honeypot anti-bot, dan hashing password **`scrypt`** dengan salt acak per pengguna.
-- **Logout Aman & Hapus Akun Permanen:** Logout hanya menghapus sesi sementara tanpa menghapus akun atau saldo limit. Akun baru terhapus permanen jika pemilik akun sendiri mengklik **Hapus Akun Permanen** (`⋮`) dan mengetik `HAPUS`, atau dihapus oleh Admin melalui Admin Panel.
+- Verifikasi token Google dilakukan secara kriptografis di sisi server menggunakan **`firebase-admin`**.
 
-### 3. Login Admin / Pemilik Website & Admin Panel Full Access
-- **Tanpa Perlu Daftar Ulang:** Pemilik website (`wahyuramadhandev@gmail.com`) dapat langsung masuk melalui:
-  - **Lanjutkan dengan Google** menggunakan email `wahyuramadhandev@gmail.com` (langsung dikenali sebagai Admin/Owner otomatis), **atau**
-  - **Login Email + Password** menggunakan variabel environment server **`ADMIN_EMAIL`** dan **`ADMIN_PASSWORD`** (tidak ada password sensitif yang di-hardcode di dalam kode).
-- **Fitur Lengkap Admin Panel (Tab `Admin` khusus Owner):**
-  - **Ringkasan Real-Time:** Total Limit Server, Sisa Limit Server, Total Limit Dipakai Web, Total Saldo User, Jumlah User Online / Total Terdaftar, dan Chat Belum Dibaca.
-  - **API Key Default Global:** Edit, simpan, dan uji koneksi (`Tes Koneksi Key` gratis tanpa kuota) 1 API Key yang otomatis dipakai seluruh user yang mendaftar.
-  - **TopUp Limit Server:** Tombol langsung ke dashboard penyedia API untuk menambah kuota server dan memperbarui/menambah catatan kuota global.
-  - **Atur Limit User Baru:** Konfigurasi saldo limit awal gratis bagi setiap pendaftar baru (default `50`).
-  - **Manajemen Seluruh User:** Cari user, lihat nama, email, metode login, status keamanan password (`Terenkripsi scrypt` / `Google OAuth`), sisa/dipakai limit, status bergabung Saluran WhatsApp, indikator online real-time, serta tombol aksi:
-    - **`+ Limit`** (tambah / set saldo limit user — otomatis mengirim notifikasi & pesan chat bahwa pembelian limit berhasil!).
-    - **`Notif`** (kirim notifikasi pembelian atau pengumuman ke user tertentu maupun **Broadcast Semua User**).
-    - **`Chat`** (langsung buka percakapan Live Chat dengan user tersebut).
-    - **`Hapus`** (hapus akun user non-admin secara permanen).
+### 6. Admin Panel & Pemilik Website
+- Pemilik website (`wahyuramadhandev@gmail.com`) dapat masuk via **Lanjutkan dengan Google** atau **Email + Password** menggunakan variabel environment server **`ADMIN_EMAIL`** dan **`ADMIN_PASSWORD`** (tidak ada password sensitif di-hardcode di kode).
+- Fitur di tab **Admin**:
+  - Statistik ringkas real-time pengguna terdaftar, pengguna online, dan pesan masuk.
+  - Daftar lengkap user (nama, email, metode login, status keamanan password, jumlah request, status saluran WhatsApp, indikator online).
+  - **Kirim Notifikasi** ke user tertentu maupun **Broadcast Semua User**.
+  - Pintasan **Chat** langsung ke user dan hapus akun user non-admin secara permanen.
 
-> **Catatan Keamanan Password User:** Demi keamanan, password pengguna disimpan menggunakan hash satu arah **`scrypt`** sehingga **tidak pernah ditampilkan dalam bentuk teks biasa** di mana pun, termasuk di Admin Panel (status ditampilkan sebagai `Terenkripsi (scrypt)` atau `Google OAuth`).
+> **Catatan Keamanan Password User:** Password pengguna disimpan menggunakan hash satu arah **`scrypt`** sehingga **tidak pernah ditampilkan dalam bentuk teks biasa** di mana pun, termasuk di Admin Panel.
 
-### 4. API Key Default Global (Simpel untuk User)
-- User yang mendaftar **tidak perlu generate atau menempel API Key eksternal sendiri**.
-- Seluruh panggilan endpoint otomatis menggunakan **API Key Default Global** yang diatur Admin di Admin Panel.
-- Jika Admin mengganti key di dashboard penyedia, cukup perbarui 1 kali di Admin Panel → semua user langsung terhubung kembali.
-- Di halaman **API Docs**, user hanya melihat:
-  - **01 · API Key Bot Pribadi (`glx_...`)** dengan tombol **Salin Key Bot** & **Rotasi Key Bot** untuk skrip Bot WhatsApp/Telegram.
-  - **02 · Limit & Server Default** menampilkan **Sisa Limit**, **Total Terpakai**, status API Default (`API DEFAULT AKTIF` / `MENUNGGU ADMIN`), dan tombol **TopUp Limit**.
+### 7. Live Chat User ↔ Admin & Notifikasi Real-Time
+- **Tombol Mengambang Live Chat** di pojok kanan bawah dengan badge unread.
+- **User View:** Kirim pesan langsung ke Admin dengan tombol cepat **`Lapor Endpoint Error`** dan **`Request Tools Baru`**.
+- **Admin View:** Daftar seluruh thread chat user lengkap dengan indikator pesan belum dibaca.
+- **Ikon Lonceng Notifikasi (`NotificationBell`):** Klik untuk melihat notifikasi & meminta **izin notifikasi perangkat/browser (`Notification.requestPermission()`)** sehingga balasan chat maupun pengumuman otomatis muncul di browser.
 
-### 5. Sistem Saldo Limit & Modal TopUp Limit
-- Setiap panggilan endpoint yang berhasil oleh user biasa mengurangi **1 limit** (Admin memiliki akses **∞ Unlimited**).
-- Pengecekan **`Cek Semua Endpoint` (`probe=1`)** berjalan gratis (**0 limit terpakai**).
-- Ketika limit user habis (`0`), server mengembalikan `402 LIMIT_EXHAUSTED` dan modal tool menampilkan tombol **`TopUp Limit Sekarang`**.
-- **Modal TopUp Limit** (bisa dibuka dari bilah atas, menu `⋮`, halaman API Docs, maupun error limit habis) menyediakan paket cepat (`+100`, `+500`, `+1.000`, `+5.000`), jumlah kustom, dan kolom catatan transfer — otomatis mengirim pesan ke **Live Chat** dan memicu **notifikasi ke Admin**.
+### 8. Popup Wajib Gabung Saluran WhatsApp Resmi & Bar Online Teratas
+- Bilah hitam tipis paling atas selalu menampilkan jumlah **Pengguna Online / Total Terdaftar**, status **`GRATIS · TANPA BATAS`**, dan identitas akun yang sedang login.
+- Setelah login, user biasa melewati popup undangan 2 langkah untuk bergabung ke **Saluran WhatsApp Resmi** (`https://whatsapp.com/channel/0029VbAJ93DBA1f2iYxqQ42c`). Status tersimpan permanen (Admin bebas akses langsung).
 
-### 6. Live Chat User ↔ Admin & Notifikasi Real-Time
-- **Tombol Mengambang Live Chat** di pojok kanan bawah dengan badge jumlah pesan belum dibaca.
-- **User View:** Kirim pesan langsung ke Admin dengan tombol cepat `+ Saya mau TopUp Limit` dan `Tanya Bantuan API`.
-- **Admin View:** Sidebar **Daftar Chat** berisi semua thread user, badge unread per user, sisa limit user, dan tombol pintas **`+ Limit`** langsung dari jendela chat.
-- **Ikon Lonceng Notifikasi di Header (`NotificationBell`):**
-  - Saat diklik, otomatis meminta **izin notifikasi perangkat/browser (`Notification.requestPermission()`)** bila status masih `default`.
-  - Menampilkan daftar notifikasi pembelian limit, balasan Live Chat, request TopUp masuk (untuk Admin), dan pengumuman sistem, dengan tombol **Baca Semua**.
-  - Saat ada notifikasi baru masuk, notifikasi native browser otomatis muncul jika izin sudah diaktifkan.
-
-### 7. Bar Pengguna, Limit & Online Paling Atas
-- Bilah hitam tipis paling atas halaman selalu menampilkan:
-  - **Jumlah Pengguna Online & Total Akun Terdaftar** (heartbeat berkala + offline instan via `sendBeacon`).
-  - **Chip Sisa Limit** (`Limit: xx` / `OWNER · ∞`) yang langsung membuka TopUp Limit (user) atau Admin Panel (Admin).
-  - **Identitas Pengguna yang Sedang Login**.
-
-### 8. Popup Wajib Gabung Saluran WhatsApp Resmi
-- Setelah login, user biasa melewati popup undangan 2 langkah untuk bergabung ke **Saluran WhatsApp Resmi** (`https://whatsapp.com/channel/0029VbAJ93DBA1f2iYxqQ42c`). Status tersimpan permanen di akun (Admin langsung bebas akses).
-
-### 9. 72 Endpoint & Cek Semua Endpoint Anti Rate-Limit
-- **63 Endpoint Gratis Tanpa Key** dan **9 Endpoint Server Key** dalam 11 kategori: `Anime`, `Tools`, `Canvas`, `AI`, `Random`, `Search`, `Downloader`, `Islami`, `SMM`, `Info`, dan `Berita`.
-- Mendukung output **JSON** maupun media biner (**gambar, video MP4, audio MP3**) dengan preview & tombol unduh.
-- **Pengecekan `Cek Semua Endpoint` diperbaiki:** Berjalan **berurutan (`concurrency = 1`)** dengan jeda aman **`350ms`** antar request dan **auto-retry 1x bila terkena HTTP `429`** sehingga tidak lagi memicu banjir rate-limit palsu.
-  - Default parameter untuk `/api/igstories/` (`instagram`) dan `/api/stalkertwiter` (`nasa`) sudah dilengkapi.
-  - Catatan: beberapa endpoint pihak ketiga (seperti AI eksternal tertentu atau scraper tertentu) bisa tetap berstatus `ERROR` bila server upstream pihak ketiga sedang gangguan/lambat.
-- Generator kode siap salin: `cURL`, `JavaScript fetch`, `Python requests`, dan `PHP cURL`.
-
-### 10. Profil Developer & Halaman About
-- Profil **Wahyu Ramadhan** (`@WahyuDevWeb`) dengan avatar, lencana terverifikasi biru, dan tautan ke Email, Telegram, TikTok, YouTube, GitHub, serta Saluran WhatsApp Resmi.
+### 9. Cek Semua Endpoint Anti Rate-Limit & Generator Kode Bot
+- Di halaman **API Docs**, pengguna dapat menyalin atau merotasi **Bot Key pribadi (`glx_...`)** dan menjalankan **`Cek Semua Endpoint`**.
+- Pengecekan berjalan **berurutan (`concurrency = 1`)** dengan jeda aman **`350ms`** antar request dan **auto-retry 1x bila terkena HTTP `429`** agar tidak memicu rate-limit palsu.
+- Mendukung output **JSON** maupun media biner (**gambar, video MP4, audio MP3**) serta generator kode siap salin (`cURL`, `JavaScript fetch`, `Python requests`, `PHP cURL`).
 
 ---
 
@@ -99,37 +74,37 @@ Dikembangkan oleh **Wahyu Ramadhan** (`@WahyuDevWeb`).
 ├── api/
 │   └── index.ts                    # Serverless entry point Vercel (/api/*)
 ├── server/
-│   └── app.ts                      # Express API, OTP, Vault, Admin, Global Key, Limit, Chat, Notif, Proxy
+│   └── app.ts                      # Express API, OTP, Vault, Admin, Chat, Notif, API Proxy & Snippets
 ├── server.ts                       # Entry point lokal dev/prod (Express + Vite)
 ├── src/
-│   ├── assets/images/              # Artwork cover Japanese Manga & fallback avatar
+│   ├── assets/images/              # Artwork cover Manga Tankōbon & Studio Monograph
 │   ├── components/
-│   │   ├── AboutDeveloperSection.tsx
-│   │   ├── AdminDashboardView.tsx  # Control Panel Owner (limit server, key global, user, notif)
-│   │   ├── ApiDocsView.tsx         # Dokumentasi 72 endpoint, Bot Key, Limit & Check All anti-429
-│   │   ├── AuthGate.tsx            # Cover Tankōbon, Daftar OTP, Login (ikon mata), Reset
-│   │   ├── ChannelJoinGate.tsx     # Popup wajib gabung Saluran WhatsApp resmi
-│   │   ├── DeleteAccountModal.tsx  # Konfirmasi hapus akun permanen (ketik HAPUS)
+│   │   ├── AboutDeveloperSection.tsx # Profil Developer bergaya Studio Monograph
+│   │   ├── AdminDashboardView.tsx    # Panel Admin (user list, online dot, broadcast notif, chat)
+│   │   ├── ApiDocsView.tsx           # Dokumentasi 62 API Gratis, Bot Key & Check All anti-429
+│   │   ├── AuthGate.tsx              # Cover Tankōbon Spread, Daftar OTP, Login (ikon mata), Reset
+│   │   ├── ChannelJoinGate.tsx       # Popup wajib gabung Saluran WhatsApp resmi
+│   │   ├── CodeSnippetsView.tsx      # Pustaka 215+ Code Snippet gratis (Pustaka A & B)
+│   │   ├── DeleteAccountModal.tsx    # Konfirmasi hapus akun permanen (ketik HAPUS)
 │   │   ├── ErrorBoundary.tsx
-│   │   ├── LiveChatDrawer.tsx      # Live Chat User ↔ Admin dengan daftar thread & +Limit
-│   │   ├── NotificationBell.tsx    # Ikon lonceng, izin Notification API & inbox notifikasi
-│   │   ├── ToolRunnerModal.tsx     # Eksekusi endpoint JSON/media, limit badge & kode bot
-│   │   ├── TopUpLimitModal.tsx     # Saldo limit & formulir request TopUp ke Admin
-│   │   └── VideoBackground.tsx     # Latar tema Manga
+│   │   ├── LiveChatDrawer.tsx        # Live Chat User ↔ Admin (lapor error / request tools)
+│   │   ├── NotificationBell.tsx      # Ikon lonceng, izin Notification API & inbox notifikasi
+│   │   ├── ToolRunnerModal.tsx       # Eksekusi endpoint JSON/media gratis & kode bot
+│   │   └── VideoBackground.tsx       # Latar tema Manga
 │   ├── data/
-│   │   ├── developer.ts            # Profil, avatar & tautan resmi Wahyu Ramadhan
-│   │   ├── nexaEndpoints.ts        # Katalog 72 endpoint tersinkronisasi
-│   │   └── toolsCatalog.ts         # Mapper katalog & 11 kategori tools
-│   ├── App.tsx                     # Sesi persisten Desktop-mode, top bar, poller notif, nav & modals
-│   ├── firebase.ts                 # Integrasi Firebase Auth & Cloud Firestore
-│   ├── index.css                   # Tema Japanese Manga (Ink-on-Newsprint)
-│   └── main.tsx                    # Root mount + ErrorBoundary
-├── firebase-applet-config.json     # Konfigurasi klien Firebase
-├── firebase-blueprint.json         # Blueprint skema Firestore
-├── firestore.rules                 # Aturan keamanan Firestore (owner-only)
-├── vercel.json                     # Konfigurasi rewrite & build Vercel
-├── .env.example                    # Template environment variables
-├── .gitignore                      # Mengabaikan /data/ root (tetap melacak src/data/)
+│   │   ├── developer.ts              # Profil, aset ilustrasi, avatar & tautan resmi
+│   │   ├── nexaEndpoints.ts          # Katalog 62 REST API gratis (needKey === false)
+│   │   └── toolsCatalog.ts           # Mapper katalog & 10 kategori tools gratis
+│   ├── App.tsx                       # Sesi persisten Desktop-mode, top bar, poller notif & navigasi
+│   ├── firebase.ts                   # Integrasi Firebase Auth & Cloud Firestore
+│   ├── index.css                     # Tema Japanese Manga (Ink-on-Newsprint)
+│   └── main.tsx                      # Root mount + ErrorBoundary
+├── firebase-applet-config.json       # Konfigurasi klien Firebase
+├── firebase-blueprint.json           # Blueprint skema Firestore
+├── firestore.rules                   # Aturan keamanan Firestore (owner-only)
+├── vercel.json                       # Konfigurasi rewrite & build Vercel
+├── .env.example                      # Template environment variables
+├── .gitignore                        # Mengabaikan /data/ root (tetap melacak src/data/)
 └── package.json
 ```
 
@@ -139,30 +114,29 @@ Dikembangkan oleh **Wahyu Ramadhan** (`@WahyuDevWeb`).
 
 | Method & Path | Autentikasi | Fungsi |
 | :--- | :---: | :--- |
-| `GET /api/auth/status` | Publik | Status penyedia email OTP, Firebase, default key & total endpoint |
+| `GET /api/auth/status` | Publik | Status penyedia email OTP, Firebase & total 62 endpoint gratis |
 | `POST /api/auth/send-otp` | Publik | Kirim OTP 6 digit (daftar / reset password) + cek duplikat akun |
 | `POST /api/auth/verify-otp` | Publik | Verifikasi OTP, simpan password `scrypt`, buat sesi & `gh_vault` |
-| `POST /api/auth/login` | Publik | Login email+password (termasuk login langsung Admin via `ADMIN_PASSWORD`) |
+| `POST /api/auth/admin-claim` | Satu Kali | Aktivasi password Admin pertama kali (tersimpan terenkripsi `scrypt` di PostgreSQL; otomatis terkunci setelah dipakai atau jika `ADMIN_PASSWORD` diisi) |
+| `POST /api/auth/login` | Publik | Login email+password (termasuk login Admin via `ADMIN_PASSWORD` atau hash ter-claim) |
 | `POST /api/auth/logout` | Sesi | Hapus cookie sesi & tandai offline (data akun & `gh_vault` tetap aman) |
-| `GET /api/auth/me` | Wajib | Info akun aktif, role, limit, status channel, API Key & presence |
+| `GET /api/auth/me` | Wajib | Info akun aktif, role, status channel, API Key bot & presence |
 | `POST /api/auth/channel-joined` | Wajib | Simpan status bergabung ke Saluran WhatsApp |
 | `POST /api/auth/regenerate-key` | Wajib | Rotasi API Key Bot pribadi (`glx_...`) |
-| `DELETE /api/auth/account` | Wajib | Hapus akun permanen sampai akar (disk, `gh_vault`, revoke key) |
+| `DELETE /api/auth/account` | Wajib | Hapus akun permanen (disk, `gh_vault`, revoke key) |
 | `POST /api/presence/heartbeat` | Wajib | Perbarui status online pengguna terdaftar |
 | `POST /api/presence/offline` | Cookie | Tandai offline seketika saat tab ditutup (`sendBeacon`) |
 | `GET /api/presence/stats` | Wajib | Jumlah pengguna online & total terdaftar |
-| `GET /api/nexa/catalog` | Publik | Daftar 72 endpoint & 11 kategori |
-| `POST /api/nexa/test-key` | Wajib | Uji validitas API Key cepat multi-fallback (0 kuota) |
-| `GET/POST /api/nexa/proxy` | Wajib | Proxy endpoint allowlist (pakai global default key; potong 1 limit kecuali `probe=1` / Admin) |
-| `POST /api/limits/request-topup` | Wajib | Kirim permintaan TopUp Limit user ke Admin & Live Chat |
-| `GET /api/chat/threads` | **Admin** | Daftar seluruh thread chat user beserta jumlah unread & sisa limit |
+| `GET /api/nexa/catalog` | Publik | Daftar 62 endpoint REST API gratis & 10 kategori |
+| `GET/POST /api/nexa/proxy` | Wajib | Proxy endpoint allowlist gratis tanpa potongan kuota/limit |
+| `GET /api/snippets/catalog` | Wajib | Katalog gabungan ~215 code snippet gratis (`Pustaka A` & `Pustaka B`) |
+| `GET /api/snippets/detail` | Wajib | Ambil isi kode snippet berdasarkan `source` (`s1`\|`s2`) dan `slug` tervalidasi |
+| `GET /api/chat/threads` | **Admin** | Daftar seluruh thread chat user beserta jumlah unread |
 | `GET /api/chat/messages` | Wajib | Ambil riwayat chat (user: miliknya sendiri; admin: per `userEmail`) |
 | `POST /api/chat/messages` | Wajib | Kirim pesan Live Chat & picu notifikasi ke penerima |
 | `GET /api/notifications` | Wajib | Ambil daftar notifikasi + `unreadCount` & `unreadChatCount` |
 | `POST /api/notifications/read` | Wajib | Tandai satu atau semua notifikasi sudah dibaca |
-| `GET /api/admin/overview` | **Admin** | Statistik limit real-time server/web, global config & daftar semua user |
-| `POST /api/admin/global-config` | **Admin** | Simpan API Key Default Global, total/tambah limit server & limit user baru |
-| `POST /api/admin/users/limit` | **Admin** | Tambah/set limit user (otomatis kirim notif & chat pembelian berhasil) |
+| `GET /api/admin/overview` | **Admin** | Statistik user online/terdaftar & daftar seluruh akun |
 | `POST /api/admin/users/notify` | **Admin** | Kirim notifikasi individual atau broadcast (`email: "all"`) |
 | `DELETE /api/admin/users/:email` | **Admin** | Hapus akun user non-admin secara permanen |
 
@@ -209,8 +183,7 @@ Atur variabel berikut pada `.env` (lokal) atau **Vercel → Settings → Environ
 | :--- | :---: | :--- |
 | `SESSION_SECRET` | **Sangat Wajib di Vercel** | Secret acak panjang (min 32 karakter) agar cookie sesi, `gh_vault`, dan API key bot valid lintas cold start serverless. |
 | `ADMIN_EMAIL` | Direkomendasikan | Email pemilik/Admin (default: `wahyuramadhandev@gmail.com`). |
-| `ADMIN_PASSWORD` | Opsional (Untuk login email+pw Admin) | Password login langsung Admin tanpa perlu daftar. (Alternatif: langsung login memakai tombol **Lanjutkan dengan Google** menggunakan `ADMIN_EMAIL`). |
-| `NEXA_API_KEY` | Opsional | API Key Default awal server (juga dapat diatur/diubah kapan saja langsung melalui **Admin Panel**). |
+| `ADMIN_PASSWORD` | Opsional | Password login langsung Admin tanpa perlu daftar. (Alternatif: langsung login memakai **Lanjutkan dengan Google** menggunakan `ADMIN_EMAIL`). |
 | `APP_URL` | Opsional | URL publik aplikasi Anda setelah deploy (misal `https://galaxyhub-tools-api.vercel.app`). |
 | `RESEND_API_KEY` | Opsi Email 1 | Kunci API dari [resend.com](https://resend.com) untuk mengirim OTP email asli. |
 | `EMAIL_FROM` | Opsi Email 1 | Alamat pengirim Resend, contoh: `GalaxyHub <onboarding@resend.dev>`. |
@@ -227,7 +200,7 @@ Atur variabel berikut pada `.env` (lokal) atau **Vercel → Settings → Environ
 1. **Push kode ke GitHub**
    ```bash
    git add .
-   git commit -m "Add Admin Panel, Global Default API Key, Limits, Live Chat, Notifications & Desktop-mode persistence"
+   git commit -m "Free 3-source edition: 62 free APIs, 215+ code snippets, remove TopUp, redesign Auth & About"
    git push origin main
    ```
    > File `.gitignore` sudah menggunakan `/data/` (root-anchored) sehingga folder `src/data/` selalu ikut terkirim ke GitHub dan terbaca saat build Vercel.
@@ -235,22 +208,21 @@ Atur variabel berikut pada `.env` (lokal) atau **Vercel → Settings → Environ
 2. **Deploy di Vercel**
    - Import repository `GalaxyHub-Tools-API` di [vercel.com](https://vercel.com).
    - Pastikan **Framework Preset** adalah `Vite` (`vercel.json` otomatis mengarahkan `/api/*` ke `/api/index.ts`).
-   - Isi environment variables (`SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `NEXA_API_KEY`, dan `RESEND_API_KEY` / `SMTP_*`), lalu klik **Deploy**.
+   - Isi environment variables (`SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, dan `RESEND_API_KEY` / `SMTP_*`), lalu klik **Deploy**.
 
 3. **Authorized Domains Firebase Auth**
    - Buka **Firebase Console → Authentication → Settings → Authorized domains**.
-   - Tambahkan domain Vercel Anda agar **Lanjutkan dengan Google** berjalan lancar (termasuk login instan Admin `wahyuramadhandev@gmail.com`).
+   - Tambahkan domain Vercel Anda agar **Lanjutkan dengan Google** berjalan lancar.
 
 ---
 
 ## Catatan Keamanan
 
-- Jangan pernah commit file `.env` atau membagikan API key / `SESSION_SECRET` / `ADMIN_PASSWORD` / App Password ke repository publik.
+- Jangan pernah commit file `.env` atau membagikan `SESSION_SECRET`, `ADMIN_PASSWORD`, atau App Password ke repository publik.
 - Seluruh cookie autentikasi (`gh_session`) dan vault akun (`gh_vault`) menggunakan tanda tangan **HMAC-SHA256**, `HttpOnly`, `Secure`, `SameSite=None; Partitioned`, serta perbandingan `timingSafeEqual`.
 - Password pengguna di-hash menggunakan **`scrypt`** dengan salt acak per pengguna (tidak pernah disimpan atau ditampilkan dalam bentuk teks biasa).
 - Endpoint `/api/admin/*` dilindungi middleware ganda (`requireAuth` + `requireAdmin`) yang memverifikasi role Admin di sisi server.
-- Proxy endpoint menggunakan **allowlist ketat** untuk mencegah SSRF / open proxy.
-- Mode **Cek Semua Endpoint (`probe=1`)** berjalan berurutan dan tidak mengirim parameter aksi maupun memotong saldo limit pengguna.
+- Proxy endpoint dan `/api/snippets/detail` menggunakan **allowlist ketat** serta validasi regex `slug` (`^[a-zA-Z0-9._-]+$`) untuk mencegah SSRF / path traversal.
 
 ---
 

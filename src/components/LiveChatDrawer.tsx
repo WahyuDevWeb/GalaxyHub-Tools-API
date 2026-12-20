@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Coins,
-  Loader2,
-  MessageSquare,
-  Send,
-  User as UserIcon,
-  X,
-} from 'lucide-react';
+import { Loader2, MessageSquare, Send, User as UserIcon, X } from 'lucide-react';
 
 export interface ChatMessageItem {
   id: string;
@@ -27,7 +20,6 @@ export interface ChatThreadItem {
   lastText: string;
   lastAt: string;
   unreadCount: number;
-  limitBalance: number;
 }
 
 interface LiveChatDrawerProps {
@@ -37,7 +29,6 @@ interface LiveChatDrawerProps {
   authHeader: string;
   initialTargetEmail?: string;
   onClose: () => void;
-  onOpenAddLimit?: (email: string) => void;
   onChatRead?: () => void;
 }
 
@@ -48,7 +39,6 @@ export function LiveChatDrawer({
   authHeader,
   initialTargetEmail,
   onClose,
-  onOpenAddLimit,
   onChatRead,
 }: LiveChatDrawerProps) {
   const [threads, setThreads] = useState<ChatThreadItem[]>([]);
@@ -88,10 +78,7 @@ export function LiveChatDrawer({
       const data = await resp.json();
       if (Array.isArray(data.threads)) {
         setThreads(data.threads);
-        setActiveEmail((prev) => {
-          if (prev) return prev;
-          return data.threads[0]?.email || '';
-        });
+        setActiveEmail((prev) => prev || data.threads[0]?.email || '');
       }
     } catch {
       // Ignore transient error
@@ -213,7 +200,6 @@ export function LiveChatDrawer({
               isAdmin ? 'max-w-2xl' : 'max-w-md'
             } h-full bg-[#FAF8F3] border-l-[3px] border-[#0A0A0A] shadow-[-8px_0px_0px_#0A0A0A] flex flex-col`}
           >
-            {/* Header */}
             <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3.5 flex items-center justify-between gap-3 border-b-[3px] border-[#0A0A0A] shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <MessageSquare className="w-5 h-5 text-[#19C37D] shrink-0" />
@@ -224,35 +210,21 @@ export function LiveChatDrawer({
                   <div className="font-mono text-[10px] text-[#DCDAD2] truncate">
                     {isAdmin
                       ? activeEmail || 'Pilih user untuk membalas'
-                      : 'Tanya bantuan, order, atau konfirmasi TopUp Limit'}
+                      : 'Tanya bantuan, saran tool, atau lapor endpoint'}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {isAdmin && activeEmail && onOpenAddLimit && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenAddLimit(activeEmail)}
-                    className="px-2.5 py-1.5 bg-[#0F7B53] text-white border border-white/40 font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Coins className="w-3 h-3" />
-                    <span>+ Limit</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Tutup Live Chat"
-                  className="p-1.5 border border-white/40 text-white hover:bg-[#D61F26] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Tutup Live Chat"
+                className="p-1.5 border border-white/40 text-white hover:bg-[#D61F26] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            {/* Body */}
             <div className="flex-1 flex min-h-0">
-              {/* Admin Threads Sidebar */}
               {isAdmin && (
                 <aside className="w-[180px] sm:w-[220px] border-r-2 border-[#0A0A0A] bg-[#ECEAE3] overflow-y-auto shrink-0">
                   <div className="px-3 py-2 border-b border-[#0A0A0A]/20 font-mono text-[10px] font-bold text-[#52504A] uppercase">
@@ -291,13 +263,6 @@ export function LiveChatDrawer({
                           >
                             {t.lastText}
                           </div>
-                          <div
-                            className={`font-mono text-[9px] mt-1 ${
-                              active ? 'text-[#19C37D]' : 'text-[#0F7B53]'
-                            }`}
-                          >
-                            Limit: {t.limitBalance.toLocaleString('id-ID')}
-                          </div>
                         </button>
                       );
                     })
@@ -305,7 +270,6 @@ export function LiveChatDrawer({
                 </aside>
               )}
 
-              {/* Message Feed */}
               <div className="flex-1 flex flex-col min-w-0">
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
                   {loading && messages.length === 0 ? (
@@ -323,8 +287,8 @@ export function LiveChatDrawer({
                       </p>
                       <p className="text-xs text-[#52504A] max-w-xs leading-relaxed">
                         {isAdmin
-                          ? 'Pilih salah satu thread di kiri atau buka menu Admin Panel untuk mengirim pesan ke user.'
-                          : 'Kirim pesan jika butuh bantuan endpoint, konfirmasi pembayaran, atau TopUp Limit.'}
+                          ? 'Pilih salah satu thread di kiri untuk membalas pertanyaan user.'
+                          : 'Kirim pesan jika butuh bantuan endpoint, request tool gratis baru, atau laporan bug.'}
                       </p>
                     </div>
                   ) : (
@@ -361,24 +325,23 @@ export function LiveChatDrawer({
                   <div ref={endRef} />
                 </div>
 
-                {/* Quick Prompt Chip for User */}
                 {!isAdmin && (
                   <div className="px-4 py-2 border-t border-[#0A0A0A]/15 bg-[#ECEAE3] flex items-center gap-2 overflow-x-auto">
-                    <button
-                      type="button"
-                      disabled={sending}
-                      onClick={() => handleSend('Halo Admin, saya mau TopUp Limit akun GalaxyHub.')}
-                      className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#D61F26] hover:text-white whitespace-nowrap cursor-pointer transition-colors"
-                    >
-                      + Saya mau TopUp Limit
-                    </button>
                     <button
                       type="button"
                       disabled={sending}
                       onClick={() => handleSend('Halo Admin, mohon bantu cek endpoint yang sedang error.')}
                       className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      Tanya Bantuan API
+                      Lapor Endpoint Error
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => handleSend('Halo Admin, saya ingin request penambahan tools gratis baru.')}
+                      className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#D61F26] hover:text-white whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      Request Tools Baru
                     </button>
                   </div>
                 )}
@@ -389,7 +352,6 @@ export function LiveChatDrawer({
                   </div>
                 )}
 
-                {/* Input Bar */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();

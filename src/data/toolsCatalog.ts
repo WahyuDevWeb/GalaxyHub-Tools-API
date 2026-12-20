@@ -1,6 +1,7 @@
 import {
+  DITZZZX_GIST_BASE,
   NEXA_API_BASE,
-  NEXA_DASHBOARD_URL,
+  NEXA_CODE_BASE,
   NEXA_ENDPOINTS,
   NEXA_FOLDERS,
   type NexaEndpointDef,
@@ -17,7 +18,7 @@ export type ToolCategoryId =
   | 'berita'
   | 'info'
   | 'random'
-  | 'smm';
+  | 'uploader';
 
 export interface ToolParam {
   name: string;
@@ -38,8 +39,8 @@ export interface ToolDef {
   mode: 'nexa';
   method: 'GET' | 'POST';
   endpoint: string; // Our backend proxy endpoint (/api/nexa/proxy?id=...)
-  upstreamPath: string; // Original path on https://api.nexadev.my.id
-  upstreamUrl: string; // Full URL reference on https://api.nexadev.my.id
+  upstreamPath: string;
+  upstreamUrl: string;
   outputType: '' | 'image' | 'binary-png' | 'mp4' | 'video' | 'mp3' | string;
   needKey: boolean;
   keyParam: string;
@@ -61,7 +62,7 @@ function folderToCategoryId(folder: string): ToolCategoryId {
     'berita',
     'info',
     'random',
-    'smm',
+    'uploader',
   ];
   return allowed.includes(key as ToolCategoryId) ? (key as ToolCategoryId) : 'tools';
 }
@@ -69,7 +70,14 @@ function folderToCategoryId(folder: string): ToolCategoryId {
 function paramInputType(name: string, rawType: string): 'text' | 'url' | 'number' {
   const n = name.toLowerCase();
   if (n.includes('url') || n.includes('link')) return 'url';
-  if (n === 'page' || n === 'quantity' || n === 'surah' || n === 'surat' || n === 'ayat' || rawType === 'number') {
+  if (
+    n === 'page' ||
+    n === 'quantity' ||
+    n === 'surah' ||
+    n === 'surat' ||
+    n === 'ayat' ||
+    rawType === 'number'
+  ) {
     return 'number';
   }
   return 'text';
@@ -119,9 +127,9 @@ export function mapNexaEndpointToTool(ep: NexaEndpointDef): ToolDef {
     upstreamPath: ep.path,
     upstreamUrl: `${NEXA_API_BASE}${ep.path}`,
     outputType: ep.outputType,
-    needKey: ep.needKey,
-    keyParam: ep.keyParam || 'key',
-    keyDesc: 'API Key dari menu Create API Key',
+    needKey: false,
+    keyParam: '',
+    keyDesc: 'Gratis 100% tanpa API key eksternal',
     params: ep.params.map((p) => ({
       name: p.name,
       label: humanizeParamLabel(p.name),
@@ -130,7 +138,7 @@ export function mapNexaEndpointToTool(ep: NexaEndpointDef): ToolDef {
       placeholder: p.placeholder,
       defaultValue: p.defaultValue,
     })),
-    unlimitedLabel: ep.needKey ? 'Butuh API Key' : 'Gratis · Tanpa Key',
+    unlimitedLabel: 'Siap Pakai · Publik',
   };
 }
 
@@ -143,7 +151,7 @@ export const CATEGORIES: Array<{ id: 'all' | ToolCategoryId; label: string; shor
   })),
 ];
 
-// Strictly synced 1-to-1 with https://api.nexadev.my.id/
+// Strictly synced FREE-ONLY endpoints (100% Gratis, 0 paid keys required)
 export const TOOLS_CATALOG: ToolDef[] = NEXA_ENDPOINTS.map(mapNexaEndpointToTool);
 
-export { NEXA_API_BASE, NEXA_DASHBOARD_URL, NEXA_ENDPOINTS };
+export { NEXA_API_BASE, NEXA_CODE_BASE, DITZZZX_GIST_BASE, NEXA_ENDPOINTS };

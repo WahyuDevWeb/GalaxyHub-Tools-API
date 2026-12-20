@@ -5,33 +5,25 @@ import {
   Bot,
   Check,
   CheckCircle2,
-  Coins,
   Copy,
-  KeyRound,
   Loader2,
   Play,
   RefreshCw,
-  Server,
   ShieldAlert,
   Square,
+  Zap,
 } from 'lucide-react';
 import { TOOLS_CATALOG, type ToolDef } from '../data/toolsCatalog';
 import { auth } from '../firebase';
 
 interface ApiDocsViewProps {
   apiKey: string;
-  limitBalance: number;
-  totalLimitUsed: number;
-  isAdmin: boolean;
-  globalKeyReady: boolean;
   authHeader: string;
   onRegenerateKey: () => void;
-  onOpenTopUp: () => void;
-  onOpenAdminPanel: () => void;
   onOpenTool: (tool: ToolDef) => void;
 }
 
-type CheckState = 'idle' | 'checking' | 'ok' | 'need_key' | 'limit' | 'error';
+type CheckState = 'idle' | 'checking' | 'ok' | 'limit' | 'error';
 
 interface EndpointCheckResult {
   state: CheckState;
@@ -42,18 +34,11 @@ interface EndpointCheckResult {
 
 export function ApiDocsView({
   apiKey,
-  limitBalance,
-  totalLimitUsed,
-  isAdmin,
-  globalKeyReady,
   authHeader,
   onRegenerateKey,
-  onOpenTopUp,
-  onOpenAdminPanel,
   onOpenTool,
 }: ApiDocsViewProps) {
   const [copied, setCopied] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'free' | 'key'>('all');
   const [results, setResults] = useState<Record<string, EndpointCheckResult>>({});
   const [isCheckingAll, setIsCheckingAll] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -61,19 +46,13 @@ export function ApiDocsView({
     checkedAt: string;
     total: number;
     ok: number;
-    needKey: number;
     limit: number;
     error: number;
   } | null>(null);
   const abortRef = useRef(false);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://your-app.vercel.app';
-
-  const apiEndpoints = TOOLS_CATALOG.filter((t) => {
-    if (filter === 'free') return !t.needKey;
-    if (filter === 'key') return t.needKey;
-    return true;
-  });
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://your-app.vercel.app';
 
   const handleCopyKey = () => {
     navigator.clipboard?.writeText(apiKey).catch(() => {});
@@ -102,15 +81,12 @@ export function ApiDocsView({
   const probeEndpoint = async (ep: ToolDef, retryCount = 0): Promise<EndpointCheckResult> => {
     const qs = new URLSearchParams();
     qs.set('id', ep.id);
-    // probe=1 verifies reachability & default key acceptance WITHOUT consuming limit quota!
     qs.set('probe', '1');
-    if (!ep.needKey) {
-      ep.params.forEach((p) => {
-        if (p.defaultValue !== undefined && p.defaultValue !== '') {
-          qs.set(p.name, p.defaultValue);
-        }
-      });
-    }
+    ep.params.forEach((p) => {
+      if (p.defaultValue !== undefined && p.defaultValue !== '') {
+        qs.set(p.name, p.defaultValue);
+      }
+    });
 
     const t0 = performance.now();
     try {
@@ -123,26 +99,21 @@ export function ApiDocsView({
       const elapsed = Math.round(performance.now() - t0);
       const payload = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
 
-      // Auto-retry once on HTTP 429 rate-limit to prevent burst false-negatives
-      if ((resp.status === 429 || payload?.code === 'RATE_LIMIT') && retryCount < 1 && !abortRef.current) {
+      if (
+        (resp.status === 429 || payload?.code === 'RATE_LIMIT') &&
+        retryCount < 1 &&
+        !abortRef.current
+      ) {
         await sleep(1500);
         return probeEndpoint(ep, retryCount + 1);
       }
 
-      if (payload?.code === 'NEXA_KEY_REQUIRED') {
-        return {
-          state: 'need_key',
-          httpStatus: resp.status,
-          latencyMs: elapsed,
-          message: String(payload.error || 'Menunggu API Key Default dari Admin.'),
-        };
-      }
       if (resp.status === 429 || payload?.code === 'RATE_LIMIT') {
         return {
           state: 'limit',
           httpStatus: 429,
           latencyMs: elapsed,
-          message: String(payload?.error || 'Terkena batas rate-limit sementara server.'),
+          message: String(payload?.error || 'Rate-limit sementara server.'),
         };
       }
       if (!resp.ok || payload?.ok === false) {
@@ -157,7 +128,7 @@ export function ApiDocsView({
         state: 'ok',
         httpStatus: resp.status,
         latencyMs: Number(payload?.latencyMs ?? elapsed),
-        message: 'Tersambung & normal',
+        message: 'Normal & aktif',
       };
     } catch (err) {
       return {
@@ -174,7 +145,6 @@ export function ApiDocsView({
     setResults((prev) => ({ ...prev, [ep.id]: res }));
   };
 
-  // Sequential rate-limit-safe probe (concurrency = 1, 350ms gap, auto-retry on 429)
   const handleCheckAll = async () => {
     if (isCheckingAll) {
       abortRef.current = true;
@@ -185,7 +155,7 @@ export function ApiDocsView({
     setIsCheckingAll(true);
     setSummaryBanner(null);
 
-    const targets = [...apiEndpoints];
+    const targets = [...TOOLS_CATALOG];
     setProgress({ done: 0, total: targets.length });
     setResults((prev) => {
       const next = { ...prev };
@@ -210,12 +180,10 @@ export function ApiDocsView({
     }
 
     let ok = 0;
-    let needKey = 0;
     let limit = 0;
     let error = 0;
     collected.forEach((r) => {
       if (r.state === 'ok') ok += 1;
-      else if (r.state === 'need_key') needKey += 1;
       else if (r.state === 'limit') limit += 1;
       else if (r.state === 'error') error += 1;
     });
@@ -224,7 +192,6 @@ export function ApiDocsView({
       checkedAt: new Date().toLocaleTimeString('id-ID'),
       total: collected.size,
       ok,
-      needKey,
       limit,
       error,
     });
@@ -235,9 +202,7 @@ export function ApiDocsView({
     const r = results[ep.id];
     if (!r || r.state === 'idle') {
       return (
-        <span className="font-mono text-[11px] font-bold text-[#52504A]">
-          {ep.needKey ? (globalKeyReady ? 'Siap (Default)' : 'Menunggu Admin') : 'Siap Cek'}
-        </span>
+        <span className="font-mono text-[11px] font-semibold text-[#52504A]">Siap Cek</span>
       );
     }
     if (r.state === 'checking') {
@@ -253,17 +218,6 @@ export function ApiDocsView({
         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F7B53] text-white border border-[#0A0A0A] font-mono text-[11px] font-bold">
           <CheckCircle2 className="w-3 h-3" />
           <span>OK · {r.latencyMs ?? 0}ms</span>
-        </span>
-      );
-    }
-    if (r.state === 'need_key') {
-      return (
-        <span
-          title={r.message}
-          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECEAE3] text-[#0A0A0A] border-2 border-[#0A0A0A] font-mono text-[11px] font-bold"
-        >
-          <KeyRound className="w-3 h-3 text-[#D61F26]" />
-          <span>BUTUH KEY</span>
         </span>
       );
     }
@@ -291,34 +245,32 @@ export function ApiDocsView({
 
   return (
     <div className="space-y-8">
-      <div className="space-y-2">
-        <div className="inline-block manga-stamp px-2.5 py-0.5 text-[11px]">
-          GALAXYHUB REST API · {TOOLS_CATALOG.length} ENDPOINT
+      <div className="space-y-1.5 border-b-[3px] border-[#0A0A0A] pb-5">
+        <div className="font-mono text-xs font-bold text-[#D61F26]">
+          REST API Gratis · {TOOLS_CATALOG.length} Endpoint Tanpa Key Eksternal
         </div>
         <h2 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-          Dokumentasi Endpoint &amp; Limit Akun
+          Dokumentasi Endpoint &amp; Kode Bot
         </h2>
         <p className="text-sm text-[#52504A] max-w-2xl leading-relaxed font-medium">
-          Seluruh endpoint langsung siap dipakai menggunakan konfigurasi default Admin — Anda tidak perlu membuat API Key eksternal sendiri.
+          Seluruh endpoint yang ditampilkan bersifat 100% gratis tanpa berlangganan dan tanpa perlu API key berbayar.
         </p>
       </div>
 
-      {/* Two Clean Cards: Personal Bot Key + Limit Balance / Global Status */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Card 1: Personal GalaxyHub Bot API Key */}
+      {/* Two Clean Cards: Bot Key + Free Unlimited Access */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
                 <Bot className="w-4 h-4" />
-                <span>01 · API KEY BOT PRIBADI</span>
+                <span>01. API Key Bot Pribadi</span>
               </div>
-              <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#0A0A0A] text-white">
-                OTOMATIS AKTIF
-              </span>
+              <span className="font-mono text-[11px] text-[#0F7B53] font-bold">Aktif</span>
             </div>
             <p className="text-xs text-[#52504A] leading-relaxed">
-              Gunakan key pribadi ini pada skrip Bot WhatsApp / Telegram Anda untuk memanggil endpoint di <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
+              Opsional untuk autentikasi skrip Bot WhatsApp / Telegram Anda ke{' '}
+              <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
             </p>
             <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
               <code className="block font-mono text-xs font-bold text-[#0A0A0A] break-all">
@@ -333,7 +285,7 @@ export function ApiDocsView({
               className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Disalin' : 'Salin Key Bot'}</span>
+              <span>{copied ? 'Disalin' : 'Salin Key'}</span>
             </button>
             <button
               type="button"
@@ -341,97 +293,42 @@ export function ApiDocsView({
               className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Rotasi Key Bot</span>
+              <span>Rotasi Key</span>
             </button>
           </div>
         </div>
 
-        {/* Card 2: Limit Balance & Default Server API Status */}
-        <div className="manga-panel screentone-light p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-3 bg-[#FFFFFF] border-2 border-[#0A0A0A] p-4 shadow-[3px_3px_0px_#0A0A0A]">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
-                <Server className="w-4 h-4 text-[#D61F26]" />
-                <span>02 · LIMIT &amp; SERVER DEFAULT</span>
-              </div>
-              <span
-                className={`font-mono text-[10px] font-bold px-2 py-0.5 border border-[#0A0A0A] ${
-                  globalKeyReady
-                    ? 'bg-[#0F7B53] text-white'
-                    : 'bg-[#ECEAE3] text-[#D61F26]'
-                }`}
-              >
-                {globalKeyReady ? 'API DEFAULT AKTIF' : 'MENUNGGU ADMIN'}
-              </span>
+        <div className="manga-panel bg-[#0A0A0A] text-[#FAF8F3] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#19C37D]">
+              <Zap className="w-4 h-4" />
+              <span>02. Akses Penuh Tanpa Biaya</span>
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-[#FAF8F3] border border-[#0A0A0A] px-3 py-2">
-                <div className="font-mono text-[10px] text-[#52504A] font-bold">SISA LIMIT</div>
-                <div className="font-mono text-xl font-bold text-[#0F7B53] tabular-nums">
-                  {isAdmin ? '∞' : limitBalance.toLocaleString('id-ID')}
-                </div>
-              </div>
-              <div className="bg-[#FAF8F3] border border-[#0A0A0A] px-3 py-2">
-                <div className="font-mono text-[10px] text-[#52504A] font-bold">TERPAKAI</div>
-                <div className="font-mono text-xl font-bold text-[#0A0A0A] tabular-nums">
-                  {totalLimitUsed.toLocaleString('id-ID')}
-                </div>
-              </div>
+            <div className="font-display text-2xl sm:text-3xl text-white">
+              Siap Pakai · Langsung Jalan
             </div>
+            <p className="text-xs text-[#DCDAD2] leading-relaxed">
+              Semua endpoint yang membutuhkan key berbayar sudah disaring keluar. Seluruh fitur web dapat langsung dijalankan bebas tanpa TopUp maupun kuota.
+            </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!isAdmin && (
-              <button
-                type="button"
-                onClick={onOpenTopUp}
-                className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Coins className="w-3.5 h-3.5" />
-                <span>TopUp Limit</span>
-              </button>
-            )}
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={onOpenAdminPanel}
-                className="manga-btn-ink px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>Kelola Key Default (Admin)</span>
-              </button>
-            )}
+          <div className="pt-2 border-t border-white/15 font-mono text-[11px] text-[#DCDAD2] flex flex-wrap gap-x-4 gap-y-1">
+            <span>{TOOLS_CATALOG.length} Endpoint Gratis</span>
+            <span>·</span>
+            <span>0 Endpoint Berbayar</span>
           </div>
         </div>
       </div>
 
-      {/* Filter + Rate-Limit-Safe Check All */}
+      {/* Rate-Limit-Safe Check All */}
       <div className="space-y-2">
         <div className="flex items-center gap-2.5 flex-wrap">
-          {[
-            { id: 'all', label: `Semua (${TOOLS_CATALOG.length})` },
-            { id: 'free', label: `Gratis (${TOOLS_CATALOG.filter((t) => !t.needKey).length})` },
-            { id: 'key', label: `Server Key (${TOOLS_CATALOG.filter((t) => t.needKey).length})` },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              disabled={isCheckingAll}
-              onClick={() => setFilter(item.id as 'all' | 'free' | 'key')}
-              className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-                filter === item.id ? 'manga-btn-ink' : 'manga-btn-paper'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-
           <button
             type="button"
             onClick={handleCheckAll}
-            className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
-              isCheckingAll ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]' : 'manga-btn-crimson'
+            className={`px-5 py-2.5 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
+              isCheckingAll
+                ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]'
+                : 'manga-btn-crimson'
             }`}
           >
             {isCheckingAll ? (
@@ -442,13 +339,13 @@ export function ApiDocsView({
             ) : (
               <>
                 <Activity className="w-3.5 h-3.5" />
-                <span>Cek Semua Endpoint</span>
+                <span>Cek Semua Endpoint ({TOOLS_CATALOG.length})</span>
               </>
             )}
           </button>
         </div>
         <p className="font-mono text-[11px] text-[#52504A]">
-          * Pengecekan berjalan berurutan dengan jeda aman anti rate-limit &amp; auto-retry 1x jika HTTP 429. Tidak memakan saldo limit Anda (0 limit).
+          Pengecekan berjalan berurutan dengan jeda aman anti rate-limit dan auto-retry 1x jika HTTP 429.
         </p>
       </div>
 
@@ -459,7 +356,7 @@ export function ApiDocsView({
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="font-display text-base sm:text-lg text-[#0A0A0A]">
-              Hasil Pemeriksaan {summaryBanner.total} Endpoint
+              Hasil Pemeriksaan {summaryBanner.total} Endpoint Gratis
             </div>
             <span className="font-mono text-[11px] text-[#52504A]">
               Dicek pukul {summaryBanner.checkedAt}
@@ -469,9 +366,6 @@ export function ApiDocsView({
             <span className="px-2.5 py-1 bg-[#0F7B53] text-white border border-[#0A0A0A]">
               OK: {summaryBanner.ok}
             </span>
-            <span className="px-2.5 py-1 bg-[#ECEAE3] text-[#0A0A0A] border border-[#0A0A0A]">
-              Butuh Key: {summaryBanner.needKey}
-            </span>
             <span className="px-2.5 py-1 bg-[#F2EFE8] text-[#0A0A0A] border border-[#D61F26]">
               Limit: {summaryBanner.limit}
             </span>
@@ -479,11 +373,6 @@ export function ApiDocsView({
               Error: {summaryBanner.error}
             </span>
           </div>
-          {(summaryBanner.limit > 0 || summaryBanner.error > 0) && (
-            <p className="text-xs text-[#52504A] leading-relaxed">
-              Catatan: Endpoint berstatus <strong>ERROR</strong> / <strong>LIMIT</strong> bisa disebabkan oleh server pihak ketiga sedang sibuk/gangguan atau rate-limit sementara. Klik tombol <strong>Cek</strong> per baris untuk menguji ulang.
-            </p>
-          )}
         </div>
       )}
 
@@ -501,7 +390,7 @@ export function ApiDocsView({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#0A0A0A]/15 bg-[#FFFFFF]">
-              {apiEndpoints.map((ep) => {
+              {TOOLS_CATALOG.map((ep) => {
                 const rowResult = results[ep.id];
                 return (
                   <tr key={ep.id} className="hover:bg-[#F2EFE8] transition-colors">
@@ -513,11 +402,13 @@ export function ApiDocsView({
                     </td>
                     <td className="py-3 px-4 font-bold text-[#0A0A0A]">
                       <div>{ep.name}</div>
-                      {rowResult && (rowResult.state === 'error' || rowResult.state === 'limit' || rowResult.state === 'need_key') && rowResult.message && (
-                        <div className="font-mono text-[10px] font-normal text-[#D61F26] max-w-[260px] truncate mt-0.5">
-                          {rowResult.message}
-                        </div>
-                      )}
+                      {rowResult &&
+                        (rowResult.state === 'error' || rowResult.state === 'limit') &&
+                        rowResult.message && (
+                          <div className="font-mono text-[10px] font-normal text-[#D61F26] max-w-[260px] truncate mt-0.5">
+                            {rowResult.message}
+                          </div>
+                        )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">{renderBadge(ep)}</td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -528,7 +419,11 @@ export function ApiDocsView({
                           disabled={rowResult?.state === 'checking'}
                           className="manga-btn-paper px-2.5 py-1 text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
-                          <RefreshCw className={`w-3 h-3 ${rowResult?.state === 'checking' ? 'animate-spin' : ''}`} />
+                          <RefreshCw
+                            className={`w-3 h-3 ${
+                              rowResult?.state === 'checking' ? 'animate-spin' : ''
+                            }`}
+                          />
                           <span>Cek</span>
                         </button>
                         <button

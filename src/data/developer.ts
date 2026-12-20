@@ -1,5 +1,8 @@
 export const ASSETS = {
   comicAuthPoster: '/src/assets/images/manga_cover_poster_1797707471076.jpg',
+  mangaEntryMonograph: '/src/assets/images/manga_entry_monograph_1797762495789.jpg',
+  mangaCoderHero: '/src/assets/images/manga_coder_hero_1797764325250.jpg',
+  mangaCreatorDesk: '/src/assets/images/manga_creator_desk_1797762498314.jpg',
   developerAvatar: 'https://files.catbox.moe/95o9fj.jpg',
   developerAvatarFallback: '/src/assets/images/comic_wahyu_avatar_1797704589671.jpg',
   defaultVideoBg: '/bg.mp4',

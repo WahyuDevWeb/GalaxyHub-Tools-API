@@ -2,15 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   CheckCircle2,
-  Coins,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  KeyRound,
   Loader2,
   MessageSquare,
   RefreshCw,
-  Save,
   Search,
   Send,
   ShieldCheck,
@@ -22,18 +16,8 @@ import {
 interface AdminStats {
   totalUsers: number;
   onlineUsers: number;
-  upstreamLimitTotal: number;
-  upstreamLimitUsed: number;
-  upstreamLimitRemaining: number;
-  totalUserLimitsDistributed: number;
-  totalUserLimitsUsed: number;
-  defaultSignupLimit: number;
-  globalKeyConfigured: boolean;
-  globalApiKey: string;
-  topupDashboardUrl: string;
   unreadAdminChats: number;
   unreadAdminNotifs: number;
-  updatedAt: string;
 }
 
 interface AdminUserRow {
@@ -43,29 +27,20 @@ interface AdminUserRow {
   provider: 'email-otp' | 'google';
   isAdmin: boolean;
   passwordStatus: 'protected' | 'google' | 'unset';
-  limitBalance: number;
-  totalLimitUsed: number;
   totalRequests: number;
   channelJoined: boolean;
-  apiKey: string;
   online: boolean;
   createdAt: string;
 }
 
 interface AdminDashboardViewProps {
   authHeader: string;
-  preselectedLimitEmail?: string | null;
-  onClearPreselectedLimit?: () => void;
   onOpenChatWithUser: (email: string) => void;
-  onGlobalConfigSaved: () => void;
 }
 
 export function AdminDashboardView({
   authHeader,
-  preselectedLimitEmail,
-  onClearPreselectedLimit,
   onOpenChatWithUser,
-  onGlobalConfigSaved,
 }: AdminDashboardViewProps) {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -74,31 +49,14 @@ export function AdminDashboardView({
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
 
-  // Global Config Form
-  const [globalKeyInput, setGlobalKeyInput] = useState('');
-  const [showGlobalKey, setShowGlobalKey] = useState(false);
-  const [upstreamTotalInput, setUpstreamTotalInput] = useState('');
-  const [addUpstreamInput, setAddUpstreamInput] = useState('');
-  const [defaultSignupInput, setDefaultSignupInput] = useState('');
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [testingKey, setTestingKey] = useState(false);
-
-  // Add Limit Dialog State
-  const [limitTarget, setLimitTarget] = useState<AdminUserRow | null>(null);
-  const [limitAmount, setLimitAmount] = useState('500');
-  const [limitMode, setLimitMode] = useState<'add' | 'set'>('add');
-  const [limitNote, setLimitNote] = useState('');
-  const [savingLimit, setSavingLimit] = useState(false);
-
-  // Notification Dialog State
+  // Notification Modal
   const [notifTarget, setNotifTarget] = useState<string>('all');
   const [notifTitle, setNotifTitle] = useState('');
   const [notifBody, setNotifBody] = useState('');
-  const [notifType, setNotifType] = useState<'topup' | 'system'>('topup');
   const [sendingNotif, setSendingNotif] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
-  // Delete Confirm State
+  // Delete Confirm Modal
   const [deleteTargetEmail, setDeleteTargetEmail] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -124,11 +82,6 @@ export function AdminDashboardView({
         setError('');
         setStats(data.stats as AdminStats);
         setUsers((data.users || []) as AdminUserRow[]);
-        if (!silent) {
-          setGlobalKeyInput(data.stats?.globalApiKey || '');
-          setUpstreamTotalInput(String(data.stats?.upstreamLimitTotal ?? 0));
-          setDefaultSignupInput(String(data.stats?.defaultSignupLimit ?? 50));
-        }
       } catch {
         setError('Gagal terhubung ke server Admin.');
       } finally {
@@ -148,134 +101,6 @@ export function AdminDashboardView({
     return () => window.clearInterval(timer);
   }, [loadOverview]);
 
-  useEffect(() => {
-    if (!preselectedLimitEmail || users.length === 0) return;
-    const match = users.find((u) => u.email.toLowerCase() === preselectedLimitEmail.toLowerCase());
-    if (match) {
-      setLimitTarget(match);
-      setLimitMode('add');
-      setLimitAmount('500');
-      setLimitNote('');
-      onClearPreselectedLimit?.();
-    }
-  }, [preselectedLimitEmail, users, onClearPreselectedLimit]);
-
-  const handleSaveGlobalConfig = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingConfig(true);
-    setBanner(null);
-    try {
-      const payload: Record<string, unknown> = {
-        globalApiKey: globalKeyInput.trim(),
-        defaultSignupLimit: Math.max(0, Number(defaultSignupInput) || 0),
-      };
-      const addVal = Number(addUpstreamInput);
-      if (Number.isFinite(addVal) && addVal > 0) {
-        payload.addUpstreamLimit = Math.floor(addVal);
-      } else {
-        payload.upstreamLimitTotal = Math.max(0, Number(upstreamTotalInput) || 0);
-      }
-
-      const resp = await fetch('/api/admin/global-config', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          ...buildHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        setBanner({ type: 'err', text: data.error || 'Gagal menyimpan konfigurasi global.' });
-        return;
-      }
-      setAddUpstreamInput('');
-      setUpstreamTotalInput(String(data.globalConfig?.upstreamLimitTotal ?? upstreamTotalInput));
-      setBanner({
-        type: 'ok',
-        text: 'Konfigurasi API Key Default & Kuota Server berhasil disimpan. Semua user otomatis memakai key ini.',
-      });
-      await loadOverview(true);
-      onGlobalConfigSaved();
-    } catch {
-      setBanner({ type: 'err', text: 'Koneksi gagal saat menyimpan konfigurasi.' });
-    } finally {
-      setSavingConfig(false);
-    }
-  };
-
-  const handleTestGlobalKey = async () => {
-    if (!globalKeyInput.trim()) {
-      setBanner({ type: 'err', text: 'Masukkan API Key Default terlebih dahulu sebelum tes.' });
-      return;
-    }
-    setTestingKey(true);
-    setBanner(null);
-    try {
-      const resp = await fetch('/api/nexa/test-key', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          ...buildHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ nexaApiKey: globalKeyInput.trim() }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.ok === false) {
-        setBanner({ type: 'err', text: data.error || 'API Key ditolak oleh server.' });
-        return;
-      }
-      setBanner({ type: 'ok', text: data.message || 'API Key aktif & terhubung!' });
-    } catch {
-      setBanner({ type: 'err', text: 'Gagal menghubungi server pengujian.' });
-    } finally {
-      setTestingKey(false);
-    }
-  };
-
-  const handleSaveUserLimit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!limitTarget) return;
-    setSavingLimit(true);
-    setBanner(null);
-    try {
-      const resp = await fetch('/api/admin/users/limit', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          ...buildHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email: limitTarget.email,
-          amount: Math.max(0, Number(limitAmount) || 0),
-          mode: limitMode,
-          note: limitNote.trim(),
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        setBanner({ type: 'err', text: data.error || 'Gagal memperbarui limit user.' });
-        return;
-      }
-      setBanner({
-        type: 'ok',
-        text: `Limit ${limitTarget.name} berhasil diperbarui${
-          limitMode === 'add' ? ' & notifikasi pembelian berhasil dikirim otomatis!' : '.'
-        }`,
-      });
-      setLimitTarget(null);
-      setLimitNote('');
-      await loadOverview(true);
-    } catch {
-      setBanner({ type: 'err', text: 'Koneksi gagal saat mengubah limit user.' });
-    } finally {
-      setSavingLimit(false);
-    }
-  };
-
   const handleSendNotification = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!notifTitle.trim() || !notifBody.trim()) return;
@@ -293,7 +118,7 @@ export function AdminDashboardView({
           email: notifTarget,
           title: notifTitle.trim(),
           body: notifBody.trim(),
-          type: notifType,
+          type: 'system',
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -303,7 +128,7 @@ export function AdminDashboardView({
       }
       setBanner({
         type: 'ok',
-        text: `Notifikasi berhasil dikirim ke ${data.sent ?? 1} user!`,
+        text: `Notifikasi berhasil dikirim ke ${data.sent ?? 1} user.`,
       });
       setNotifOpen(false);
       setNotifTitle('');
@@ -353,7 +178,7 @@ export function AdminDashboardView({
     return (
       <div className="manga-panel p-12 text-center font-mono text-sm font-bold text-[#0A0A0A] flex items-center justify-center gap-2">
         <Loader2 className="w-5 h-5 animate-spin text-[#D61F26]" />
-        <span>Memuat Control Panel Admin...</span>
+        <span>Memuat Panel Admin...</span>
       </div>
     );
   }
@@ -377,17 +202,17 @@ export function AdminDashboardView({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 manga-stamp px-2.5 py-0.5 text-[11px]">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>OWNER FULL ACCESS</span>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#D61F26]">
+            <ShieldCheck className="w-4 h-4" />
+            <span>Panel Pemilik · Versi Gratis Penuh</span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-            Dashboard Admin &amp; Kontrol Limit
+            Manajemen User &amp; Notifikasi
           </h1>
           <p className="text-sm text-[#52504A] font-medium max-w-2xl">
-            Kelola API Key Default seluruh user, pantau total limit real-time, tambah saldo limit user, kirim notifikasi pembelian, dan balas Live Chat.
+            Pantau pengguna terdaftar, status online, kirim pengumuman broadcast, dan balas pesan Live Chat langsung.
           </p>
         </div>
 
@@ -396,7 +221,6 @@ export function AdminDashboardView({
             type="button"
             onClick={() => {
               setNotifTarget('all');
-              setNotifType('system');
               setNotifOpen(true);
             }}
             className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
@@ -415,7 +239,6 @@ export function AdminDashboardView({
         </div>
       </div>
 
-      {/* Feedback Banner */}
       {banner && (
         <div
           role="alert"
@@ -437,199 +260,26 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* Real-time KPI Strip */}
+      {/* Clean KPI Strip */}
       {stats && (
-        <section className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            {
-              label: 'Total Limit Server',
-              value: stats.upstreamLimitTotal.toLocaleString('id-ID'),
-              color: 'text-[#0A0A0A]',
-            },
-            {
-              label: 'Sisa Limit Server',
-              value: stats.upstreamLimitRemaining.toLocaleString('id-ID'),
-              color: stats.upstreamLimitRemaining > 0 ? 'text-[#0F7B53]' : 'text-[#D61F26]',
-            },
-            {
-              label: 'Total Dipakai Web',
-              value: stats.upstreamLimitUsed.toLocaleString('id-ID'),
-              color: 'text-[#D61F26]',
-            },
-            {
-              label: 'Saldo User Total',
-              value: stats.totalUserLimitsDistributed.toLocaleString('id-ID'),
-              color: 'text-[#0A0A0A]',
-            },
-            {
-              label: 'Online / Total User',
-              value: `${stats.onlineUsers} / ${stats.totalUsers}`,
-              color: 'text-[#0F7B53]',
-            },
+            { label: 'Total User Terdaftar', value: String(stats.totalUsers), color: 'text-[#0A0A0A]' },
+            { label: 'User Online Sekarang', value: String(stats.onlineUsers), color: 'text-[#0F7B53]' },
             {
               label: 'Chat Belum Dibaca',
               value: String(stats.unreadAdminChats),
               color: stats.unreadAdminChats > 0 ? 'text-[#D61F26]' : 'text-[#0A0A0A]',
             },
+            { label: 'Notif Admin Baru', value: String(stats.unreadAdminNotifs), color: 'text-[#0A0A0A]' },
           ].map((item) => (
-            <div
-              key={item.label}
-              className="manga-panel p-4 flex flex-col justify-between gap-1.5"
-            >
-              <span className="font-mono text-[10px] font-bold text-[#52504A] uppercase">
-                {item.label}
-              </span>
-              <span className={`font-mono text-2xl font-bold tabular-nums ${item.color}`}>
+            <div key={item.label} className="manga-panel p-5 flex flex-col justify-between gap-1.5">
+              <span className="font-mono text-[11px] font-bold text-[#52504A]">{item.label}</span>
+              <span className={`font-mono text-3xl font-bold tabular-nums ${item.color}`}>
                 {item.value}
               </span>
             </div>
           ))}
-        </section>
-      )}
-
-      {/* Global API Key & Server Limit Card */}
-      {stats && (
-        <section className="manga-panel p-5 sm:p-6 space-y-5 bg-[#FFFFFF]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-[#0A0A0A] pb-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 font-display text-lg text-[#0A0A0A]">
-                <KeyRound className="w-5 h-5 text-[#D61F26]" />
-                <span>API Key Default Global &amp; TopUp Limit Server</span>
-              </div>
-              <p className="text-xs text-[#52504A] font-medium">
-                Semua user yang mendaftar otomatis memakai 1 API Key ini (tanpa perlu generate sendiri). Jika key diganti di dashboard penyedia, perbarui di sini.
-              </p>
-            </div>
-
-            <a
-              href={stats.topupDashboardUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap shrink-0"
-            >
-              <Coins className="w-4 h-4" />
-              <span>TopUp Limit Server</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
-
-          <form onSubmit={handleSaveGlobalConfig} className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-6 space-y-1">
-              <label
-                htmlFor="admin-global-key"
-                className="font-mono text-[11px] font-bold text-[#0A0A0A] flex items-center justify-between"
-              >
-                <span>API KEY DEFAULT SERVER</span>
-                <span
-                  className={`px-1.5 py-0.5 text-[10px] border border-[#0A0A0A] ${
-                    stats.globalKeyConfigured
-                      ? 'bg-[#0F7B53] text-white'
-                      : 'bg-[#ECEAE3] text-[#D61F26]'
-                  }`}
-                >
-                  {stats.globalKeyConfigured ? 'AKTIF' : 'BELUM DISET'}
-                </span>
-              </label>
-              <div className="relative">
-                <input
-                  id="admin-global-key"
-                  type={showGlobalKey ? 'text' : 'password'}
-                  value={globalKeyInput}
-                  onChange={(e) => setGlobalKeyInput(e.target.value)}
-                  placeholder="Tempel API Key aktif dari dashboard penyedia..."
-                  className="manga-input w-full pl-3.5 pr-11 py-2.5 text-sm font-mono font-bold"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowGlobalKey((s) => !s)}
-                  aria-label={showGlobalKey ? 'Sembunyikan API Key' : 'Lihat API Key'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#0A0A0A] cursor-pointer"
-                >
-                  {showGlobalKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-2 space-y-1">
-              <label
-                htmlFor="admin-upstream-total"
-                className="font-mono text-[11px] font-bold text-[#0A0A0A] block"
-              >
-                SET TOTAL LIMIT
-              </label>
-              <input
-                id="admin-upstream-total"
-                type="number"
-                min={0}
-                value={upstreamTotalInput}
-                onChange={(e) => setUpstreamTotalInput(e.target.value)}
-                className="manga-input w-full px-3 py-2.5 text-sm font-mono font-bold"
-              />
-            </div>
-
-            <div className="lg:col-span-2 space-y-1">
-              <label
-                htmlFor="admin-add-upstream"
-                className="font-mono text-[11px] font-bold text-[#0F7B53] block"
-              >
-                + TAMBAH LIMIT
-              </label>
-              <input
-                id="admin-add-upstream"
-                type="number"
-                min={0}
-                value={addUpstreamInput}
-                onChange={(e) => setAddUpstreamInput(e.target.value)}
-                placeholder="Mis: 5000"
-                className="manga-input w-full px-3 py-2.5 text-sm font-mono font-bold"
-              />
-            </div>
-
-            <div className="lg:col-span-2 space-y-1">
-              <label
-                htmlFor="admin-default-signup"
-                className="font-mono text-[11px] font-bold text-[#0A0A0A] block"
-              >
-                LIMIT USER BARU
-              </label>
-              <input
-                id="admin-default-signup"
-                type="number"
-                min={0}
-                value={defaultSignupInput}
-                onChange={(e) => setDefaultSignupInput(e.target.value)}
-                className="manga-input w-full px-3 py-2.5 text-sm font-mono font-bold"
-              />
-            </div>
-
-            <div className="lg:col-span-12 flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="submit"
-                disabled={savingConfig}
-                className="manga-btn-ink px-5 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {savingConfig ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Save className="w-4 h-4" />
-                )}
-                <span>Simpan Konfigurasi Global</span>
-              </button>
-              <button
-                type="button"
-                disabled={testingKey}
-                onClick={handleTestGlobalKey}
-                className="manga-btn-paper px-5 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {testingKey ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 text-[#0F7B53]" />
-                )}
-                <span>Tes Koneksi Key (Gratis)</span>
-              </button>
-            </div>
-          </form>
         </section>
       )}
 
@@ -659,9 +309,9 @@ export function AdminDashboardView({
                 <tr>
                   <th className="py-3 px-4 text-left font-bold">USER &amp; EMAIL</th>
                   <th className="py-3 px-4 text-left font-bold">AUTH / SANDI</th>
-                  <th className="py-3 px-4 text-left font-bold">SISA / DIPAKAI</th>
+                  <th className="py-3 px-4 text-left font-bold">TOTAL REQUEST</th>
                   <th className="py-3 px-4 text-left font-bold">SALURAN</th>
-                  <th className="py-3 px-4 text-right font-bold">AKSI ADMIN</th>
+                  <th className="py-3 px-4 text-right font-bold">AKSI</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#0A0A0A]/15 bg-[#FFFFFF]">
@@ -688,63 +338,32 @@ export function AdminDashboardView({
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 border border-[#0A0A0A] bg-[#ECEAE3] text-[#0A0A0A]">
-                        {u.passwordStatus === 'protected'
-                          ? 'Terenkripsi (scrypt)'
-                          : u.passwordStatus === 'google'
-                          ? 'Google OAuth'
-                          : 'Belum Diset'}
-                      </span>
+                    <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-[#35332E]">
+                      {u.passwordStatus === 'protected'
+                        ? 'Terenkripsi (scrypt)'
+                        : u.passwordStatus === 'google'
+                        ? 'Google OAuth'
+                        : 'Belum Diset'}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap font-mono font-bold tabular-nums">
-                      <span className="text-[#0F7B53]">
-                        {u.isAdmin ? '∞' : u.limitBalance.toLocaleString('id-ID')}
-                      </span>
-                      <span className="text-[#9E9B93]"> / </span>
-                      <span className="text-[#52504A]">
-                        {u.totalLimitUsed.toLocaleString('id-ID')}
-                      </span>
+                    <td className="py-3 px-4 whitespace-nowrap font-mono font-bold tabular-nums text-[#0A0A0A]">
+                      {u.totalRequests.toLocaleString('id-ID')}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span
-                        className={`font-mono text-[10px] font-bold px-2 py-0.5 border border-[#0A0A0A] ${
-                          u.channelJoined
-                            ? 'bg-[#0F7B53] text-white'
-                            : 'bg-[#FDECEC] text-[#D61F26]'
-                        }`}
-                      >
-                        {u.channelJoined ? 'BERGABUNG' : 'BELUM'}
+                    <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] font-bold">
+                      <span className={u.channelJoined ? 'text-[#0F7B53]' : 'text-[#D61F26]'}>
+                        {u.channelJoined ? 'Bergabung' : 'Belum'}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        {!u.isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLimitTarget(u);
-                              setLimitMode('add');
-                              setLimitAmount('500');
-                              setLimitNote('');
-                            }}
-                            className="px-2.5 py-1.5 bg-[#0F7B53] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Coins className="w-3 h-3" />
-                            <span>+ Limit</span>
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => {
                             setNotifTarget(u.email);
-                            setNotifType('topup');
-                            setNotifTitle('Pembelian Limit Berhasil!');
-                            setNotifBody(`Halo ${u.name}, pesanan limit Anda telah diproses oleh Admin.`);
+                            setNotifTitle('Info dari Admin GalaxyHub');
+                            setNotifBody(`Halo ${u.name}, `);
                             setNotifOpen(true);
                           }}
                           className="px-2.5 py-1.5 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#ECEAE3]"
-                          title="Kirim Notifikasi"
                         >
                           <Bell className="w-3 h-3" />
                           <span>Notif</span>
@@ -753,7 +372,6 @@ export function AdminDashboardView({
                           type="button"
                           onClick={() => onOpenChatWithUser(u.email)}
                           className="px-2.5 py-1.5 bg-[#0A0A0A] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          title="Buka Live Chat dengan User"
                         >
                           <MessageSquare className="w-3 h-3" />
                           <span>Chat</span>
@@ -778,97 +396,7 @@ export function AdminDashboardView({
         </div>
       </section>
 
-      {/* Add/Set User Limit Modal */}
-      {limitTarget && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setLimitTarget(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md manga-panel bg-[#FAF8F3] overflow-hidden"
-          >
-            <div className="bg-[#0A0A0A] text-white px-5 py-3.5 flex items-center justify-between">
-              <div className="font-display text-base">Atur Limit · {limitTarget.name}</div>
-              <button
-                type="button"
-                onClick={() => setLimitTarget(null)}
-                className="p-1 text-white/80 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveUserLimit} className="p-5 space-y-4">
-              <div className="font-mono text-xs text-[#52504A] bg-white border-2 border-[#0A0A0A] p-3">
-                <div>{limitTarget.email}</div>
-                <div className="font-bold text-[#0F7B53] mt-1">
-                  Sisa sekarang: {limitTarget.limitBalance.toLocaleString('id-ID')} Limit
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setLimitMode('add')}
-                  className={`py-2 text-xs font-bold border-2 border-[#0A0A0A] cursor-pointer ${
-                    limitMode === 'add' ? 'bg-[#0F7B53] text-white' : 'bg-white text-[#0A0A0A]'
-                  }`}
-                >
-                  Tambah (+ Limit)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLimitMode('set')}
-                  className={`py-2 text-xs font-bold border-2 border-[#0A0A0A] cursor-pointer ${
-                    limitMode === 'set' ? 'bg-[#0A0A0A] text-white' : 'bg-white text-[#0A0A0A]'
-                  }`}
-                >
-                  Set Saldo Pasti
-                </button>
-              </div>
-              <div className="space-y-1">
-                <label className="font-mono text-[11px] font-bold text-[#0A0A0A] block">
-                  JUMLAH LIMIT
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={limitAmount}
-                  onChange={(e) => setLimitAmount(e.target.value)}
-                  className="manga-input w-full px-3 py-2 text-sm font-mono font-bold"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-mono text-[11px] font-bold text-[#0A0A0A] block">
-                  CATATAN NOTIFIKASI (OTOMATIS DIKIRIM)
-                </label>
-                <input
-                  type="text"
-                  value={limitNote}
-                  onChange={(e) => setLimitNote(e.target.value)}
-                  placeholder="Mis: Terima kasih telah membeli paket Pro!"
-                  className="manga-input w-full px-3 py-2 text-xs font-medium"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={savingLimit}
-                className="w-full manga-btn-crimson py-2.5 text-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {savingLimit ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4" />
-                )}
-                <span>Simpan &amp; Kirim Notifikasi User</span>
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Send Custom Notification Modal */}
+      {/* Send Notification Modal */}
       {notifOpen && (
         <div
           className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-4"
@@ -882,7 +410,7 @@ export function AdminDashboardView({
           >
             <div className="bg-[#0A0A0A] text-white px-5 py-3.5 flex items-center justify-between">
               <div className="font-display text-base">
-                {notifTarget === 'all' ? 'Broadcast Semua User' : `Kirim Notifikasi`}
+                {notifTarget === 'all' ? 'Broadcast Semua User' : 'Kirim Notifikasi'}
               </div>
               <button
                 type="button"
@@ -894,34 +422,17 @@ export function AdminDashboardView({
             </div>
             <form onSubmit={handleSendNotification} className="p-5 space-y-4">
               <div className="font-mono text-[11px] font-bold text-[#52504A]">
-                Target: <span className="text-[#0A0A0A]">{notifTarget === 'all' ? 'Semua User Terdaftar' : notifTarget}</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNotifType('topup')}
-                  className={`py-1.5 text-xs font-bold border-2 border-[#0A0A0A] cursor-pointer ${
-                    notifType === 'topup' ? 'bg-[#0F7B53] text-white' : 'bg-white text-[#0A0A0A]'
-                  }`}
-                >
-                  Notif Pembelian
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotifType('system')}
-                  className={`py-1.5 text-xs font-bold border-2 border-[#0A0A0A] cursor-pointer ${
-                    notifType === 'system' ? 'bg-[#0A0A0A] text-white' : 'bg-white text-[#0A0A0A]'
-                  }`}
-                >
-                  Pengumuman
-                </button>
+                Target:{' '}
+                <span className="text-[#0A0A0A]">
+                  {notifTarget === 'all' ? 'Semua User Terdaftar' : notifTarget}
+                </span>
               </div>
               <input
                 type="text"
                 required
                 value={notifTitle}
                 onChange={(e) => setNotifTitle(e.target.value)}
-                placeholder="Judul notifikasi..."
+                placeholder="Judul pengumuman..."
                 className="manga-input w-full px-3 py-2 text-sm font-bold"
               />
               <textarea
@@ -949,7 +460,7 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* Confirm Delete User Modal */}
+      {/* Delete Confirm Modal */}
       {deleteTargetEmail && (
         <div
           className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-4"
@@ -963,7 +474,7 @@ export function AdminDashboardView({
           >
             <div className="font-display text-lg text-[#D61F26]">Hapus Akun Permanen?</div>
             <p className="text-xs text-[#35332E] leading-relaxed">
-              Akun <strong>{deleteTargetEmail}</strong> beserta seluruh saldo limit dan key bot-nya akan dihapus permanen.
+              Akun <strong>{deleteTargetEmail}</strong> beserta seluruh datanya akan dihapus permanen.
             </p>
             <div className="flex items-center justify-end gap-2">
               <button

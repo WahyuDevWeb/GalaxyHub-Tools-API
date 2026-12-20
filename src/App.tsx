@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowUpRight,
   Bookmark,
-  Coins,
   ExternalLink,
   LogOut,
   Menu,
@@ -43,13 +42,13 @@ import { ChannelJoinGate } from './components/ChannelJoinGate';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { ToolRunnerModal } from './components/ToolRunnerModal';
 import { ApiDocsView } from './components/ApiDocsView';
+import { CodeSnippetsView } from './components/CodeSnippetsView';
 import { AboutDeveloperSection } from './components/AboutDeveloperSection';
 import { NotificationBell, type AppNotificationItem } from './components/NotificationBell';
-import { TopUpLimitModal } from './components/TopUpLimitModal';
 import { LiveChatDrawer } from './components/LiveChatDrawer';
 import { AdminDashboardView } from './components/AdminDashboardView';
 
-type AppView = 'overview' | 'tools' | 'api' | 'saved' | 'about' | 'admin';
+type AppView = 'overview' | 'tools' | 'snippets' | 'api' | 'saved' | 'about' | 'admin';
 
 const SESSION_TOKEN_STORAGE = 'gh_token';
 const SESSION_USER_STORAGE = 'gh_user_cache';
@@ -57,6 +56,7 @@ const SESSION_USER_STORAGE = 'gh_user_cache';
 const BASE_NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'tools', label: 'Tools' },
+  { id: 'snippets', label: 'Snippets' },
   { id: 'api', label: 'API Docs' },
   { id: 'saved', label: 'Saved' },
   { id: 'about', label: 'About' },
@@ -121,10 +121,8 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dotsMenuOpen, setDotsMenuOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [topUpOpen, setTopUpOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatTargetEmail, setChatTargetEmail] = useState<string>('');
-  const [preselectedLimitEmail, setPreselectedLimitEmail] = useState<string | null>(null);
   const dotsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -242,9 +240,6 @@ export default function App() {
           let serverRequests = 0;
           let serverIsAdmin = false;
           let serverRole: 'admin' | 'user' = 'user';
-          let serverLimitBalance = 50;
-          let serverTotalLimitUsed = 0;
-          let serverGlobalKeyReady = false;
           if (meResp.ok) {
             const meData = await meResp.json();
             if (meData?.user) {
@@ -254,9 +249,6 @@ export default function App() {
               serverRequests = Number(meData.user.totalRequests || 0);
               serverIsAdmin = Boolean(meData.user.isAdmin);
               serverRole = meData.user.role === 'admin' ? 'admin' : 'user';
-              serverLimitBalance = Number(meData.user.limitBalance ?? 50);
-              serverTotalLimitUsed = Number(meData.user.totalLimitUsed ?? 0);
-              serverGlobalKeyReady = Boolean(meData.user.globalKeyReady);
             }
           }
 
@@ -278,9 +270,6 @@ export default function App() {
             totalRequests: Math.max(profile.totalRequests, serverRequests),
             role: serverRole,
             isAdmin: serverIsAdmin,
-            limitBalance: serverLimitBalance,
-            totalLimitUsed: serverTotalLimitUsed,
-            globalKeyReady: serverGlobalKeyReady,
           };
           setSessionUser(nextUser);
           persistSessionLocally('', nextUser);
@@ -307,9 +296,6 @@ export default function App() {
             totalRequests: 0,
             role: 'user',
             isAdmin: false,
-            limitBalance: 50,
-            totalLimitUsed: 0,
-            globalKeyReady: false,
           });
         }
         if (active) setAuthReady(true);
@@ -346,9 +332,6 @@ export default function App() {
               channelJoined: Boolean(data.user.channelJoined || data.user.isAdmin),
               isAdmin: Boolean(data.user.isAdmin),
               role: data.user.role === 'admin' ? 'admin' : 'user',
-              limitBalance: Number(data.user.limitBalance ?? 50),
-              totalLimitUsed: Number(data.user.totalLimitUsed ?? 0),
-              globalKeyReady: Boolean(data.user.globalKeyReady),
             };
             setSessionUser(hydrated);
             persistSessionLocally(storedToken, hydrated);
@@ -478,33 +461,6 @@ export default function App() {
     [authHeader, fetchNotifications]
   );
 
-  const refreshMe = useCallback(async () => {
-    const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
-    if (authHeader) headers.Authorization = authHeader;
-    try {
-      const resp = await fetch('/api/auth/me', { credentials: 'same-origin', headers });
-      if (!resp.ok) return;
-      const data = await resp.json();
-      if (data?.user) {
-        setSessionUser((prev) =>
-          prev
-            ? {
-                ...prev,
-                isAdmin: Boolean(data.user.isAdmin),
-                role: data.user.role === 'admin' ? 'admin' : 'user',
-                limitBalance: Number(data.user.limitBalance ?? prev.limitBalance ?? 50),
-                totalLimitUsed: Number(data.user.totalLimitUsed ?? prev.totalLimitUsed ?? 0),
-                globalKeyReady: Boolean(data.user.globalKeyReady),
-                channelJoined: Boolean(data.user.channelJoined || prev.channelJoined || data.user.isAdmin),
-              }
-            : prev
-        );
-      }
-    } catch {
-      // Ignore refresh failure
-    }
-  }, [authHeader]);
-
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
     const normalized: AuthSessionUser = {
       ...user,
@@ -512,9 +468,6 @@ export default function App() {
       channelJoined: Boolean(user.channelJoined || user.isAdmin),
       isAdmin: Boolean(user.isAdmin),
       role: user.role === 'admin' ? 'admin' : 'user',
-      limitBalance: Number(user.limitBalance ?? 50),
-      totalLimitUsed: Number(user.totalLimitUsed ?? 0),
-      globalKeyReady: Boolean(user.globalKeyReady),
     };
     setOtpToken(token);
     setSessionUser(normalized);
@@ -526,7 +479,6 @@ export default function App() {
   const handleSignOut = async () => {
     setDotsMenuOpen(false);
     setDeleteModalOpen(false);
-    setTopUpOpen(false);
     setChatOpen(false);
     clearLocalSession();
     setOtpToken('');
@@ -617,7 +569,6 @@ export default function App() {
     clearLocalSession();
     setDeleteModalOpen(false);
     setDotsMenuOpen(false);
-    setTopUpOpen(false);
     setChatOpen(false);
     setOtpToken('');
     setSessionUser(null);
@@ -705,8 +656,6 @@ export default function App() {
 
   const firstName = sessionUser.name.split(' ')[0] || 'User';
   const isAdmin = Boolean(sessionUser.isAdmin);
-  const limitBalance = Number(sessionUser.limitBalance ?? 50);
-  const totalLimitUsed = Number(sessionUser.totalLimitUsed ?? 0);
   const navItems: Array<{ id: AppView; label: string }> = isAdmin
     ? [...BASE_NAV_ITEMS, { id: 'admin', label: 'Admin' }]
     : BASE_NAV_ITEMS;
@@ -724,9 +673,9 @@ export default function App() {
         />
       )}
 
-      {/* Top Sticky Chrome: Pinned User, Online & Limit Bar AT THE VERY TOP + Main Navbar */}
+      {/* Top Sticky Chrome: Pinned User & Online Status Bar AT THE VERY TOP + Main Navbar */}
       <header className="sticky top-0 z-30 border-b-[3px] border-[#0A0A0A] bg-[#FAF8F3]/95 backdrop-blur-sm">
-        {/* VERY TOP BAR: Live Registered Online Users + Limit + Active Logged-In User */}
+        {/* VERY TOP BAR: Live Registered Online Users + Active Logged-In User */}
         <div className="bg-[#0A0A0A] text-[#FAF8F3] border-b border-white/15">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold min-w-0">
@@ -742,17 +691,9 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => (isAdmin ? setView('admin') : setTopUpOpen(true))}
-                className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F7B53] hover:bg-[#19C37D] hover:text-[#0A0A0A] text-white border border-white/30 font-mono text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap"
-                title={isAdmin ? 'Buka Kontrol Limit Admin' : 'Klik untuk TopUp Limit'}
-              >
-                <Coins className="w-3 h-3 shrink-0" />
-                <span className="tabular-nums">
-                  {isAdmin ? 'OWNER · ∞' : `Limit: ${limitBalance.toLocaleString('id-ID')}`}
-                </span>
-              </button>
+              <span className="font-mono text-[10px] font-bold text-[#19C37D] hidden sm:inline whitespace-nowrap">
+                {isAdmin ? 'OWNER' : '100% GRATIS'}
+              </span>
 
               <button
                 type="button"
@@ -763,7 +704,7 @@ export default function App() {
                 <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
                   {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
                 </span>
-                <span className="truncate max-w-[90px] sm:max-w-[180px] hidden xs:inline">
+                <span className="truncate max-w-[120px] sm:max-w-[200px]">
                   {sessionUser.name}
                 </span>
               </button>
@@ -824,8 +765,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDotsMenuOpen((o) => !o)}
-                aria-label="Menu Akun & Limit"
-                title="Pengaturan Akun & TopUp Limit"
+                aria-label="Menu Akun"
+                title="Pengaturan Akun"
                 className="manga-btn-paper p-2 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <MoreVertical className="w-4 h-4 text-[#0A0A0A]" />
@@ -855,7 +796,7 @@ export default function App() {
                     </div>
 
                     <div className="p-2 space-y-1">
-                      {isAdmin ? (
+                      {isAdmin && (
                         <button
                           type="button"
                           onClick={() => {
@@ -866,26 +807,9 @@ export default function App() {
                         >
                           <ShieldCheck className="w-4 h-4 text-[#D61F26] shrink-0" />
                           <div>
-                            <div>Admin Panel (Full Access)</div>
+                            <div>Admin Panel</div>
                             <div className="font-mono text-[10px] text-[#52504A] font-normal">
-                              Atur key default, user &amp; total limit
-                            </div>
-                          </div>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDotsMenuOpen(false);
-                            setTopUpOpen(true);
-                          }}
-                          className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#FAF8F3] border-2 border-transparent hover:border-[#0A0A0A] flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <Coins className="w-4 h-4 text-[#0F7B53] shrink-0" />
-                          <div>
-                            <div>TopUp Limit ({limitBalance.toLocaleString('id-ID')})</div>
-                            <div className="font-mono text-[10px] text-[#52504A] font-normal">
-                              Tambah kuota request akun Anda
+                              Kelola user &amp; notifikasi
                             </div>
                           </div>
                         </button>
@@ -1016,10 +940,10 @@ export default function App() {
                     Halo, {sessionUser.name} · Akun Terverifikasi
                   </div>
                   <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.2rem] text-[#0A0A0A] leading-[1.08]">
-                    Markas {TOOLS_CATALOG.length} Tools &amp; REST API Tanpa Ribet.
+                    Markas {TOOLS_CATALOG.length} REST API Gratis &amp; 215+ Code Snippet.
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    AI, Downloader, Tools, Search, Anime/Komik, Canvas, Islami, Berita, Info, Random &amp; SMM — siap pakai untuk website dan bot WhatsApp/Telegram Anda.
+                    Tools, Downloader, Anime, Canvas, Random, Search, Berita, Info, Islami, &amp; Uploader — plus ratusan snippet siap salin untuk bot WhatsApp, Telegram, dan web. 100% gratis tanpa kuota.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <button
@@ -1029,6 +953,13 @@ export default function App() {
                     >
                       <span>Buka Semua Tools</span>
                       <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('snippets')}
+                      className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
+                    >
+                      Jelajahi Snippets
                     </button>
                     <button
                       type="button"
@@ -1057,10 +988,10 @@ export default function App() {
 
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { num: '01', label: 'Tools Siap Pakai', value: String(TOOLS_CATALOG.length), accent: 'text-[#0A0A0A]' },
-                  { num: '02', label: 'Gratis Tanpa Key', value: String(TOOLS_CATALOG.filter((t) => !t.needKey).length), accent: 'text-[#D61F26]' },
+                  { num: '01', label: 'REST API Gratis', value: String(TOOLS_CATALOG.length), accent: 'text-[#0A0A0A]' },
+                  { num: '02', label: 'Code Snippets', value: '215+', accent: 'text-[#D61F26]' },
                   { num: '03', label: 'Kategori Aktif', value: String(CATEGORIES.length - 1), accent: 'text-[#0A0A0A]' },
-                  { num: '04', label: 'Total Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#D61F26]' },
+                  { num: '04', label: 'Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#D61F26]' },
                 ].map((stat) => (
                   <div key={stat.label} className="manga-panel p-5 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#52504A]">
@@ -1187,6 +1118,18 @@ export default function App() {
             </motion.div>
           )}
 
+          {view === 'snippets' && (
+            <motion.div
+              key="view-snippets"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <CodeSnippetsView authHeader={authHeader} />
+            </motion.div>
+          )}
+
           {view === 'api' && (
             <motion.div
               key="view-api"
@@ -1197,14 +1140,8 @@ export default function App() {
             >
               <ApiDocsView
                 apiKey={sessionUser.apiKey}
-                limitBalance={limitBalance}
-                totalLimitUsed={totalLimitUsed}
-                isAdmin={isAdmin}
-                globalKeyReady={Boolean(sessionUser.globalKeyReady)}
                 authHeader={authHeader}
                 onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
-                onOpenTopUp={() => setTopUpOpen(true)}
-                onOpenAdminPanel={() => setView('admin')}
                 onOpenTool={setActiveTool}
               />
             </motion.div>
@@ -1318,13 +1255,10 @@ export default function App() {
             >
               <AdminDashboardView
                 authHeader={authHeader}
-                preselectedLimitEmail={preselectedLimitEmail}
-                onClearPreselectedLimit={() => setPreselectedLimitEmail(null)}
                 onOpenChatWithUser={(email) => {
                   setChatTargetEmail(email);
                   setChatOpen(true);
                 }}
-                onGlobalConfigSaved={refreshMe}
               />
             </motion.div>
           )}
@@ -1371,38 +1305,11 @@ export default function App() {
       <ToolRunnerModal
         tool={activeTool}
         apiKey={sessionUser.apiKey}
-        limitBalance={limitBalance}
-        isAdmin={isAdmin}
         authHeader={authHeader}
         isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
         onToggleFavorite={handleToggleFavorite}
         onClose={() => setActiveTool(null)}
-        onOpenTopUp={() => setTopUpOpen(true)}
-        onLimitUpdated={(remaining) => {
-          setSessionUser((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  limitBalance: remaining,
-                  totalLimitUsed: (prev.totalLimitUsed ?? 0) + (isAdmin ? 0 : 1),
-                }
-              : prev
-          );
-        }}
         onLogUsage={handleLogUsage}
-      />
-
-      <TopUpLimitModal
-        open={topUpOpen}
-        limitBalance={limitBalance}
-        totalLimitUsed={totalLimitUsed}
-        isAdmin={isAdmin}
-        authHeader={authHeader}
-        onClose={() => setTopUpOpen(false)}
-        onSubmitted={() => {
-          fetchNotifications();
-        }}
-        onOpenChat={() => setChatOpen(true)}
       />
 
       <LiveChatDrawer
@@ -1412,11 +1319,6 @@ export default function App() {
         authHeader={authHeader}
         initialTargetEmail={chatTargetEmail}
         onClose={() => setChatOpen(false)}
-        onOpenAddLimit={(email) => {
-          setChatOpen(false);
-          setView('admin');
-          setPreselectedLimitEmail(email);
-        }}
         onChatRead={() => setUnreadChatCount(0)}
       />
 

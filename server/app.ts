@@ -952,18 +952,20 @@ async function verifyFirebaseIdToken(
 
   let verified: { uid: string; email: string; name: string; emailVerified: boolean } | null = null;
 
-  try {
-    const decoded = await adminAuth.verifyIdToken(idToken);
-    if (decoded.uid && decoded.email) {
-      verified = {
-        uid: decoded.uid,
-        email: decoded.email.toLowerCase(),
-        name: (decoded.name as string | undefined) || decoded.email.split('@')[0],
-        emailVerified: Boolean(decoded.email_verified),
-      };
+  if (adminAuth) {
+    try {
+      const decoded = await adminAuth.verifyIdToken(idToken);
+      if (decoded.uid && decoded.email) {
+        verified = {
+          uid: decoded.uid,
+          email: decoded.email.toLowerCase(),
+          name: (decoded.name as string | undefined) || decoded.email.split('@')[0],
+          emailVerified: Boolean(decoded.email_verified),
+        };
+      }
+    } catch (err) {
+      console.warn('firebase-admin verifyIdToken failed, attempting Identity Toolkit lookup fallback:', err instanceof Error ? err.message : String(err));
     }
-  } catch (err) {
-    console.warn('firebase-admin verifyIdToken failed, attempting Identity Toolkit lookup fallback:', err instanceof Error ? err.message : String(err));
   }
 
   if (!verified) {
@@ -1437,6 +1439,79 @@ export function createApp() {
       console.error('Admin claim failed:', err);
       res.status(500).json({ error: 'Gagal menyimpan konfigurasi Admin. Silakan coba lagi.' });
     }
+  });
+
+  // Direct email + password registration (works immediately without requiring Resend/SMTP OTP)
+  app.post('/api/auth/register', async (req: Request, res: Response) => {
+    if (!isSafeCookieMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
+      return;
+    }
+    const { email, name, password, website } = req.body || {};
+
+    if (typeof website === 'string' && website.trim().length > 0) {
+      res.status(400).json({ error: 'Permintaan ditolak.' });
+      return;
+    }
+    if (typeof email !== 'string' || !isValidEmail(email.trim())) {
+      res.status(400).json({ error: 'Masukkan alamat email yang valid.' });
+      return;
+    }
+    if (typeof password !== 'string' || password.length < 6) {
+      res.status(400).json({ error: 'Password minimal 6 karakter.' });
+      return;
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (isAdminEmail(normalizedEmail)) {
+      res.status(403).json({
+        code: 'ADMIN_EMAIL_RESERVED',
+        error:
+          'Email ini adalah email Admin/Pemilik. Silakan masuk lewat halaman Login, tombol Aktivasi Admin Pertama Kali, atau Masuk dengan Google.',
+      });
+      return;
+    }
+
+    const existing = accountsByEmail.get(normalizedEmail) || hydrateAccountFromVault(req, normalizedEmail);
+    if (existing) {
+      if (existing.passwordHash) {
+        res.status(409).json({
+          code: 'ACCOUNT_EXISTS',
+          error: 'Email ini sudah terdaftar. Silakan pindah ke halaman Login untuk masuk.',
+        });
+        return;
+      }
+      res.status(409).json({
+        code: 'ACCOUNT_EXISTS_GOOGLE',
+        error: 'Email ini sudah terdaftar lewat Google. Silakan gunakan tombol Lanjutkan dengan Google.',
+      });
+      return;
+    }
+
+    const cleanName =
+      typeof name === 'string' && name.trim().length > 0
+        ? name.trim().slice(0, 64)
+        : normalizedEmail.split('@')[0];
+
+    const account = getOrCreateAccount(normalizedEmail, cleanName, 'email-otp', false);
+    account.name = cleanName;
+    account.passwordHash = hashPassword(password);
+    account.emailVerified = true;
+    flushStoreSync();
+    syncAccountToDb(account);
+
+    const token = signSessionToken({
+      userId: account.id,
+      email: account.email,
+      name: account.name,
+      provider: account.provider,
+      emailVerified: true,
+      expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
+    });
+    markUserOnline(account.email);
+    persistAccountToVault(req, res, account);
+    setSessionCookie(res, token);
+    res.status(201).json({ ok: true, token, user: publicAccount(account) });
   });
 
   // Login with persisted verified email + password

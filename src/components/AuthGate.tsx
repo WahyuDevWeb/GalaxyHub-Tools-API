@@ -48,6 +48,7 @@ type Screen = 'intro' | 'register' | 'login' | 'reset' | 'admin-claim';
 
 export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const [screen, setScreen] = useState<Screen>('intro');
+  const [registerMode, setRegisterMode] = useState<'password' | 'otp'>('password');
   const [otpStep, setOtpStep] = useState<'email' | 'code'>('email');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -81,6 +82,25 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     return () => window.clearInterval(t);
   }, [cooldown]);
 
+  const safeReadJson = async (resp: Response): Promise<Record<string, any> | null> => {
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return null;
+    }
+    try {
+      return (await resp.json()) as Record<string, any>;
+    } catch {
+      return null;
+    }
+  };
+
+  const formatNonJsonError = (resp: Response): string => {
+    if (resp.status >= 500) {
+      return `Server API sedang bermasalah (HTTP ${resp.status}). Jika baru deploy ke Vercel, tunggu build selesai atau periksa log Functions Vercel.`;
+    }
+    return `Respons server tidak valid (HTTP ${resp.status}).`;
+  };
+
   const navigateScreen = (next: Screen) => {
     setError('');
     setNotice('');
@@ -90,12 +110,62 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     if (next === 'register' || next === 'reset') {
       setOtpStep('email');
       setOtpDigits(['', '', '', '', '', '']);
+      if (next === 'register') setRegisterMode('password');
     }
     if (next === 'admin-claim' && serverStatus?.adminEmail) {
       setEmail(serverStatus.adminEmail);
     }
     setScreen(next);
     window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleEmailRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setAccountExistsHint(false);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Masukkan alamat email yang valid.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password minimal 6 karakter.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const resp = await fetch('/api/auth/register', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          website: honeypot,
+        }),
+      });
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
+      if (!resp.ok) {
+        if (data.code === 'ACCOUNT_EXISTS' || data.code === 'ADMIN_EMAIL_RESERVED') {
+          setAccountExistsHint(true);
+        }
+        setError(data.error || 'Gagal mendaftarkan akun.');
+        return;
+      }
+      onEmailAuthenticated(data.token, data.user);
+    } catch {
+      setError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSendOtp = async (purpose: 'register' | 'reset', e?: React.FormEvent) => {
@@ -112,7 +182,10 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
       const resp = await fetch('/api/auth/send-otp', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
         body: JSON.stringify({
           email: email.trim(),
           name: name.trim(),
@@ -120,7 +193,11 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           purpose,
         }),
       });
-      const data = await resp.json();
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
       if (!resp.ok) {
         if (data.code === 'ACCOUNT_EXISTS') {
           setAccountExistsHint(true);
@@ -158,7 +235,10 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
       const resp = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
         body: JSON.stringify({
           email: email.trim(),
           code,
@@ -167,7 +247,11 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           website: honeypot,
         }),
       });
-      const data = await resp.json();
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
       if (!resp.ok) {
         setError(data.error || 'Kode verifikasi tidak valid.');
         return;
@@ -189,13 +273,20 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
       const resp = await fetch('/api/auth/login', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
         body: JSON.stringify({
           email: email.trim(),
           password,
         }),
       });
-      const data = await resp.json();
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
       if (!resp.ok) {
         setError(data.error || 'Email atau password salah.');
         return;
@@ -221,13 +312,20 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
       const resp = await fetch('/api/auth/admin-claim', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
         body: JSON.stringify({
           email: email.trim(),
           password,
         }),
       });
-      const data = await resp.json();
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
       if (!resp.ok) {
         setError(data.error || 'Gagal mengaktifkan password Admin.');
         return;
@@ -260,7 +358,11 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         },
         body: JSON.stringify({ idToken }),
       });
-      const data = await resp.json().catch(() => ({}));
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
       if (!resp.ok || !data?.user || !data?.token) {
         setError(data?.error || 'Gagal menyimpan sesi login Google di server. Silakan coba lagi.');
         return;
@@ -790,7 +892,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </h2>
                   <p className="text-xs text-[#5C5A54] leading-relaxed">
                     {screen === 'register'
-                      ? 'Verifikasi email satu kali, selanjutnya cukup login dengan email & password.'
+                      ? 'Pilih daftar langsung dengan Email & Password atau masuk cepat memakai akun Google.'
                       : 'Kirim kode 6 digit ke email terdaftar Anda untuk membuat password baru.'}
                   </p>
                 </div>
@@ -819,7 +921,104 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </div>
                 )}
 
-                {otpStep === 'email' ? (
+                {screen === 'register' && registerMode === 'password' ? (
+                  <form onSubmit={handleEmailRegister} className="space-y-4">
+                    <input
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                      className="hidden"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-1.5">
+                      <label htmlFor="reg-name" className="text-xs font-semibold text-[#0A0A0A] block">
+                        Nama Lengkap
+                      </label>
+                      <input
+                        id="reg-name"
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Nama panggilan Anda"
+                        className="w-full px-3.5 py-2.5 bg-white border border-[#0A0A0A]/25 focus:border-[#0A0A0A] focus:outline-none text-sm font-medium"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="reg-email" className="text-xs font-semibold text-[#0A0A0A] block">
+                        Email
+                      </label>
+                      <input
+                        id="reg-email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="nama@email.com"
+                        className="w-full px-3.5 py-2.5 bg-white border border-[#0A0A0A]/25 focus:border-[#0A0A0A] focus:outline-none text-sm font-medium"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="reg-pw" className="text-xs font-semibold text-[#0A0A0A] block">
+                        Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="reg-pw"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Minimal 6 karakter"
+                          className="w-full pl-3.5 pr-11 py-2.5 bg-white border border-[#0A0A0A]/25 focus:border-[#0A0A0A] focus:outline-none text-sm font-medium"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((s) => !s)}
+                          aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5C5A54] hover:text-[#0A0A0A] cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full bg-[#D61F26] hover:bg-[#B8191F] text-white font-semibold text-sm py-3 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    >
+                      <KeyRound className="w-4 h-4" />
+                      <span>{loading ? 'Mendaftarkan...' : 'Daftar dengan Email'}</span>
+                    </button>
+
+                    {serverStatus?.emailProviderConfigured && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setNotice('');
+                          setRegisterMode('otp');
+                          setOtpStep('email');
+                        }}
+                        className="w-full text-[11px] font-semibold text-[#5C5A54] hover:text-[#0A0A0A] underline underline-offset-4 cursor-pointer"
+                      >
+                        Daftar menggunakan kode OTP email
+                      </button>
+                    )}
+
+                    <div className="flex items-center gap-3 py-1">
+                      <span className="h-[1px] flex-1 bg-[#0A0A0A]/12" />
+                      <span className="text-[11px] text-[#6A6760] font-medium">atau</span>
+                      <span className="h-[1px] flex-1 bg-[#0A0A0A]/12" />
+                    </div>
+                    {renderGoogleButton()}
+                  </form>
+                ) : otpStep === 'email' ? (
                   <form onSubmit={(e) => handleSendOtp(screen, e)} className="space-y-4">
                     <input
                       type="text"
@@ -878,9 +1077,20 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
 
                     {screen === 'register' && (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setError('');
+                            setNotice('');
+                            setRegisterMode('password');
+                          }}
+                          className="w-full text-[11px] font-semibold text-[#5C5A54] hover:text-[#0A0A0A] underline underline-offset-4 cursor-pointer"
+                        >
+                          Kembali ke Daftar Email &amp; Password
+                        </button>
                         <div className="flex items-center gap-3 py-1">
                           <span className="h-[1px] flex-1 bg-[#0A0A0A]/12" />
-                          <span className="text-[11px] text-[#6A6760] font-medium">lebih cepat</span>
+                          <span className="text-[11px] text-[#6A6760] font-medium">atau</span>
                           <span className="h-[1px] flex-1 bg-[#0A0A0A]/12" />
                         </div>
                         {renderGoogleButton()}

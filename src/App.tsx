@@ -11,6 +11,7 @@ import {
   MoreVertical,
   Search,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -77,6 +78,7 @@ export default function App() {
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [logs, setLogs] = useState<ToolLogRecord[]>([]);
+  const [presence, setPresence] = useState<{ onlineCount: number; totalRegistered: number } | null>(null);
 
   useEffect(() => {
     testConnection();
@@ -93,6 +95,73 @@ export default function App() {
     window.addEventListener('mousedown', onOutside);
     return () => window.removeEventListener('mousedown', onOutside);
   }, [dotsMenuOpen]);
+
+  // Real-time accurate presence heartbeat for registered authenticated users
+  useEffect(() => {
+    if (!sessionUser) {
+      setPresence(null);
+      return;
+    }
+
+    let active = true;
+    const sendHeartbeat = async () => {
+      try {
+        const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+        if (otpToken) {
+          headers.Authorization = `Bearer ${otpToken}`;
+        } else if (auth.currentUser) {
+          const fresh = await auth.currentUser.getIdToken().catch(() => firebaseToken);
+          if (fresh) headers.Authorization = `Bearer ${fresh}`;
+        } else if (firebaseToken) {
+          headers.Authorization = `Bearer ${firebaseToken}`;
+        }
+        const resp = await fetch('/api/presence/heartbeat', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers,
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (active && typeof data.onlineCount === 'number' && typeof data.totalRegistered === 'number') {
+          setPresence({
+            onlineCount: data.onlineCount,
+            totalRegistered: data.totalRegistered,
+          });
+        }
+      } catch {
+        // Ignore transient offline errors
+      }
+    };
+
+    sendHeartbeat();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    }, 25_000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+    const onPageHide = () => {
+      try {
+        navigator.sendBeacon?.('/api/presence/offline');
+      } catch {
+        // Ignore beacon failure
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [sessionUser, otpToken, firebaseToken]);
 
   useEffect(() => {
     let active = true;
@@ -493,8 +562,18 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right zone: 3-dot menu (⋮) + mobile nav button */}
+          {/* Right zone: Live online registered users + 3-dot menu (⋮) + mobile nav button */}
           <div className="flex items-center gap-2 shrink-0">
+            {presence && (
+              <div
+                title={`${presence.onlineCount} pengguna terdaftar sedang online dari total ${presence.totalRegistered} akun`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] font-mono text-[11px] font-bold text-[#0A0A0A] whitespace-nowrap"
+              >
+                <span className="w-2 h-2 rounded-full bg-[#0F7B53] animate-pulse shrink-0" />
+                <span>{presence.onlineCount}</span>
+                <span className="hidden sm:inline text-[#52504A]">Online</span>
+              </div>
+            )}
             <div ref={dotsMenuRef} className="relative">
               <button
                 type="button"
@@ -669,6 +748,25 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-4 flex flex-col gap-3">
+                  {/* Accurate Live Registered Users Online Card */}
+                  <div className="bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[5px_5px_0px_#0A0A0A] p-4 flex items-center justify-between gap-3">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0F7B53]">
+                        <span className="w-2 h-2 rounded-full bg-[#0F7B53] animate-pulse shrink-0" />
+                        <span>PENGGUNA ONLINE</span>
+                      </div>
+                      <div className="font-mono text-2xl font-bold text-[#0A0A0A] tabular-nums leading-tight">
+                        {presence ? presence.onlineCount : '—'}
+                        <span className="text-xs font-medium text-[#52504A] ml-1.5">
+                          / {presence ? `${presence.totalRegistered} terdaftar` : 'memuat...'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="w-10 h-10 bg-[#0A0A0A] text-[#FAF8F3] border-2 border-[#0A0A0A] flex items-center justify-center shrink-0">
+                      <Users className="w-5 h-5" />
+                    </div>
+                  </div>
+
                   <div className="manga-panel-ink p-5 space-y-2">
                     <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">
                       CH. 01 · CREATOR

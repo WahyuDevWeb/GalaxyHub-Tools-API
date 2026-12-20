@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckSquare, ExternalLink, Lock, LogOut, ShieldCheck, Square } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  ExternalLink,
+  Lock,
+  LogOut,
+  MessageCircle,
+  ShieldCheck,
+} from 'lucide-react';
 import { DEVELOPER } from '../data/developer';
 
 interface ChannelJoinGateProps {
@@ -16,8 +24,12 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
   const [error, setError] = useState('');
 
   const handleConfirm = async () => {
-    if (!openedLink || !checked) {
-      setError('Silakan buka link saluran WhatsApp terlebih dahulu lalu centang konfirmasi.');
+    if (!openedLink) {
+      setError('Buka saluran WhatsApp dulu lewat Langkah 01.');
+      return;
+    }
+    if (!checked) {
+      setError('Centang konfirmasi di Langkah 02 untuk membuka akses.');
       return;
     }
     setError('');
@@ -33,34 +45,47 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0A0A0A]/85 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-md flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="channel-gate-title"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 14 }}
+        initial={{ opacity: 0, scale: 0.95, y: 18 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.2 }}
-        className="w-full max-w-[500px] manga-panel screentone-light p-6 sm:p-8 space-y-5"
+        transition={{ duration: 0.22, ease: 'easeOut' }}
+        className="w-full max-w-[440px] bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#0A0A0A] overflow-hidden"
       >
-        <div className="bg-[#FFFFFF] border-2 border-[#0A0A0A] p-4 sm:p-5 space-y-2 shadow-[4px_4px_0px_#0A0A0A]">
-          <div className="inline-flex items-center gap-1.5 manga-stamp px-2.5 py-0.5 text-[11px]">
-            <Lock className="w-3 h-3" />
-            <span>AKSES WAJIB</span>
+        {/* Top Ink Header Strip */}
+        <div className="bg-[#0A0A0A] px-5 py-3 flex items-center justify-between border-b-[3px] border-[#0A0A0A]">
+          <div className="flex items-center gap-2 font-mono text-[11px] font-bold tracking-wider text-[#FAF8F3]">
+            <Lock className="w-3.5 h-3.5 text-[#D61F26]" />
+            <span>VERIFIKASI KOMUNITAS</span>
+          </div>
+          <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#D61F26] text-white">
+            WAJIB
+          </span>
+        </div>
+
+        {/* Hero Identity Block */}
+        <div className="px-6 pt-6 pb-4 text-center screentone-light border-b-2 border-[#0A0A0A]/15">
+          <div className="mx-auto mb-3.5 w-14 h-14 bg-[#0F7B53] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] flex items-center justify-center">
+            <MessageCircle className="w-7 h-7 text-white" strokeWidth={2.4} />
           </div>
           <h2
             id="channel-gate-title"
-            className="font-display text-2xl sm:text-[1.7rem] text-[#0A0A0A] leading-tight"
+            className="font-display text-2xl sm:text-[1.65rem] text-[#0A0A0A] leading-tight"
           >
-            Wajib Gabung Saluran WhatsApp
+            Gabung Saluran Resmi
           </h2>
-          <p className="text-xs sm:text-sm text-[#35332E] leading-relaxed font-medium">
-            Halo <strong>{userName}</strong>! Sebelum mengakses 72 endpoint &amp; tools GalaxyHub, Anda wajib bergabung ke saluran resmi WhatsApp kami. Tanpa bergabung, website tetap terkunci.
+          <p className="mt-1.5 text-xs sm:text-sm text-[#52504A] leading-relaxed font-medium max-w-[330px] mx-auto">
+            Halo <strong className="text-[#0A0A0A]">{userName}</strong>, ikuti saluran WhatsApp GalaxyHub untuk membuka seluruh tools &amp; update endpoint terbaru.
           </p>
         </div>
 
-        <div className="space-y-3">
+        {/* Clean 2-Step Action Area */}
+        <div className="p-6 space-y-3 bg-[#FAF8F3]">
+          {/* Step 1: Open Channel */}
           <a
             href={DEVELOPER.whatsappChannel}
             target="_blank"
@@ -69,62 +94,95 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
               setOpenedLink(true);
               setError('');
             }}
-            className="manga-btn-crimson w-full py-3.5 px-5 text-sm flex items-center justify-center gap-2 cursor-pointer text-center"
+            className={`w-full px-4 py-3.5 border-2 border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] flex items-center justify-between gap-3 transition-transform active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer ${
+              openedLink ? 'bg-[#FFFFFF] text-[#0A0A0A]' : 'bg-[#0F7B53] text-white hover:bg-[#0D6B48]'
+            }`}
           >
-            <span>1. Gabung Saluran WhatsApp Sekarang</span>
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className={`w-7 h-7 shrink-0 border-2 border-[#0A0A0A] font-mono text-xs font-bold flex items-center justify-center ${
+                  openedLink ? 'bg-[#0F7B53] text-white' : 'bg-[#0A0A0A] text-white'
+                }`}
+              >
+                {openedLink ? <Check className="w-4 h-4" strokeWidth={3} /> : '01'}
+              </span>
+              <div className="text-left min-w-0">
+                <div className="text-xs sm:text-sm font-bold leading-tight truncate">
+                  {openedLink ? 'Saluran WhatsApp Dibuka' : 'Buka & Ikuti Saluran WA'}
+                </div>
+                <div
+                  className={`text-[11px] truncate ${
+                    openedLink ? 'text-[#0F7B53] font-semibold' : 'text-white/85'
+                  }`}
+                >
+                  {openedLink ? 'Lanjut centang konfirmasi di bawah' : `Resmi · ${DEVELOPER.name}`}
+                </div>
+              </div>
+            </div>
             <ExternalLink className="w-4 h-4 shrink-0" />
           </a>
 
+          {/* Step 2: Confirm Checkbox */}
           <button
             type="button"
             onClick={() => {
               if (!openedLink) {
-                setError('Klik tombol "1. Gabung Saluran WhatsApp Sekarang" terlebih dahulu.');
+                setError('Klik Langkah 01 untuk membuka saluran WhatsApp terlebih dahulu.');
                 return;
               }
               setChecked((c) => !c);
               setError('');
             }}
-            className={`w-full p-3.5 border-2 border-[#0A0A0A] text-left flex items-start gap-3 transition-colors cursor-pointer ${
-              checked ? 'bg-[#0A0A0A] text-[#FAF8F3]' : 'bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F2EFE8]'
-            } ${!openedLink ? 'opacity-65' : ''}`}
+            className={`w-full px-4 py-3.5 border-2 border-[#0A0A0A] flex items-center gap-3 text-left transition-colors cursor-pointer ${
+              checked
+                ? 'bg-[#FFFFFF] text-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A]'
+                : 'bg-[#F2EFE8] text-[#35332E] hover:bg-[#FFFFFF]'
+            } ${!openedLink ? 'opacity-60' : ''}`}
           >
-            {checked ? (
-              <CheckSquare className="w-5 h-5 shrink-0 text-[#FF6B6B] mt-0.5" />
-            ) : (
-              <Square className="w-5 h-5 shrink-0 mt-0.5" />
-            )}
-            <span className="text-xs sm:text-sm font-bold leading-snug">
-              Saya sudah bergabung dan mengikuti saluran WhatsApp resmi GalaxyHub ({DEVELOPER.name}).
+            <span
+              className={`w-7 h-7 shrink-0 border-2 border-[#0A0A0A] flex items-center justify-center transition-colors ${
+                checked ? 'bg-[#0A0A0A] text-white' : 'bg-white text-[#52504A]'
+              }`}
+            >
+              {checked ? <Check className="w-4 h-4" strokeWidth={3} /> : <span className="font-mono text-xs font-bold">02</span>}
+            </span>
+            <span className="text-xs sm:text-[13px] font-bold leading-snug">
+              Saya sudah bergabung di saluran WhatsApp GalaxyHub
             </span>
           </button>
-        </div>
 
-        {error && (
-          <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-semibold">
-            {error}
+          {/* Inline Error (Right Above Primary Button) */}
+          {error && (
+            <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-bold text-center">
+              {error}
+            </div>
+          )}
+
+          {/* Primary Unlock CTA */}
+          <div className="pt-2">
+            <button
+              type="button"
+              disabled={!openedLink || !checked || submitting}
+              onClick={handleConfirm}
+              className="manga-btn-ink w-full py-3.5 px-5 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{submitting ? 'Membuka Akses...' : 'Masuk ke GalaxyHub'}</span>
+              {!submitting && <ArrowRight className="w-4 h-4" />}
+            </button>
           </div>
-        )}
 
-        <div className="space-y-2.5 pt-1">
-          <button
-            type="button"
-            disabled={!openedLink || !checked || submitting}
-            onClick={handleConfirm}
-            className="manga-btn-ink w-full py-3.5 px-5 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>{submitting ? 'Memverifikasi...' : '2. Saya Sudah Bergabung — Buka Web'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="w-full py-2 text-xs font-bold text-[#52504A] hover:text-[#D61F26] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Keluar Akun (Data akun tetap aman)</span>
-          </button>
+          {/* Subtle Sign Out Footer */}
+          <div className="pt-1 text-center">
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#52504A] hover:text-[#D61F26] transition-colors cursor-pointer py-1"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Keluar akun (data tetap aman)</span>
+            </button>
+          </div>
         </div>
       </motion.div>
     </div>

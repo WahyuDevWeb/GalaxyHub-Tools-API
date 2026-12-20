@@ -26,6 +26,7 @@ export interface SessionUser {
 
 interface StoredAccount extends SessionUser {
   passwordHash?: string; // salt:scryptHex
+  lastSeenAt?: number;
 }
 
 interface OtpRecord {
@@ -88,6 +89,41 @@ const firebaseTokenCache = new Map<
   { user: { uid: string; email: string; name: string; emailVerified: boolean }; expiresAt: number }
 >();
 
+const ONLINE_WINDOW_MS = 75_000;
+const onlinePresenceByEmail = new Map<string, number>();
+
+function markUserOnline(email: string): void {
+  const key = email.toLowerCase();
+  const now = Date.now();
+  onlinePresenceByEmail.set(key, now);
+  const acc = accountsByEmail.get(key);
+  if (acc) acc.lastSeenAt = now;
+}
+
+function markUserOffline(email: string): void {
+  const key = email.toLowerCase();
+  onlinePresenceByEmail.delete(key);
+  const acc = accountsByEmail.get(key);
+  if (acc) acc.lastSeenAt = 0;
+}
+
+function getPresenceSnapshot(): { onlineCount: number; totalRegistered: number; updatedAt: number } {
+  const now = Date.now();
+  let onlineCount = 0;
+  for (const [email, lastSeen] of onlinePresenceByEmail.entries()) {
+    if (now - lastSeen <= ONLINE_WINDOW_MS && accountsByEmail.has(email)) {
+      onlineCount += 1;
+    } else if (now - lastSeen > ONLINE_WINDOW_MS) {
+      onlinePresenceByEmail.delete(email);
+    }
+  }
+  let totalRegistered = 0;
+  for (const acc of accountsByEmail.values()) {
+    if (acc.emailVerified) totalRegistered += 1;
+  }
+  return { onlineCount, totalRegistered, updatedAt: now };
+}
+
 let persistTimer: NodeJS.Timeout | null = null;
 
 function loadStoreFromDisk(): void {
@@ -116,8 +152,12 @@ function loadStoreFromDisk(): void {
             createdAt: typeof acc.createdAt === 'string' ? acc.createdAt : new Date().toISOString(),
             totalRequests: Number.isFinite(acc.totalRequests) ? Number(acc.totalRequests) : 0,
             passwordHash: typeof acc.passwordHash === 'string' ? acc.passwordHash : undefined,
+            lastSeenAt: typeof acc.lastSeenAt === 'number' ? acc.lastSeenAt : 0,
           };
           accountsByEmail.set(email, hydrated);
+          if (hydrated.lastSeenAt && Date.now() - hydrated.lastSeenAt <= ONLINE_WINDOW_MS) {
+            onlinePresenceByEmail.set(email, hydrated.lastSeenAt);
+          }
           if (hydrated.apiKey && !revokedApiKeys.has(hydrated.apiKey)) {
             apiKeysToEmail.set(hydrated.apiKey, email);
           }
@@ -890,11 +930,16 @@ export function createApp() {
     res.json({ ok: true, token, user: publicAccount(account) });
   });
 
-  // Logout: ONLY clears session cookie. Account data ALWAYS stays safe & persisted!
+  // Logout: ONLY clears session cookie & online presence. Account data ALWAYS stays safe & persisted!
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     if (!isSafeCookieMutation(req)) {
       res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
       return;
+    }
+    const cookieToken = readCookie(req, SESSION_COOKIE_NAME);
+    if (cookieToken) {
+      const session = verifySessionToken(cookieToken);
+      if (session?.email) markUserOffline(session.email);
     }
     clearSessionCookie(res);
     res.json({ ok: true });
@@ -903,6 +948,7 @@ export function createApp() {
   // Get current authenticated user info & personal API keys
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
     if (req.authedUser && req.authedUser.emailVerified) {
+      markUserOnline(req.authedUser.email);
       const token = signSessionToken({
         userId: req.authedUser.id,
         email: req.authedUser.email,
@@ -913,7 +959,29 @@ export function createApp() {
       });
       setSessionCookie(res, token);
     }
-    res.json({ ok: true, user: req.authedUser });
+    res.json({ ok: true, user: req.authedUser, presence: getPresenceSnapshot() });
+  });
+
+  // Accurate online presence heartbeat for registered/authenticated users
+  app.post('/api/presence/heartbeat', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (req.authedUser?.email) {
+      markUserOnline(req.authedUser.email);
+    }
+    res.json({ ok: true, ...getPresenceSnapshot() });
+  });
+
+  // Mark user offline immediately on tab close (called via sendBeacon)
+  app.post('/api/presence/offline', (req: Request, res: Response) => {
+    const cookieToken = readCookie(req, SESSION_COOKIE_NAME);
+    if (cookieToken) {
+      const session = verifySessionToken(cookieToken);
+      if (session?.email) markUserOffline(session.email);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/presence/stats', requireAuth, (_req: AuthedRequest, res: Response) => {
+    res.json({ ok: true, ...getPresenceSnapshot() });
   });
 
   // Persist WhatsApp Channel Join confirmation
@@ -982,6 +1050,7 @@ export function createApp() {
       return;
     }
     const email = req.authedUser.email.toLowerCase();
+    markUserOffline(email);
     const acc = accountsByEmail.get(email);
     if (acc) {
       revokedApiKeys.add(acc.apiKey);
@@ -1021,7 +1090,13 @@ export function createApp() {
     return fallback;
   };
 
-  // Test Nexa API key connectivity against https://api.nexadev.my.id/api/region
+  // Helper to classify upstream key rejection vs parameter-missing (proves key is VALID without consuming quota!)
+  const isKeyRejectionMsg = (msg: string): boolean =>
+    /api.?key.*(tidak valid|invalid|expired|salah|kosong|wajib|habis|limit)|parameter\s*&?key\s*=?\s*wajib|unauthorized|forbidden|invalid key|expired key|habis.*limit/i.test(
+      msg
+    );
+
+  // Fast, zero-quota API key validation with multi-endpoint fallback so valid keys never hang/timeout
   app.post('/api/nexa/test-key', requireAuth, async (req: AuthedRequest, res: Response) => {
     const t0 = Date.now();
     try {
@@ -1032,64 +1107,90 @@ export function createApp() {
         res.status(400).json({
           ok: false,
           code: 'NEXA_KEY_REQUIRED',
-          dashboardUrl: NEXA_DASHBOARD_URL,
-          error: 'Masukkan API Key terlebih dahulu.',
+          error: 'Masukkan API Key terlebih dahulu sebelum menekan Tes Koneksi.',
         });
         return;
       }
 
-      const testUrl = new URL('/api/region', NEXA_API_BASE);
-      testUrl.searchParams.set('key', candidateKey);
+      // Send ONLY ?key=... (NO action params) so zero credits/quota are consumed!
+      const probePaths = ['/api/deepseek-v4-flash', '/api/capcutpreset', '/api/netflix', '/api/region'];
+      let lastNetworkError = '';
 
-      const upstreamResp = await fetch(testUrl.toString(), {
-        headers: {
-          'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)',
-          Accept: 'application/json',
-        },
-        signal: AbortSignal.timeout(10_000),
-      });
+      for (const probePath of probePaths) {
+        const testUrl = new URL(probePath, NEXA_API_BASE);
+        testUrl.searchParams.set('key', candidateKey);
 
-      const latencyMs = Date.now() - t0;
-      const text = await upstreamResp.text();
-      let parsed: Record<string, unknown> | null = null;
-      try {
-        parsed = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        parsed = null;
+        try {
+          const upstreamResp = await fetch(testUrl.toString(), {
+            headers: {
+              'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)',
+              Accept: 'application/json',
+            },
+            signal: AbortSignal.timeout(12_000),
+          });
+
+          const latencyMs = Date.now() - t0;
+          const text = await upstreamResp.text();
+          let parsed: Record<string, unknown> | null = null;
+          try {
+            parsed = JSON.parse(text) as Record<string, unknown>;
+          } catch {
+            parsed = null;
+          }
+
+          const msgStr = extractUpstreamMessage(parsed, '').trim();
+          const nestedResult =
+            parsed?.result && typeof parsed.result === 'object' && !Array.isArray(parsed.result)
+              ? (parsed.result as Record<string, unknown>)
+              : null;
+          const isExplicitFail = parsed?.status === false || nestedResult?.success === false;
+
+          if (
+            upstreamResp.status === 401 ||
+            upstreamResp.status === 403 ||
+            (isExplicitFail && isKeyRejectionMsg(msgStr))
+          ) {
+            res.status(400).json({
+              ok: false,
+              code: 'NEXA_KEY_INVALID',
+              latencyMs,
+              error: msgStr || `API Key ditolak (HTTP ${upstreamResp.status}). Pastikan key aktif & disalin dengan benar.`,
+            });
+            return;
+          }
+
+          // If key passed auth (either 200 OK or "parameter text/q wajib diisi"), key is VALID without consuming quota!
+          if (upstreamResp.ok || (upstreamResp.status === 400 && !isKeyRejectionMsg(msgStr))) {
+            res.json({
+              ok: true,
+              latencyMs,
+              message: `API Key aktif & terhubung! (${latencyMs}ms)`,
+            });
+            return;
+          }
+
+          // Try next fast fallback on 5xx / 429 transient issues
+          lastNetworkError = msgStr || `Server mengembalikan HTTP ${upstreamResp.status}`;
+        } catch (err) {
+          const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+          lastNetworkError = isTimeout
+            ? 'Server API sedang lambat merespons (timeout).'
+            : err instanceof Error
+            ? err.message
+            : 'Gagal terhubung ke server API.';
+        }
       }
 
-      const msgStr = extractUpstreamMessage(parsed, '').trim();
-      const nestedResult =
-        parsed?.result && typeof parsed.result === 'object' && !Array.isArray(parsed.result)
-          ? (parsed.result as Record<string, unknown>)
-          : null;
-      const keyRejected =
-        upstreamResp.status === 401 ||
-        upstreamResp.status === 403 ||
-        ((parsed?.status === false || nestedResult?.success === false) &&
-          /key|api|limit|invalid|expired|unauth|wajib/i.test(msgStr));
-
-      if (!upstreamResp.ok || keyRejected) {
-        res.status(400).json({
-          ok: false,
-          code: 'NEXA_KEY_INVALID',
-          latencyMs,
-          error: msgStr || `API Key ditolak (HTTP ${upstreamResp.status}). Pastikan key aktif.`,
-        });
-        return;
-      }
-
-      res.json({
-        ok: true,
-        latencyMs,
-        message: 'Koneksi berhasil & API Key aktif!',
-        sample: parsed,
-      });
-    } catch (err) {
       res.status(502).json({
         ok: false,
         latencyMs: Date.now() - t0,
-        error: err instanceof Error ? err.message : 'Gagal menghubungi server API.',
+        error: `${lastNetworkError || 'Server API sedang sibuk.'} Silakan coba Tes Koneksi lagi beberapa saat.`,
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        latencyMs: Date.now() - t0,
+        error: 'Gagal menghubungi server pengujian. Silakan coba lagi.',
       });
     }
   });
@@ -1125,18 +1226,23 @@ export function createApp() {
         return;
       }
 
+      const probeMode = req.query.probe === '1';
+
       // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
       const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
-      for (const p of endpoint.params) {
-        const rawVal =
-          req.query[p.name] !== undefined
-            ? String(req.query[p.name])
-            : req.body && req.body[p.name] !== undefined
-            ? String(req.body[p.name])
-            : '';
-        const val = rawVal.trim();
-        if (val !== '') {
-          targetUrl.searchParams.set(p.name, val.slice(0, 2000));
+      // In probeMode for key-required endpoints, omit action params so ZERO quota/orders/emails are consumed!
+      if (!(probeMode && endpoint.needKey)) {
+        for (const p of endpoint.params) {
+          const rawVal =
+            req.query[p.name] !== undefined
+              ? String(req.query[p.name])
+              : req.body && req.body[p.name] !== undefined
+              ? String(req.body[p.name])
+              : '';
+          const val = rawVal.trim();
+          if (val !== '') {
+            targetUrl.searchParams.set(p.name, val.slice(0, 2000));
+          }
         }
       }
 
@@ -1225,13 +1331,28 @@ export function createApp() {
 
       if (!upstreamResp.ok) {
         const msg = extractUpstreamMessage(parsed, `Upstream HTTP ${upstreamResp.status}`);
-        const needsKeyHint =
-          endpoint.needKey ||
+        const keyRejected =
           upstreamResp.status === 401 ||
-          /apikey|api.?key|unauthorized|invalid key|expired|wajib diisi/i.test(msg);
+          upstreamResp.status === 403 ||
+          isKeyRejectionMsg(msg);
+
+        // In zero-quota probeMode, HTTP 400 with missing parameter (NOT key error) means endpoint is live & key passed auth!
+        if (probeMode && endpoint.needKey && upstreamResp.status === 400 && !keyRejected) {
+          res.json({
+            ok: true,
+            probed: true,
+            id: endpoint.id,
+            name: endpoint.name,
+            endpoint: endpoint.path,
+            latencyMs,
+            message: 'Aktif & API Key diterima (tanpa memakan kuota).',
+          });
+          return;
+        }
+
         res.status(upstreamResp.status === 429 ? 429 : upstreamResp.status === 401 ? 401 : 502).json({
           ok: false,
-          code: needsKeyHint ? 'NEXA_KEY_REQUIRED' : 'UPSTREAM_ERROR',
+          code: keyRejected ? 'NEXA_KEY_REQUIRED' : upstreamResp.status === 429 ? 'RATE_LIMIT' : 'UPSTREAM_ERROR',
           upstreamStatus: upstreamResp.status,
           latencyMs,
           error: msg.slice(0, 260),
@@ -1248,12 +1369,25 @@ export function createApp() {
             : null;
         const recMsg = extractUpstreamMessage(rec, '');
         const isJsonFail = rec.status === false || nestedRes?.success === false;
-        if (isJsonFail && /key|api.?key|expired|limit|invalid|wajib/i.test(recMsg)) {
+        if (isJsonFail && isKeyRejectionMsg(recMsg)) {
           res.status(401).json({
             ok: false,
             code: /limit/i.test(recMsg) ? 'RATE_LIMIT' : 'NEXA_KEY_REQUIRED',
             latencyMs,
             error: recMsg.slice(0, 240),
+          });
+          return;
+        }
+        // In zero-quota probeMode, missing-parameter response proves key is accepted without consuming credits!
+        if (probeMode && endpoint.needKey && isJsonFail && !isKeyRejectionMsg(recMsg)) {
+          res.json({
+            ok: true,
+            probed: true,
+            id: endpoint.id,
+            name: endpoint.name,
+            endpoint: endpoint.path,
+            latencyMs,
+            message: 'Aktif & API Key diterima (tanpa memakan kuota).',
           });
           return;
         }

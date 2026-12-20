@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Bot,
   Check,
   CheckCircle2,
   Copy,
@@ -9,6 +10,7 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  Server,
   ShieldAlert,
   Square,
 } from 'lucide-react';
@@ -45,6 +47,7 @@ export function ApiDocsView({
   const [filter, setFilter] = useState<'all' | 'free' | 'key'>('all');
   const [results, setResults] = useState<Record<string, EndpointCheckResult>>({});
   const [isCheckingAll, setIsCheckingAll] = useState(false);
+  const [keyRequiredNotice, setKeyRequiredNotice] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [summaryBanner, setSummaryBanner] = useState<{
     checkedAt: string;
@@ -97,11 +100,15 @@ export function ApiDocsView({
 
     const qs = new URLSearchParams();
     qs.set('id', ep.id);
-    ep.params.forEach((p) => {
-      if (p.defaultValue !== undefined && p.defaultValue !== '') {
-        qs.set(p.name, p.defaultValue);
-      }
-    });
+    // probe=1 verifies reachability & API key acceptance WITHOUT consuming user quota or firing orders!
+    qs.set('probe', '1');
+    if (!ep.needKey) {
+      ep.params.forEach((p) => {
+        if (p.defaultValue !== undefined && p.defaultValue !== '') {
+          qs.set(p.name, p.defaultValue);
+        }
+      });
+    }
 
     const t0 = performance.now();
     try {
@@ -109,7 +116,7 @@ export function ApiDocsView({
       const resp = await fetch(`/api/nexa/proxy?${qs.toString()}`, {
         credentials: 'same-origin',
         headers,
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(18_000),
       });
       const elapsed = Math.round(performance.now() - t0);
       const payload = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
@@ -164,6 +171,13 @@ export function ApiDocsView({
       abortRef.current = true;
       return;
     }
+
+    // Require user to save their API Key first before running Check All
+    if (!nexaApiKey || !nexaApiKey.trim()) {
+      setKeyRequiredNotice(true);
+      return;
+    }
+    setKeyRequiredNotice(false);
 
     abortRef.current = false;
     setIsCheckingAll(true);
@@ -288,84 +302,154 @@ export function ApiDocsView({
         </p>
       </div>
 
-      {/* Personal GalaxyHub Bot API Key */}
-      <div className="manga-panel screentone-light p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5 min-w-0 bg-[#FFFFFF] border-2 border-[#0A0A0A] px-4 py-3 flex-1">
-          <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#D61F26]">
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>API KEY BOT PRIBADI · BASE URL: {origin}</span>
+      {/* Two Clearly Separated API Key Cards (so users never confuse them!) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Card 1: Personal GalaxyHub Bot API Key */}
+        <div className="manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
+                <Bot className="w-4 h-4" />
+                <span>01 · API KEY BOT PRIBADI</span>
+              </div>
+              <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#0A0A0A] text-white">
+                KHUSUS BOT
+              </span>
+            </div>
+            <p className="text-xs text-[#52504A] leading-relaxed">
+              Dipakai di skrip Bot WA/Telegram untuk akses ke GalaxyHub (<code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>). <strong>Bukan</strong> key dari Create API Key.
+            </p>
+            <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
+              <code className="block font-mono text-xs font-bold text-[#0A0A0A] break-all">
+                {apiKey}
+              </code>
+            </div>
           </div>
-          <code className="block font-mono text-sm sm:text-base font-bold text-[#0A0A0A] break-all">
-            {apiKey}
-          </code>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleCopyKey}
+              className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? 'Disalin' : 'Salin Key Bot'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onRegenerateKey}
+              className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Rotasi Key Bot</span>
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+
+        {/* Card 2: Server Endpoint API Key */}
+        <div className="manga-panel screentone-light p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2 bg-[#FFFFFF] border-2 border-[#0A0A0A] p-4 shadow-[3px_3px_0px_#0A0A0A]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#D61F26]">
+                <Server className="w-4 h-4" />
+                <span>02 · API KEY ENDPOINT</span>
+              </div>
+              <span
+                className={`font-mono text-[10px] font-bold px-2 py-0.5 border border-[#0A0A0A] ${
+                  nexaApiKey?.trim()
+                    ? 'bg-[#0F7B53] text-white'
+                    : 'bg-[#ECEAE3] text-[#D61F26]'
+                }`}
+              >
+                {nexaApiKey?.trim() ? 'TERPASANG' : 'BELUM DISET'}
+              </span>
+            </div>
+            <p className="text-xs text-[#52504A] leading-relaxed">
+              Kunci terpisah untuk mengaktifkan <strong>{TOOLS_CATALOG.filter((t) => t.needKey).length} endpoint premium</strong> dan wajib diisi sebelum menjalankan <strong>Cek Semua Endpoint</strong>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenKeyManager}
+              className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{nexaApiKey?.trim() ? 'Kelola API Key' : 'Create API Key'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Warning banner if user clicks Check All before saving Server API Key */}
+      {keyRequiredNotice && !nexaApiKey?.trim() && (
+        <div
+          role="alert"
+          className="border-[3px] border-[#0A0A0A] bg-[#D61F26] text-white p-4 shadow-[5px_5px_0px_#0A0A0A] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm font-bold leading-snug">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            <span>
+              Masukkan &amp; simpan API Key terlebih dahulu lewat tombol <strong>Create API Key</strong> sebelum menjalankan Cek Semua Endpoint (pengecekan tidak memakan kuota).
+            </span>
+          </div>
           <button
             type="button"
-            onClick={handleCopyKey}
-            className="manga-btn-ink px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
-          >
-            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Disalin' : 'Salin Key'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onRegenerateKey}
-            className="manga-btn-paper px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Rotasi</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenKeyManager}
-            className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
+            onClick={() => {
+              setKeyRequiredNotice(false);
+              onOpenKeyManager();
+            }}
+            className="bg-white text-[#0A0A0A] border-2 border-[#0A0A0A] px-4 py-2 text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 inline-flex items-center gap-1.5"
           >
             <KeyRound className="w-3.5 h-3.5" />
             <span>Create API Key</span>
           </button>
         </div>
-      </div>
+      )}
 
       {/* Filter + Check All */}
-      <div className="flex items-center gap-2.5 flex-wrap">
-        {[
-          { id: 'all', label: `Semua (${TOOLS_CATALOG.length})` },
-          { id: 'free', label: `Gratis (${TOOLS_CATALOG.filter((t) => !t.needKey).length})` },
-          { id: 'key', label: `Butuh API Key (${TOOLS_CATALOG.filter((t) => t.needKey).length})` },
-        ].map((item) => (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {[
+            { id: 'all', label: `Semua (${TOOLS_CATALOG.length})` },
+            { id: 'free', label: `Gratis (${TOOLS_CATALOG.filter((t) => !t.needKey).length})` },
+            { id: 'key', label: `Butuh API Key (${TOOLS_CATALOG.filter((t) => t.needKey).length})` },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={isCheckingAll}
+              onClick={() => setFilter(item.id as 'all' | 'free' | 'key')}
+              className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                filter === item.id ? 'manga-btn-ink' : 'manga-btn-paper'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+
           <button
-            key={item.id}
             type="button"
-            disabled={isCheckingAll}
-            onClick={() => setFilter(item.id as 'all' | 'free' | 'key')}
-            className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-              filter === item.id ? 'manga-btn-ink' : 'manga-btn-paper'
+            onClick={handleCheckAll}
+            className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
+              isCheckingAll ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]' : 'manga-btn-crimson'
             }`}
           >
-            {item.label}
+            {isCheckingAll ? (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>Hentikan ({progress.done}/{progress.total})</span>
+              </>
+            ) : (
+              <>
+                <Activity className="w-3.5 h-3.5" />
+                <span>Cek Semua Endpoint</span>
+              </>
+            )}
           </button>
-        ))}
-
-        <button
-          type="button"
-          onClick={handleCheckAll}
-          className={`px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
-            isCheckingAll ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]' : 'manga-btn-crimson'
-          }`}
-        >
-          {isCheckingAll ? (
-            <>
-              <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Hentikan ({progress.done}/{progress.total})</span>
-            </>
-          ) : (
-            <>
-              <Activity className="w-3.5 h-3.5" />
-              <span>Cek Semua Endpoint</span>
-            </>
-          )}
-        </button>
+        </div>
+        <p className="font-mono text-[11px] text-[#52504A]">
+          * Pengecekan <strong>Cek Semua Endpoint</strong> bersifat aman dan <strong>tidak memakan kuota</strong> API Key Anda.
+        </p>
       </div>
 
       {summaryBanner && (

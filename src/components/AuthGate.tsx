@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
+  Eye,
+  EyeOff,
   KeyRound,
   Mail,
   RefreshCw,
@@ -42,6 +44,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [honeypot, setHoneypot] = useState('');
   const [loading, setLoading] = useState(false);
@@ -503,14 +506,23 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                         <KeyRound className="w-4 h-4 text-[#0A0A0A]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           id="otp-pw"
-                          type="password"
+                          type={showPassword ? 'text' : 'password'}
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Minimal 6 karakter"
-                          className="manga-input w-full pl-10 pr-3.5 py-2.5 text-sm font-medium"
+                          className="manga-input w-full pl-10 pr-11 py-2.5 text-sm font-medium"
                           required
                           minLength={6}
                         />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                          title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#52504A] hover:text-[#0A0A0A] transition-colors cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
                       </div>
                     </div>
 
@@ -640,15 +652,27 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       Lupa Password?
                     </button>
                   </div>
-                  <input
-                    id="login-pw"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password akun Anda"
-                    className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
-                    required
-                  />
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-[#0A0A0A]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="login-pw"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Password akun Anda"
+                      className="manga-input w-full pl-10 pr-11 py-2.5 text-sm font-medium"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#52504A] hover:text-[#0A0A0A] transition-colors cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
 
                 {error && (

@@ -4,12 +4,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowUpRight,
   Bookmark,
+  Coins,
   ExternalLink,
-  KeyRound,
   LogOut,
   Menu,
+  MessageSquare,
   MoreVertical,
   Search,
+  ShieldCheck,
   Trash2,
   Users,
   X,
@@ -23,7 +25,6 @@ import {
   recordToolUsage,
   saveUserApiKey,
   saveUserChannelJoined,
-  saveUserNexaApiKey,
   setFavoriteTool,
   signOutFirebase,
   testConnection,
@@ -35,19 +36,25 @@ import {
   type ToolCategoryId,
   type ToolDef,
 } from './data/toolsCatalog';
-import { DEVELOPER, SOCIAL_LINKS } from './data/developer';
+import { ASSETS, DEVELOPER, SOCIAL_LINKS } from './data/developer';
 import { VideoBackground } from './components/VideoBackground';
 import { AuthGate, type AuthSessionUser } from './components/AuthGate';
 import { ChannelJoinGate } from './components/ChannelJoinGate';
-import { ApiKeyManagerModal } from './components/ApiKeyManagerModal';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { ToolRunnerModal } from './components/ToolRunnerModal';
 import { ApiDocsView } from './components/ApiDocsView';
 import { AboutDeveloperSection } from './components/AboutDeveloperSection';
+import { NotificationBell, type AppNotificationItem } from './components/NotificationBell';
+import { TopUpLimitModal } from './components/TopUpLimitModal';
+import { LiveChatDrawer } from './components/LiveChatDrawer';
+import { AdminDashboardView } from './components/AdminDashboardView';
 
-type AppView = 'overview' | 'tools' | 'api' | 'saved' | 'about';
+type AppView = 'overview' | 'tools' | 'api' | 'saved' | 'about' | 'admin';
 
-const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
+const SESSION_TOKEN_STORAGE = 'gh_token';
+const SESSION_USER_STORAGE = 'gh_user_cache';
+
+const BASE_NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'tools', label: 'Tools' },
   { id: 'api', label: 'API Docs' },
@@ -55,16 +62,57 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'about', label: 'About' },
 ];
 
+function readStoredToken(): string {
+  try {
+    return window.localStorage.getItem(SESSION_TOKEN_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+
+function readStoredUser(): AuthSessionUser | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_USER_STORAGE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSessionUser;
+    if (parsed && parsed.email) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistSessionLocally(token: string, user: AuthSessionUser) {
+  try {
+    if (token) window.localStorage.setItem(SESSION_TOKEN_STORAGE, token);
+    window.localStorage.setItem(SESSION_USER_STORAGE, JSON.stringify(user));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearLocalSession() {
+  try {
+    window.localStorage.removeItem(SESSION_TOKEN_STORAGE);
+    window.localStorage.removeItem(SESSION_USER_STORAGE);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string>('');
-  const [otpToken, setOtpToken] = useState<string>('');
-  const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(null);
-  const sessionUserRef = useRef<AuthSessionUser | null>(null);
+  const [otpToken, setOtpToken] = useState<string>(() => readStoredToken());
+  const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(() => readStoredUser());
+  const sessionUserRef = useRef<AuthSessionUser | null>(sessionUser);
   useEffect(() => {
     sessionUserRef.current = sessionUser;
-  }, [sessionUser]);
+    if (sessionUser) {
+      persistSessionLocally(otpToken || readStoredToken(), sessionUser);
+    }
+  }, [sessionUser, otpToken]);
 
   const [view, setView] = useState<AppView>('overview');
   const [category, setCategory] = useState<'all' | ToolCategoryId>('all');
@@ -72,13 +120,21 @@ export default function App() {
   const [activeTool, setActiveTool] = useState<ToolDef | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dotsMenuOpen, setDotsMenuOpen] = useState(false);
-  const [keyManagerOpen, setKeyManagerOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [topUpOpen, setTopUpOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatTargetEmail, setChatTargetEmail] = useState<string>('');
+  const [preselectedLimitEmail, setPreselectedLimitEmail] = useState<string | null>(null);
   const dotsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [logs, setLogs] = useState<ToolLogRecord[]>([]);
   const [presence, setPresence] = useState<{ onlineCount: number; totalRegistered: number } | null>(null);
+  const [notifications, setNotifications] = useState<AppNotificationItem[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifBootstrappedRef = useRef(false);
 
   useEffect(() => {
     testConnection();
@@ -184,6 +240,11 @@ export default function App() {
           let serverNexaKey = '';
           let serverChannelJoined = false;
           let serverRequests = 0;
+          let serverIsAdmin = false;
+          let serverRole: 'admin' | 'user' = 'user';
+          let serverLimitBalance = 50;
+          let serverTotalLimitUsed = 0;
+          let serverGlobalKeyReady = false;
           if (meResp.ok) {
             const meData = await meResp.json();
             if (meData?.user) {
@@ -191,6 +252,11 @@ export default function App() {
               if (meData.user.nexaApiKey) serverNexaKey = meData.user.nexaApiKey;
               serverChannelJoined = Boolean(meData.user.channelJoined);
               serverRequests = Number(meData.user.totalRequests || 0);
+              serverIsAdmin = Boolean(meData.user.isAdmin);
+              serverRole = meData.user.role === 'admin' ? 'admin' : 'user';
+              serverLimitBalance = Number(meData.user.limitBalance ?? 50);
+              serverTotalLimitUsed = Number(meData.user.totalLimitUsed ?? 0);
+              serverGlobalKeyReady = Boolean(meData.user.globalKeyReady);
             }
           }
 
@@ -198,23 +264,9 @@ export default function App() {
           if (!active) return;
 
           const effectiveNexaKey = profile.nexaApiKey || serverNexaKey || '';
-          const effectiveChannelJoined = Boolean(profile.channelJoined || serverChannelJoined);
+          const effectiveChannelJoined = Boolean(profile.channelJoined || serverChannelJoined || serverIsAdmin);
 
-          // Sync Firestore values back to server mirror silently so proxy has latest Nexa key
-          if (effectiveNexaKey && !serverNexaKey) {
-            fetch('/api/auth/nexa-key', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${idToken}`,
-                'X-Requested-With': 'GalaxyHub',
-              },
-              body: JSON.stringify({ nexaApiKey: effectiveNexaKey }),
-            }).catch(() => {});
-          }
-
-          setSessionUser({
+          const nextUser: AuthSessionUser = {
             id: fbUser.uid,
             email: profile.email,
             name: profile.displayName,
@@ -224,7 +276,14 @@ export default function App() {
             nexaApiKey: effectiveNexaKey,
             channelJoined: effectiveChannelJoined,
             totalRequests: Math.max(profile.totalRequests, serverRequests),
-          });
+            role: serverRole,
+            isAdmin: serverIsAdmin,
+            limitBalance: serverLimitBalance,
+            totalLimitUsed: serverTotalLimitUsed,
+            globalKeyReady: serverGlobalKeyReady,
+          };
+          setSessionUser(nextUser);
+          persistSessionLocally('', nextUser);
 
           const [favIds, history] = await Promise.all([
             loadFavoriteToolIds(fbUser.uid),
@@ -246,6 +305,11 @@ export default function App() {
             nexaApiKey: '',
             channelJoined: false,
             totalRequests: 0,
+            role: 'user',
+            isAdmin: false,
+            limitBalance: 50,
+            totalLimitUsed: 0,
+            globalKeyReady: false,
           });
         }
         if (active) setAuthReady(true);
@@ -255,36 +319,64 @@ export default function App() {
       setFirebaseUser(null);
       setFirebaseToken('');
 
-      if (sessionUserRef.current?.provider === 'email-otp') {
+      // Check persisted email-OTP/Admin token (survives Desktop Mode toggles & page reloads!)
+      const storedToken = readStoredToken();
+      const storedUser = readStoredUser();
+
+      if (sessionUserRef.current?.provider === 'email-otp' && storedToken) {
         if (active) setAuthReady(true);
         return;
       }
 
       try {
+        const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+        if (storedToken) {
+          headers.Authorization = `Bearer ${storedToken}`;
+        }
         const resp = await fetch('/api/auth/me', {
           credentials: 'same-origin',
-          headers: { 'X-Requested-With': 'GalaxyHub' },
+          headers,
         });
         if (resp.ok) {
           const data = await resp.json();
           if (active && data?.user) {
-            setSessionUser({
+            const hydrated: AuthSessionUser = {
               ...data.user,
               nexaApiKey: data.user.nexaApiKey || '',
-              channelJoined: Boolean(data.user.channelJoined),
-            });
+              channelJoined: Boolean(data.user.channelJoined || data.user.isAdmin),
+              isAdmin: Boolean(data.user.isAdmin),
+              role: data.user.role === 'admin' ? 'admin' : 'user',
+              limitBalance: Number(data.user.limitBalance ?? 50),
+              totalLimitUsed: Number(data.user.totalLimitUsed ?? 0),
+              globalKeyReady: Boolean(data.user.globalKeyReady),
+            };
+            setSessionUser(hydrated);
+            persistSessionLocally(storedToken, hydrated);
+            if (storedToken) setOtpToken(storedToken);
             setAuthReady(true);
             return;
           }
         }
       } catch {
-        // Ignore network error during initial boot
+        // Keep cached user intact during offline/Desktop-mode transient reload
+        if (active && storedUser) {
+          setSessionUser(storedUser);
+          if (storedToken) setOtpToken(storedToken);
+          setAuthReady(true);
+          return;
+        }
       }
 
+      // Only clear session if server explicitly confirmed no session AND no stored token exists
       if (active) {
-        setSessionUser(null);
-        setFavorites([]);
-        setLogs([]);
+        if (storedToken && storedUser) {
+          setSessionUser(storedUser);
+          setOtpToken(storedToken);
+        } else {
+          setSessionUser(null);
+          setFavorites([]);
+          setLogs([]);
+        }
         setAuthReady(true);
       }
     });
@@ -297,24 +389,146 @@ export default function App() {
   const authHeader = useMemo(() => {
     if (otpToken) return `Bearer ${otpToken}`;
     if (firebaseToken) return `Bearer ${firebaseToken}`;
-    return '';
+    const stored = readStoredToken();
+    return stored ? `Bearer ${stored}` : '';
   }, [otpToken, firebaseToken]);
 
+  // Real-time notification & unread chat poller + native browser notification alert
+  const fetchNotifications = useCallback(async () => {
+    if (!sessionUserRef.current) return;
+    try {
+      const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+      const tok = otpToken || firebaseToken || readStoredToken();
+      if (tok) headers.Authorization = `Bearer ${tok}`;
+      const resp = await fetch('/api/notifications', {
+        credentials: 'same-origin',
+        headers,
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const list = (Array.isArray(data.notifications) ? data.notifications : []) as AppNotificationItem[];
+      setNotifications(list);
+      setUnreadNotifCount(Number(data.unreadCount || 0));
+      setUnreadChatCount(Number(data.unreadChatCount || 0));
+
+      // Trigger native browser notification for newly arrived unread items
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        if (notifBootstrappedRef.current) {
+          for (const n of list) {
+            if (!n.read && !seenNotifIdsRef.current.has(n.id)) {
+              try {
+                new Notification(n.title, {
+                  body: n.body,
+                  icon: ASSETS.developerAvatar,
+                });
+              } catch {
+                // Ignore browser notification errors in sandboxed iframes
+              }
+            }
+          }
+        }
+        list.forEach((n) => seenNotifIdsRef.current.add(n.id));
+        notifBootstrappedRef.current = true;
+      } else {
+        list.forEach((n) => seenNotifIdsRef.current.add(n.id));
+        notifBootstrappedRef.current = true;
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [otpToken, firebaseToken]);
+
+  useEffect(() => {
+    if (!sessionUser) {
+      setNotifications([]);
+      setUnreadNotifCount(0);
+      setUnreadChatCount(0);
+      seenNotifIdsRef.current = new Set();
+      notifBootstrappedRef.current = false;
+      return;
+    }
+    fetchNotifications();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchNotifications();
+      }
+    }, 8_000);
+    return () => window.clearInterval(timer);
+  }, [sessionUser, fetchNotifications]);
+
+  const handleMarkNotificationRead = useCallback(
+    async (id?: string, all?: boolean) => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'GalaxyHub',
+      };
+      if (authHeader) headers.Authorization = authHeader;
+      await fetch('/api/notifications/read', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify({ id, all }),
+      }).catch(() => {});
+      fetchNotifications();
+    },
+    [authHeader, fetchNotifications]
+  );
+
+  const refreshMe = useCallback(async () => {
+    const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+    if (authHeader) headers.Authorization = authHeader;
+    try {
+      const resp = await fetch('/api/auth/me', { credentials: 'same-origin', headers });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data?.user) {
+        setSessionUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                isAdmin: Boolean(data.user.isAdmin),
+                role: data.user.role === 'admin' ? 'admin' : 'user',
+                limitBalance: Number(data.user.limitBalance ?? prev.limitBalance ?? 50),
+                totalLimitUsed: Number(data.user.totalLimitUsed ?? prev.totalLimitUsed ?? 0),
+                globalKeyReady: Boolean(data.user.globalKeyReady),
+                channelJoined: Boolean(data.user.channelJoined || prev.channelJoined || data.user.isAdmin),
+              }
+            : prev
+        );
+      }
+    } catch {
+      // Ignore refresh failure
+    }
+  }, [authHeader]);
+
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
-    setOtpToken(token);
-    setSessionUser({
+    const normalized: AuthSessionUser = {
       ...user,
       nexaApiKey: user.nexaApiKey || '',
-      channelJoined: Boolean(user.channelJoined),
-    });
-    setView('overview');
+      channelJoined: Boolean(user.channelJoined || user.isAdmin),
+      isAdmin: Boolean(user.isAdmin),
+      role: user.role === 'admin' ? 'admin' : 'user',
+      limitBalance: Number(user.limitBalance ?? 50),
+      totalLimitUsed: Number(user.totalLimitUsed ?? 0),
+      globalKeyReady: Boolean(user.globalKeyReady),
+    };
+    setOtpToken(token);
+    setSessionUser(normalized);
+    persistSessionLocally(token, normalized);
+    setView(normalized.isAdmin ? 'admin' : 'overview');
   }, []);
 
   // Logout ONLY clears session cookie & local UI state — account data is NEVER deleted!
   const handleSignOut = async () => {
     setDotsMenuOpen(false);
-    setKeyManagerOpen(false);
     setDeleteModalOpen(false);
+    setTopUpOpen(false);
+    setChatOpen(false);
+    clearLocalSession();
     setOtpToken('');
     setSessionUser(null);
     setFavorites([]);
@@ -354,30 +568,6 @@ export default function App() {
       await saveUserChannelJoined(firebaseUser.uid, true).catch(() => {});
     }
     setSessionUser((prev) => (prev ? { ...prev, channelJoined: true } : prev));
-  };
-
-  const handleSaveNexaKey = async (nexaApiKey: string) => {
-    if (!sessionUser) return;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'GalaxyHub',
-    };
-    if (authHeader) headers.Authorization = authHeader;
-
-    const resp = await fetch('/api/auth/nexa-key', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers,
-      body: JSON.stringify({ nexaApiKey }),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      throw new Error(data.error || 'Gagal menyimpan API Key.');
-    }
-    if (firebaseUser) {
-      await saveUserNexaApiKey(firebaseUser.uid, nexaApiKey).catch(() => {});
-    }
-    setSessionUser((prev) => (prev ? { ...prev, nexaApiKey } : prev));
   };
 
   const handleRegenerateKey = async () => {
@@ -424,9 +614,11 @@ export default function App() {
       await deleteUserAccountPermanently(firebaseUser);
     }
 
+    clearLocalSession();
     setDeleteModalOpen(false);
-    setKeyManagerOpen(false);
     setDotsMenuOpen(false);
+    setTopUpOpen(false);
+    setChatOpen(false);
     setOtpToken('');
     setSessionUser(null);
     setFavorites([]);
@@ -512,13 +704,19 @@ export default function App() {
   }
 
   const firstName = sessionUser.name.split(' ')[0] || 'User';
+  const isAdmin = Boolean(sessionUser.isAdmin);
+  const limitBalance = Number(sessionUser.limitBalance ?? 50);
+  const totalLimitUsed = Number(sessionUser.totalLimitUsed ?? 0);
+  const navItems: Array<{ id: AppView; label: string }> = isAdmin
+    ? [...BASE_NAV_ITEMS, { id: 'admin', label: 'Admin' }]
+    : BASE_NAV_ITEMS;
 
   return (
     <div className="relative min-h-screen flex flex-col">
       <VideoBackground />
 
       {/* Mandatory Blocking Popup after login until user joins WhatsApp Channel */}
-      {!sessionUser.channelJoined && (
+      {!sessionUser.channelJoined && !isAdmin && (
         <ChannelJoinGate
           userName={sessionUser.name}
           onConfirmJoined={handleConfirmChannelJoined}
@@ -526,34 +724,50 @@ export default function App() {
         />
       )}
 
-      {/* Top Sticky Chrome: Pinned User & Online Status Bar AT THE VERY TOP + Main Navbar */}
+      {/* Top Sticky Chrome: Pinned User, Online & Limit Bar AT THE VERY TOP + Main Navbar */}
       <header className="sticky top-0 z-30 border-b-[3px] border-[#0A0A0A] bg-[#FAF8F3]/95 backdrop-blur-sm">
-        {/* VERY TOP BAR: Live Registered Online Users + Active Logged-In User */}
+        {/* VERY TOP BAR: Live Registered Online Users + Limit + Active Logged-In User */}
         <div className="bg-[#0A0A0A] text-[#FAF8F3] border-b border-white/15">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-3">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold min-w-0">
               <span className="w-2 h-2 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
               <Users className="w-3.5 h-3.5 text-[#19C37D] shrink-0" />
-              <span className="tabular-nums text-white">
+              <span className="tabular-nums text-white whitespace-nowrap">
                 {presence ? presence.onlineCount : '—'} Online
               </span>
               <span className="text-white/40 hidden sm:inline">·</span>
-              <span className="text-[#DCDAD2] hidden sm:inline tabular-nums">
-                {presence ? `${presence.totalRegistered} Pengguna Terdaftar` : 'Menghubungkan...'}
+              <span className="text-[#DCDAD2] hidden sm:inline tabular-nums whitespace-nowrap">
+                {presence ? `${presence.totalRegistered} Terdaftar` : 'Menghubungkan...'}
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setDotsMenuOpen((o) => !o)}
-              className="inline-flex items-center gap-2 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer"
-              title={`${sessionUser.name} (${sessionUser.email})`}
-            >
-              <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
-                {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
-              </span>
-              <span className="truncate max-w-[140px] sm:max-w-[220px]">{sessionUser.name}</span>
-            </button>
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => (isAdmin ? setView('admin') : setTopUpOpen(true))}
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F7B53] hover:bg-[#19C37D] hover:text-[#0A0A0A] text-white border border-white/30 font-mono text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                title={isAdmin ? 'Buka Kontrol Limit Admin' : 'Klik untuk TopUp Limit'}
+              >
+                <Coins className="w-3 h-3 shrink-0" />
+                <span className="tabular-nums">
+                  {isAdmin ? 'OWNER · ∞' : `Limit: ${limitBalance.toLocaleString('id-ID')}`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDotsMenuOpen((o) => !o)}
+                className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer"
+                title={`${sessionUser.name} (${sessionUser.email})`}
+              >
+                <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
+                  {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
+                </span>
+                <span className="truncate max-w-[90px] sm:max-w-[180px] hidden xs:inline">
+                  {sessionUser.name}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -567,7 +781,7 @@ export default function App() {
           </button>
 
           <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi utama">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const active = view === item.id;
               return (
                 <button
@@ -575,7 +789,11 @@ export default function App() {
                   type="button"
                   onClick={() => setView(item.id)}
                   className={`relative py-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active ? 'text-[#0A0A0A]' : 'text-[#52504A] hover:text-[#0A0A0A]'
+                    active
+                      ? 'text-[#0A0A0A]'
+                      : item.id === 'admin'
+                      ? 'text-[#D61F26] hover:text-[#0A0A0A]'
+                      : 'text-[#52504A] hover:text-[#0A0A0A]'
                   }`}
                 >
                   {item.label}
@@ -591,14 +809,23 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right zone: 3-dot menu (⋮) + mobile nav button */}
+          {/* Right zone: Notification Bell + 3-dot menu (⋮) + mobile nav button */}
           <div className="flex items-center gap-2 shrink-0">
+            <NotificationBell
+              notifications={notifications}
+              unreadCount={unreadNotifCount}
+              onMarkRead={handleMarkNotificationRead}
+              onOpenChat={() => setChatOpen(true)}
+              onOpenAdmin={() => setView('admin')}
+              isAdmin={isAdmin}
+            />
+
             <div ref={dotsMenuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setDotsMenuOpen((o) => !o)}
-                aria-label="Menu API Key dan Akun"
-                title="Create API Key & Pengaturan Akun"
+                aria-label="Menu Akun & Limit"
+                title="Pengaturan Akun & TopUp Limit"
                 className="manga-btn-paper p-2 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <MoreVertical className="w-4 h-4 text-[#0A0A0A]" />
@@ -614,28 +841,73 @@ export default function App() {
                     className="absolute right-0 mt-2 w-72 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] z-50 overflow-hidden"
                   >
                     <div className="px-4 py-3 bg-[#0A0A0A] text-[#FAF8F3] border-b-2 border-[#0A0A0A]">
-                      <div className="font-display text-sm truncate">{sessionUser.name}</div>
+                      <div className="font-display text-sm truncate flex items-center gap-1.5">
+                        <span>{sessionUser.name}</span>
+                        {isAdmin && (
+                          <span className="px-1.5 py-0.5 bg-[#D61F26] text-white font-mono text-[9px]">
+                            OWNER
+                          </span>
+                        )}
+                      </div>
                       <div className="font-mono text-[11px] text-[#DCDAD2] truncate">
                         {sessionUser.email}
                       </div>
                     </div>
 
                     <div className="p-2 space-y-1">
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDotsMenuOpen(false);
+                            setView('admin');
+                          }}
+                          className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#FAF8F3] border-2 border-transparent hover:border-[#0A0A0A] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <ShieldCheck className="w-4 h-4 text-[#D61F26] shrink-0" />
+                          <div>
+                            <div>Admin Panel (Full Access)</div>
+                            <div className="font-mono text-[10px] text-[#52504A] font-normal">
+                              Atur key default, user &amp; total limit
+                            </div>
+                          </div>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDotsMenuOpen(false);
+                            setTopUpOpen(true);
+                          }}
+                          className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#FAF8F3] border-2 border-transparent hover:border-[#0A0A0A] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <Coins className="w-4 h-4 text-[#0F7B53] shrink-0" />
+                          <div>
+                            <div>TopUp Limit ({limitBalance.toLocaleString('id-ID')})</div>
+                            <div className="font-mono text-[10px] text-[#52504A] font-normal">
+                              Tambah kuota request akun Anda
+                            </div>
+                          </div>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
                           setDotsMenuOpen(false);
-                          setKeyManagerOpen(true);
+                          setChatOpen(true);
                         }}
-                        className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#FAF8F3] border-2 border-transparent hover:border-[#0A0A0A] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full text-left px-3 py-2.5 text-xs font-bold text-[#0A0A0A] hover:bg-[#FAF8F3] border-2 border-transparent hover:border-[#0A0A0A] flex items-center justify-between gap-2 cursor-pointer"
                       >
-                        <KeyRound className="w-4 h-4 text-[#D61F26] shrink-0" />
-                        <div>
-                          <div>Create API Key</div>
-                          <div className="font-mono text-[10px] text-[#52504A] font-normal">
-                            Buat &amp; kelola kunci API Anda
-                          </div>
+                        <div className="flex items-center gap-2.5">
+                          <MessageSquare className="w-4 h-4 text-[#1D9BF0] shrink-0" />
+                          <span>{isAdmin ? 'Live Chat Inbox User' : 'Live Chat Admin'}</span>
                         </div>
+                        {unreadChatCount > 0 && (
+                          <span className="px-1.5 py-0.5 bg-[#D61F26] text-white font-mono text-[10px] font-bold">
+                            {unreadChatCount}
+                          </span>
+                        )}
                       </button>
 
                       <a
@@ -697,7 +969,7 @@ export default function App() {
               transition={{ duration: 0.14 }}
               className="md:hidden border-t-2 border-[#0A0A0A] px-4 py-3 space-y-1.5 bg-[#FAF8F3]"
             >
-              {NAV_ITEMS.map((item) => (
+              {navItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -708,6 +980,8 @@ export default function App() {
                   className={`w-full text-left px-3.5 py-2.5 text-sm font-bold border-2 cursor-pointer ${
                     view === item.id
                       ? 'bg-[#0A0A0A] text-[#FAF8F3] border-[#0A0A0A]'
+                      : item.id === 'admin'
+                      ? 'text-[#D61F26] border-transparent hover:border-[#0A0A0A]'
                       : 'text-[#0A0A0A] border-transparent hover:border-[#0A0A0A]'
                   }`}
                 >
@@ -722,9 +996,9 @@ export default function App() {
       {/* Main Content Container */}
       <main
         className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 ${
-          !sessionUser.channelJoined ? 'pointer-events-none select-none blur-sm' : ''
+          !sessionUser.channelJoined && !isAdmin ? 'pointer-events-none select-none blur-sm' : ''
         }`}
-        aria-hidden={!sessionUser.channelJoined}
+        aria-hidden={!sessionUser.channelJoined && !isAdmin}
       >
         <AnimatePresence mode="wait">
           {view === 'overview' && (
@@ -923,10 +1197,14 @@ export default function App() {
             >
               <ApiDocsView
                 apiKey={sessionUser.apiKey}
-                nexaApiKey={sessionUser.nexaApiKey}
+                limitBalance={limitBalance}
+                totalLimitUsed={totalLimitUsed}
+                isAdmin={isAdmin}
+                globalKeyReady={Boolean(sessionUser.globalKeyReady)}
                 authHeader={authHeader}
                 onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
-                onOpenKeyManager={() => setKeyManagerOpen(true)}
+                onOpenTopUp={() => setTopUpOpen(true)}
+                onOpenAdminPanel={() => setView('admin')}
                 onOpenTool={setActiveTool}
               />
             </motion.div>
@@ -1029,6 +1307,27 @@ export default function App() {
               <AboutDeveloperSection />
             </motion.div>
           )}
+
+          {view === 'admin' && isAdmin && (
+            <motion.div
+              key="view-admin"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <AdminDashboardView
+                authHeader={authHeader}
+                preselectedLimitEmail={preselectedLimitEmail}
+                onClearPreselectedLimit={() => setPreselectedLimitEmail(null)}
+                onOpenChatWithUser={(email) => {
+                  setChatTargetEmail(email);
+                  setChatOpen(true);
+                }}
+                onGlobalConfigSaved={refreshMe}
+              />
+            </motion.div>
+          )}
         </AnimatePresence>
       </main>
 
@@ -1053,26 +1352,72 @@ export default function App() {
         </div>
       </footer>
 
+      {/* Floating Live Chat Trigger */}
+      <button
+        type="button"
+        onClick={() => setChatOpen(true)}
+        aria-label="Buka Live Chat"
+        className="fixed bottom-5 right-5 z-30 manga-btn-ink px-4 py-3 text-xs inline-flex items-center gap-2 cursor-pointer"
+      >
+        <MessageSquare className="w-4 h-4 text-[#19C37D]" />
+        <span className="hidden sm:inline">{isAdmin ? 'Inbox Chat' : 'Live Chat'}</span>
+        {unreadChatCount > 0 && (
+          <span className="min-w-[18px] h-[18px] px-1 bg-[#D61F26] text-white border border-white font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
+            {unreadChatCount > 99 ? '99+' : unreadChatCount}
+          </span>
+        )}
+      </button>
+
       <ToolRunnerModal
         tool={activeTool}
         apiKey={sessionUser.apiKey}
-        nexaApiKey={sessionUser.nexaApiKey}
+        limitBalance={limitBalance}
+        isAdmin={isAdmin}
         authHeader={authHeader}
         isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
         onToggleFavorite={handleToggleFavorite}
         onClose={() => setActiveTool(null)}
-        onOpenKeyManager={() => setKeyManagerOpen(true)}
+        onOpenTopUp={() => setTopUpOpen(true)}
+        onLimitUpdated={(remaining) => {
+          setSessionUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  limitBalance: remaining,
+                  totalLimitUsed: (prev.totalLimitUsed ?? 0) + (isAdmin ? 0 : 1),
+                }
+              : prev
+          );
+        }}
         onLogUsage={handleLogUsage}
       />
 
-      <ApiKeyManagerModal
-        open={keyManagerOpen}
-        apiKey={sessionUser.apiKey}
-        nexaApiKey={sessionUser.nexaApiKey}
+      <TopUpLimitModal
+        open={topUpOpen}
+        limitBalance={limitBalance}
+        totalLimitUsed={totalLimitUsed}
+        isAdmin={isAdmin}
         authHeader={authHeader}
-        onClose={() => setKeyManagerOpen(false)}
-        onRegenerateKey={handleRegenerateKey}
-        onSaveNexaKey={handleSaveNexaKey}
+        onClose={() => setTopUpOpen(false)}
+        onSubmitted={() => {
+          fetchNotifications();
+        }}
+        onOpenChat={() => setChatOpen(true)}
+      />
+
+      <LiveChatDrawer
+        open={chatOpen}
+        isAdmin={isAdmin}
+        currentUserEmail={sessionUser.email}
+        authHeader={authHeader}
+        initialTargetEmail={chatTargetEmail}
+        onClose={() => setChatOpen(false)}
+        onOpenAddLimit={(email) => {
+          setChatOpen(false);
+          setView('admin');
+          setPreselectedLimitEmail(email);
+        }}
+        onChatRead={() => setUnreadChatCount(0)}
       />
 
       <DeleteAccountModal

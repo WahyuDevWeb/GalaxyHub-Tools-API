@@ -17,16 +17,51 @@ export interface SessionUser {
   name: string;
   provider: 'email-otp' | 'google';
   emailVerified: boolean;
+  role: 'admin' | 'user';
+  isAdmin: boolean;
   apiKey: string;
   nexaApiKey: string;
   channelJoined: boolean;
+  limitBalance: number;
+  totalLimitUsed: number;
   createdAt: string;
   totalRequests: number;
+  globalKeyReady?: boolean;
 }
 
 interface StoredAccount extends SessionUser {
   passwordHash?: string; // salt:scryptHex
   lastSeenAt?: number;
+}
+
+interface GlobalConfig {
+  globalApiKey: string;
+  upstreamLimitTotal: number;
+  upstreamLimitUsed: number;
+  defaultSignupLimit: number;
+  updatedAt: string;
+}
+
+interface ChatMessage {
+  id: string;
+  threadEmail: string; // lowercase email of the non-admin user
+  senderRole: 'admin' | 'user';
+  senderEmail: string;
+  senderName: string;
+  text: string;
+  createdAt: string;
+  readByAdmin: boolean;
+  readByUser: boolean;
+}
+
+interface AppNotification {
+  id: string;
+  recipient: string; // lowercase email OR 'admin'
+  title: string;
+  body: string;
+  type: 'topup' | 'chat' | 'purchase_request' | 'system';
+  read: boolean;
+  createdAt: string;
 }
 
 interface OtpRecord {
@@ -53,12 +88,23 @@ interface PersistedDbSnapshot {
   version: number;
   accounts: StoredAccount[];
   revokedApiKeys: string[];
+  globalConfig?: GlobalConfig;
+  chatMessages?: ChatMessage[];
+  notifications?: AppNotification[];
 }
 
 // Runtime secrets (falls back to cryptographically strong ephemeral memory key)
 const RUNTIME_SECRET = crypto.randomBytes(32).toString('hex');
 function getSigningSecret(): string {
   return process.env.SESSION_SECRET || process.env.OTP_SECRET || RUNTIME_SECRET;
+}
+
+function getAdminEmail(): string {
+  return (process.env.ADMIN_EMAIL || 'wahyuramadhandev@gmail.com').trim().toLowerCase();
+}
+
+function isAdminEmail(email: string): boolean {
+  return email.trim().toLowerCase() === getAdminEmail();
 }
 
 // Fast lookup map of allowlisted Nexa endpoints (strict SSRF allowlist)
@@ -126,6 +172,70 @@ function getPresenceSnapshot(): { onlineCount: number; totalRegistered: number; 
 
 let persistTimer: NodeJS.Timeout | null = null;
 
+// Global shared config, chat messages, and notifications (persisted atomically)
+const globalConfig: GlobalConfig = {
+  globalApiKey: (process.env.NEXA_API_KEY || '').trim(),
+  upstreamLimitTotal: 10000,
+  upstreamLimitUsed: 0,
+  defaultSignupLimit: 50,
+  updatedAt: new Date().toISOString(),
+};
+const chatMessages: ChatMessage[] = [];
+const notifications: AppNotification[] = [];
+
+function getEffectiveGlobalApiKey(): string {
+  return (globalConfig.globalApiKey || process.env.NEXA_API_KEY || '').trim();
+}
+
+function addNotification(
+  recipient: string,
+  title: string,
+  body: string,
+  type: AppNotification['type']
+): AppNotification {
+  const notif: AppNotification = {
+    id: `ntf_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+    recipient: recipient === 'admin' ? 'admin' : recipient.trim().toLowerCase(),
+    title: title.slice(0, 120),
+    body: body.slice(0, 500),
+    type,
+    read: false,
+    createdAt: new Date().toISOString(),
+  };
+  notifications.push(notif);
+  if (notifications.length > 600) {
+    notifications.splice(0, notifications.length - 600);
+  }
+  schedulePersist();
+  return notif;
+}
+
+function addChatMessage(
+  threadEmail: string,
+  senderRole: 'admin' | 'user',
+  senderEmail: string,
+  senderName: string,
+  text: string
+): ChatMessage {
+  const msg: ChatMessage = {
+    id: `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+    threadEmail: threadEmail.trim().toLowerCase(),
+    senderRole,
+    senderEmail: senderEmail.trim().toLowerCase(),
+    senderName: senderName.slice(0, 64),
+    text: text.trim().slice(0, 1000),
+    createdAt: new Date().toISOString(),
+    readByAdmin: senderRole === 'admin',
+    readByUser: senderRole === 'user',
+  };
+  chatMessages.push(msg);
+  if (chatMessages.length > 600) {
+    chatMessages.splice(0, chatMessages.length - 600);
+  }
+  schedulePersist();
+  return msg;
+}
+
 function loadStoreFromDisk(): void {
   try {
     if (!fs.existsSync(STORE_PATH)) return;
@@ -136,19 +246,54 @@ function loadStoreFromDisk(): void {
         if (typeof k === 'string') revokedApiKeys.add(k);
       }
     }
+    if (parsed.globalConfig && typeof parsed.globalConfig === 'object') {
+      const gc = parsed.globalConfig;
+      if (typeof gc.globalApiKey === 'string') {
+        globalConfig.globalApiKey = gc.globalApiKey.trim().slice(0, 160);
+      }
+      if (Number.isFinite(gc.upstreamLimitTotal) && gc.upstreamLimitTotal >= 0) {
+        globalConfig.upstreamLimitTotal = Math.floor(gc.upstreamLimitTotal);
+      }
+      if (Number.isFinite(gc.upstreamLimitUsed) && gc.upstreamLimitUsed >= 0) {
+        globalConfig.upstreamLimitUsed = Math.floor(gc.upstreamLimitUsed);
+      }
+      if (Number.isFinite(gc.defaultSignupLimit) && gc.defaultSignupLimit >= 0) {
+        globalConfig.defaultSignupLimit = Math.floor(gc.defaultSignupLimit);
+      }
+      if (typeof gc.updatedAt === 'string') {
+        globalConfig.updatedAt = gc.updatedAt;
+      }
+    }
+    if (Array.isArray(parsed.chatMessages)) {
+      chatMessages.splice(0, chatMessages.length, ...parsed.chatMessages.slice(-600));
+    }
+    if (Array.isArray(parsed.notifications)) {
+      notifications.splice(0, notifications.length, ...parsed.notifications.slice(-600));
+    }
     if (Array.isArray(parsed.accounts)) {
       for (const acc of parsed.accounts) {
         if (acc && typeof acc.email === 'string' && isValidEmail(acc.email)) {
           const email = acc.email.toLowerCase();
+          const admin = isAdminEmail(email);
           const hydrated: StoredAccount = {
             id: typeof acc.id === 'string' ? acc.id : `usr_${crypto.randomBytes(10).toString('hex')}`,
             email,
             name: typeof acc.name === 'string' ? acc.name.slice(0, 64) : email.split('@')[0],
             provider: acc.provider === 'google' ? 'google' : 'email-otp',
             emailVerified: Boolean(acc.emailVerified),
+            role: admin ? 'admin' : 'user',
+            isAdmin: admin,
             apiKey: typeof acc.apiKey === 'string' ? acc.apiKey : generateApiKey(email),
             nexaApiKey: typeof acc.nexaApiKey === 'string' ? acc.nexaApiKey.slice(0, 160) : '',
-            channelJoined: Boolean(acc.channelJoined),
+            channelJoined: admin ? true : Boolean(acc.channelJoined),
+            limitBalance: admin
+              ? 999999
+              : Number.isFinite(acc.limitBalance)
+              ? Math.max(0, Math.floor(Number(acc.limitBalance)))
+              : globalConfig.defaultSignupLimit,
+            totalLimitUsed: Number.isFinite(acc.totalLimitUsed)
+              ? Math.max(0, Math.floor(Number(acc.totalLimitUsed)))
+              : 0,
             createdAt: typeof acc.createdAt === 'string' ? acc.createdAt : new Date().toISOString(),
             totalRequests: Number.isFinite(acc.totalRequests) ? Number(acc.totalRequests) : 0,
             passwordHash: typeof acc.passwordHash === 'string' ? acc.passwordHash : undefined,
@@ -176,9 +321,12 @@ function flushStoreSync(): void {
       fs.mkdirSync(dir, { recursive: true });
     }
     const payload: PersistedDbSnapshot = {
-      version: 2,
+      version: 3,
       accounts: Array.from(accountsByEmail.values()),
       revokedApiKeys: Array.from(revokedApiKeys).slice(-500),
+      globalConfig,
+      chatMessages: chatMessages.slice(-600),
+      notifications: notifications.slice(-600),
     };
     const tmpPath = `${STORE_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
@@ -442,15 +590,20 @@ function hydrateAccountFromVault(req: Request, email: string): StoredAccount | u
   const entries = readVaultEntries(req);
   const found = entries.find((e) => e.email.toLowerCase() === normalized);
   if (!found) return undefined;
+  const admin = isAdminEmail(normalized);
   const restored: StoredAccount = {
     id: found.id || `usr_${crypto.randomBytes(10).toString('hex')}`,
     email: normalized,
     name: (found.name || normalized.split('@')[0]).slice(0, 64),
     provider: 'email-otp',
     emailVerified: true,
+    role: admin ? 'admin' : 'user',
+    isAdmin: admin,
     apiKey: found.ak || generateApiKey(normalized),
     nexaApiKey: typeof found.nk === 'string' ? found.nk.slice(0, 160) : '',
-    channelJoined: Boolean(found.cj),
+    channelJoined: admin ? true : Boolean(found.cj),
+    limitBalance: admin ? 999999 : globalConfig.defaultSignupLimit,
+    totalLimitUsed: 0,
     createdAt: typeof found.ca === 'string' ? found.ca : new Date().toISOString(),
     totalRequests: Number.isFinite(found.tr) ? Number(found.tr) : 0,
     passwordHash: found.ph,
@@ -584,17 +737,23 @@ async function sendVerificationEmail(
 }
 
 function publicAccount(acc: StoredAccount): SessionUser {
+  const admin = isAdminEmail(acc.email);
   return {
     id: acc.id,
     email: acc.email,
     name: acc.name,
     provider: acc.provider,
     emailVerified: acc.emailVerified,
+    role: admin ? 'admin' : 'user',
+    isAdmin: admin,
     apiKey: acc.apiKey,
-    nexaApiKey: acc.nexaApiKey || '',
-    channelJoined: Boolean(acc.channelJoined),
+    nexaApiKey: admin ? getEffectiveGlobalApiKey() || acc.nexaApiKey || '' : '',
+    channelJoined: admin ? true : Boolean(acc.channelJoined),
+    limitBalance: admin ? 999999 : Math.max(0, Math.floor(acc.limitBalance ?? globalConfig.defaultSignupLimit)),
+    totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
     createdAt: acc.createdAt,
     totalRequests: acc.totalRequests,
+    globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
   };
 }
 
@@ -605,9 +764,16 @@ function getOrCreateAccount(
   persistNow = false
 ): StoredAccount {
   const key = email.toLowerCase();
+  const admin = isAdminEmail(key);
   const existing = accountsByEmail.get(key);
   if (existing) {
     existing.emailVerified = true;
+    existing.role = admin ? 'admin' : 'user';
+    existing.isAdmin = admin;
+    if (admin) {
+      existing.channelJoined = true;
+      existing.limitBalance = 999999;
+    }
     if (name && (!existing.name || existing.name === key.split('@')[0])) {
       existing.name = name.slice(0, 64);
     }
@@ -620,9 +786,13 @@ function getOrCreateAccount(
     name: (name || key.split('@')[0]).slice(0, 64),
     provider,
     emailVerified: true,
+    role: admin ? 'admin' : 'user',
+    isAdmin: admin,
     apiKey,
     nexaApiKey: '',
-    channelJoined: false,
+    channelJoined: admin,
+    limitBalance: admin ? 999999 : globalConfig.defaultSignupLimit,
+    totalLimitUsed: 0,
     createdAt: new Date().toISOString(),
     totalRequests: 0,
   };
@@ -720,18 +890,17 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
     if (cookieToken) {
       const cookieSession = verifySessionToken(cookieToken);
       if (cookieSession && cookieSession.emailVerified && isSafeCookieMutation(req)) {
-        const acc = accountsByEmail.get(cookieSession.email.toLowerCase());
+        const acc = accountsByEmail.get(cookieSession.email.toLowerCase()) || hydrateAccountFromVault(req, cookieSession.email);
         if (acc) {
-          acc.totalRequests += 1;
-          schedulePersist();
+          markUserOnline(acc.email);
           req.authedUser = publicAccount(acc);
           next();
           return;
         }
-        // Google sessions can transparently re-hydrate from verified cookie while Firestore owns profile
-        if (cookieSession.provider === 'google') {
-          const hydrated = getOrCreateAccount(cookieSession.email, cookieSession.name, 'google');
-          hydrated.totalRequests += 1;
+        // Google or verified cookie sessions can transparently re-hydrate on serverless cold starts
+        if (cookieSession.provider === 'google' || isAdminEmail(cookieSession.email)) {
+          const hydrated = getOrCreateAccount(cookieSession.email, cookieSession.name, cookieSession.provider);
+          markUserOnline(hydrated.email);
           req.authedUser = publicAccount(hydrated);
           next();
           return;
@@ -746,20 +915,20 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
     if (bearerToken) {
       const otpSession = verifySessionToken(bearerToken);
       if (otpSession && otpSession.emailVerified) {
-        const acc = accountsByEmail.get(otpSession.email.toLowerCase());
-        if (acc) {
-          acc.totalRequests += 1;
-          schedulePersist();
-          req.authedUser = publicAccount(acc);
-          next();
-          return;
-        }
+        const acc =
+          accountsByEmail.get(otpSession.email.toLowerCase()) ||
+          hydrateAccountFromVault(req, otpSession.email) ||
+          getOrCreateAccount(otpSession.email, otpSession.name, otpSession.provider);
+        markUserOnline(acc.email);
+        req.authedUser = publicAccount(acc);
+        next();
+        return;
       }
 
       const fbUser = await verifyFirebaseIdToken(bearerToken);
       if (fbUser && fbUser.emailVerified) {
         const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
-        acc.totalRequests += 1;
+        markUserOnline(acc.email);
         req.authedUser = publicAccount(acc);
         next();
         return;
@@ -779,6 +948,14 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
   } catch {
     res.status(401).json({ error: 'Gagal memverifikasi sesi pengguna.' });
   }
+}
+
+function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
+  if (!req.authedUser || !isAdminEmail(req.authedUser.email)) {
+    res.status(403).json({ error: 'Akses ditolak. Khusus Admin/Pemilik website.' });
+    return;
+  }
+  next();
 }
 
 export function createApp() {
@@ -1018,11 +1195,43 @@ export function createApp() {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+
+    // Direct Admin/Owner login via server-side ADMIN_PASSWORD env var (NO registration needed, NO hardcoded secret!)
+    if (isAdminEmail(normalizedEmail)) {
+      const envAdminPass = (process.env.ADMIN_PASSWORD || '').trim();
+      if (envAdminPass.length >= 6) {
+        const a = Buffer.from(password);
+        const b = Buffer.from(envAdminPass);
+        const okMatch = a.length === b.length && crypto.timingSafeEqual(a, b);
+        if (okMatch) {
+          const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true);
+          adminAcc.role = 'admin';
+          adminAcc.isAdmin = true;
+          adminAcc.channelJoined = true;
+          adminAcc.limitBalance = 999999;
+          const token = signSessionToken({
+            userId: adminAcc.id,
+            email: adminAcc.email,
+            name: adminAcc.name,
+            provider: adminAcc.provider,
+            emailVerified: true,
+            expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
+          });
+          markUserOnline(adminAcc.email);
+          setSessionCookie(res, token);
+          res.json({ ok: true, token, user: publicAccount(adminAcc) });
+          return;
+        }
+      }
+    }
+
     const account = accountsByEmail.get(normalizedEmail) || hydrateAccountFromVault(req, normalizedEmail);
     if (!account) {
       res.status(404).json({
         code: 'ACCOUNT_NOT_FOUND',
-        error: 'Akun dengan email ini belum terdaftar atau sudah dihapus permanen. Silakan daftar akun baru.',
+        error: isAdminEmail(normalizedEmail)
+          ? 'Login password Admin belum dikonfigurasi di server (ADMIN_PASSWORD). Gunakan tombol Lanjutkan dengan Google untuk masuk sebagai Admin.'
+          : 'Akun dengan email ini belum terdaftar atau sudah dihapus permanen. Silakan daftar akun baru.',
       });
       return;
     }
@@ -1340,24 +1549,38 @@ export function createApp() {
         return;
       }
 
-      // Resolve API Key: header x-nexa-key > saved user key > server env key
+      const probeMode = req.query.probe === '1';
+
+      // Enforce user limit balance on real execution calls (Admin is unlimited; probe=1 uses 0 limit)
+      const callingAcc = req.authedUser ? accountsByEmail.get(req.authedUser.email.toLowerCase()) : undefined;
+      const callerIsAdmin = Boolean(req.authedUser?.isAdmin);
+      if (!probeMode && !callerIsAdmin && callingAcc && callingAcc.limitBalance <= 0) {
+        res.status(402).json({
+          ok: false,
+          code: 'LIMIT_EXHAUSTED',
+          error: 'Sisa limit Anda habis (0). Silakan klik TopUp Limit untuk menambah kuota akun Anda.',
+        });
+        return;
+      }
+
+      // Always resolve upstream API key from Admin's global default key so users don't need to generate their own!
       const headerNexaKey = typeof req.headers['x-nexa-key'] === 'string' ? req.headers['x-nexa-key'].trim() : '';
       const queryNexaKey = typeof req.query.nexakey === 'string' ? req.query.nexakey.trim() : '';
+      const globalDefaultKey = getEffectiveGlobalApiKey();
       const savedUserKey = req.authedUser?.nexaApiKey?.trim() || '';
-      const serverFallbackKey = (process.env.NEXA_API_KEY || '').trim();
-      const resolvedNexaKey = headerNexaKey || queryNexaKey || savedUserKey || serverFallbackKey;
+      const resolvedNexaKey =
+        globalDefaultKey || (callerIsAdmin ? headerNexaKey || queryNexaKey || savedUserKey : '');
 
       if (endpoint.needKey && !resolvedNexaKey) {
         res.status(400).json({
           ok: false,
           code: 'NEXA_KEY_REQUIRED',
-          dashboardUrl: NEXA_DASHBOARD_URL,
-          error: `Endpoint "${endpoint.name}" memerlukan API Key. Klik titik tiga (⋮) kanan atas lalu pilih Create API Key.`,
+          error: callerIsAdmin
+            ? `Endpoint "${endpoint.name}" memerlukan API Key Default Admin. Atur di menu Admin Panel.`
+            : `Endpoint "${endpoint.name}" sedang menunggu Admin mengaktifkan API Key Default server.`,
         });
         return;
       }
-
-      const probeMode = req.query.probe === '1';
 
       // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
       const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
@@ -1532,6 +1755,21 @@ export function createApp() {
         responseCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 30_000 });
       }
 
+      // Deduct 1 limit for normal users on real successful executions (NOT on probeMode, NOT for Admin!)
+      let remainingLimit = callingAcc?.limitBalance ?? 0;
+      if (!probeMode && upstreamResp.ok) {
+        globalConfig.upstreamLimitUsed += 1;
+        if (callingAcc) {
+          callingAcc.totalRequests += 1;
+          if (!callerIsAdmin) {
+            callingAcc.limitBalance = Math.max(0, callingAcc.limitBalance - 1);
+            callingAcc.totalLimitUsed += 1;
+          }
+          remainingLimit = callerIsAdmin ? 999999 : callingAcc.limitBalance;
+          schedulePersist();
+        }
+      }
+
       res.json({
         ok: true,
         id: endpoint.id,
@@ -1539,6 +1777,7 @@ export function createApp() {
         endpoint: endpoint.path,
         upstreamStatus: upstreamResp.status,
         latencyMs,
+        remainingLimit,
         data: parsed,
       });
     } catch (err) {
@@ -1547,7 +1786,7 @@ export function createApp() {
         ok: false,
         latencyMs: Date.now() - start,
         error: isTimeout
-          ? 'Waktu habis (>18s) saat menghubungi server API.'
+          ? 'Server upstream sedang lambat (>18s). Coba ulangi beberapa detik lagi.'
           : err instanceof Error
           ? err.message
           : 'Gagal terhubung ke server API.',
@@ -1557,6 +1796,335 @@ export function createApp() {
 
   app.get('/api/nexa/proxy', requireAuth, handleNexaProxy);
   app.post('/api/nexa/proxy', requireAuth, handleNexaProxy);
+
+  // =========================================================================
+  // TOP-UP LIMIT REQUESTS (User -> Admin)
+  // =========================================================================
+  app.post('/api/limits/request-topup', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const rawAmount = Number(req.body?.amount);
+    const amount = Number.isFinite(rawAmount) ? Math.min(100000, Math.max(10, Math.floor(rawAmount))) : 100;
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
+    const msgText = `[REQUEST TOPUP LIMIT] Saya ingin membeli/topup +${amount.toLocaleString('id-ID')} Limit.${
+      note ? ` Catatan: ${note}` : ''
+    }`;
+    const chatMsg = addChatMessage(
+      req.authedUser.email,
+      'user',
+      req.authedUser.email,
+      req.authedUser.name,
+      msgText
+    );
+    addNotification(
+      'admin',
+      `Permintaan TopUp +${amount.toLocaleString('id-ID')} Limit`,
+      `${req.authedUser.name} (${req.authedUser.email}) meminta tambahan +${amount} limit.${note ? ` "${note}"` : ''}`,
+      'purchase_request'
+    );
+    addNotification(
+      req.authedUser.email,
+      'Permintaan TopUp Terkirim',
+      `Permintaan +${amount.toLocaleString('id-ID')} limit Anda sudah dikirim ke Admin. Tunggu konfirmasi lewat Live Chat atau notifikasi.`,
+      'system'
+    );
+    flushStoreSync();
+    res.json({ ok: true, message: chatMsg });
+  });
+
+  // =========================================================================
+  // LIVE CHAT (User <-> Admin)
+  // =========================================================================
+  app.get('/api/chat/threads', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const byThread = new Map<
+      string,
+      { email: string; name: string; lastText: string; lastAt: string; unreadCount: number; limitBalance: number }
+    >();
+    for (const m of chatMessages) {
+      const acc = accountsByEmail.get(m.threadEmail);
+      const existing = byThread.get(m.threadEmail);
+      const unread = existing ? existing.unreadCount : 0;
+      byThread.set(m.threadEmail, {
+        email: m.threadEmail,
+        name: acc?.name || m.senderName || m.threadEmail.split('@')[0],
+        lastText: m.text,
+        lastAt: m.createdAt,
+        unreadCount: unread + (!m.readByAdmin && m.senderRole === 'user' ? 1 : 0),
+        limitBalance: acc?.limitBalance ?? 0,
+      });
+    }
+    const threads = Array.from(byThread.values()).sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+    res.json({ ok: true, threads });
+  });
+
+  app.get('/api/chat/messages', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const requestedEmail = typeof req.query.userEmail === 'string' ? req.query.userEmail.trim().toLowerCase() : '';
+    const threadEmail = req.authedUser.isAdmin && requestedEmail ? requestedEmail : req.authedUser.email.toLowerCase();
+    let changed = false;
+    const items = chatMessages.filter((m) => m.threadEmail === threadEmail);
+    for (const m of items) {
+      if (req.authedUser.isAdmin && !m.readByAdmin) {
+        m.readByAdmin = true;
+        changed = true;
+      } else if (!req.authedUser.isAdmin && !m.readByUser) {
+        m.readByUser = true;
+        changed = true;
+      }
+    }
+    if (changed) schedulePersist();
+    res.json({ ok: true, threadEmail, messages: items });
+  });
+
+  app.post('/api/chat/messages', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text) {
+      res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
+      return;
+    }
+    const targetEmail =
+      req.authedUser.isAdmin && typeof req.body?.targetEmail === 'string'
+        ? req.body.targetEmail.trim().toLowerCase()
+        : req.authedUser.email.toLowerCase();
+
+    if (req.authedUser.isAdmin && !targetEmail) {
+      res.status(400).json({ error: 'Pilih user tujuan balasan chat.' });
+      return;
+    }
+
+    const senderRole: 'admin' | 'user' = req.authedUser.isAdmin ? 'admin' : 'user';
+    const msg = addChatMessage(targetEmail, senderRole, req.authedUser.email, req.authedUser.name, text);
+
+    if (senderRole === 'user') {
+      addNotification(
+        'admin',
+        `Chat Baru dari ${req.authedUser.name}`,
+        text.slice(0, 180),
+        'chat'
+      );
+    } else {
+      addNotification(
+        targetEmail,
+        'Balasan Admin GalaxyHub',
+        text.slice(0, 180),
+        'chat'
+      );
+    }
+    flushStoreSync();
+    res.json({ ok: true, message: msg });
+  });
+
+  // =========================================================================
+  // NOTIFICATIONS (User + Admin Real-Time Inbox)
+  // =========================================================================
+  app.get('/api/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const myEmail = req.authedUser.email.toLowerCase();
+    const isAdmin = req.authedUser.isAdmin;
+    const list = notifications
+      .filter((n) => n.recipient === myEmail || (isAdmin && n.recipient === 'admin'))
+      .slice()
+      .reverse()
+      .slice(0, 60);
+    const unreadCount = list.filter((n) => !n.read).length;
+    const unreadChatCount = chatMessages.filter((m) =>
+      isAdmin ? !m.readByAdmin && m.senderRole === 'user' : m.threadEmail === myEmail && !m.readByUser && m.senderRole === 'admin'
+    ).length;
+    res.json({ ok: true, notifications: list, unreadCount, unreadChatCount });
+  });
+
+  app.post('/api/notifications/read', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const myEmail = req.authedUser.email.toLowerCase();
+    const isAdmin = req.authedUser.isAdmin;
+    const targetId = typeof req.body?.id === 'string' ? req.body.id : '';
+    const markAll = req.body?.all === true;
+    for (const n of notifications) {
+      const owned = n.recipient === myEmail || (isAdmin && n.recipient === 'admin');
+      if (!owned) continue;
+      if (markAll || n.id === targetId) {
+        n.read = true;
+      }
+    }
+    flushStoreSync();
+    res.json({ ok: true });
+  });
+
+  // =========================================================================
+  // ADMIN OWNER FULL CONTROL PANEL ROUTES
+  // =========================================================================
+  app.get('/api/admin/overview', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const now = Date.now();
+    const users = Array.from(accountsByEmail.values())
+      .map((u) => {
+        const lastSeen = onlinePresenceByEmail.get(u.email.toLowerCase()) || u.lastSeenAt || 0;
+        const isOnline = now - lastSeen <= ONLINE_WINDOW_MS;
+        return {
+          id: u.id,
+          email: u.email,
+          name: u.name,
+          provider: u.provider,
+          isAdmin: isAdminEmail(u.email),
+          passwordStatus: u.passwordHash ? 'protected' : u.provider === 'google' ? 'google' : 'unset',
+          limitBalance: isAdminEmail(u.email) ? 999999 : Math.max(0, Math.floor(u.limitBalance ?? globalConfig.defaultSignupLimit)),
+          totalLimitUsed: Math.max(0, Math.floor(u.totalLimitUsed ?? 0)),
+          totalRequests: u.totalRequests || 0,
+          channelJoined: Boolean(u.channelJoined),
+          apiKey: u.apiKey,
+          online: isOnline,
+          createdAt: u.createdAt,
+        };
+      })
+      .sort((a, b) => Number(b.online) - Number(a.online) || b.createdAt.localeCompare(a.createdAt));
+
+    const totalUserLimitsDistributed = users
+      .filter((u) => !u.isAdmin)
+      .reduce((sum, u) => sum + u.limitBalance, 0);
+    const totalUserLimitsUsed = users.reduce((sum, u) => sum + u.totalLimitUsed, 0);
+    const effectiveKey = getEffectiveGlobalApiKey();
+    const unreadAdminChats = chatMessages.filter((m) => !m.readByAdmin && m.senderRole === 'user').length;
+    const unreadAdminNotifs = notifications.filter((n) => n.recipient === 'admin' && !n.read).length;
+
+    res.json({
+      ok: true,
+      stats: {
+        totalUsers: users.length,
+        onlineUsers: users.filter((u) => u.online).length,
+        upstreamLimitTotal: globalConfig.upstreamLimitTotal,
+        upstreamLimitUsed: globalConfig.upstreamLimitUsed,
+        upstreamLimitRemaining: Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed),
+        totalUserLimitsDistributed,
+        totalUserLimitsUsed,
+        defaultSignupLimit: globalConfig.defaultSignupLimit,
+        globalKeyConfigured: Boolean(effectiveKey),
+        globalApiKey: effectiveKey,
+        topupDashboardUrl: NEXA_DASHBOARD_URL,
+        unreadAdminChats,
+        unreadAdminNotifs,
+        updatedAt: globalConfig.updatedAt,
+      },
+      users,
+    });
+  });
+
+  app.post('/api/admin/global-config', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const { globalApiKey, upstreamLimitTotal, addUpstreamLimit, defaultSignupLimit } = req.body || {};
+    if (typeof globalApiKey === 'string') {
+      globalConfig.globalApiKey = globalApiKey.trim().slice(0, 160);
+    }
+    if (typeof upstreamLimitTotal === 'number' && Number.isFinite(upstreamLimitTotal) && upstreamLimitTotal >= 0) {
+      globalConfig.upstreamLimitTotal = Math.floor(upstreamLimitTotal);
+    }
+    if (typeof addUpstreamLimit === 'number' && Number.isFinite(addUpstreamLimit) && addUpstreamLimit > 0) {
+      globalConfig.upstreamLimitTotal += Math.floor(addUpstreamLimit);
+    }
+    if (typeof defaultSignupLimit === 'number' && Number.isFinite(defaultSignupLimit) && defaultSignupLimit >= 0) {
+      globalConfig.defaultSignupLimit = Math.min(100000, Math.floor(defaultSignupLimit));
+    }
+    globalConfig.updatedAt = new Date().toISOString();
+    flushStoreSync();
+    res.json({ ok: true, globalConfig: { ...globalConfig, globalApiKey: getEffectiveGlobalApiKey() } });
+  });
+
+  app.post('/api/admin/users/limit', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const amount = Number(req.body?.amount);
+    const mode = req.body?.mode === 'set' ? 'set' : 'add';
+    const notifyNote = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 240) : '';
+    if (!email || !Number.isFinite(amount)) {
+      res.status(400).json({ error: 'Email user dan jumlah limit harus valid.' });
+      return;
+    }
+    const acc = accountsByEmail.get(email);
+    if (!acc) {
+      res.status(404).json({ error: 'Akun user tidak ditemukan.' });
+      return;
+    }
+    const prev = Math.max(0, Math.floor(acc.limitBalance ?? 0));
+    const next = mode === 'set' ? Math.max(0, Math.floor(amount)) : Math.max(0, prev + Math.floor(amount));
+    const diff = next - prev;
+    acc.limitBalance = isAdminEmail(email) ? 999999 : next;
+
+    // Auto-notify user when Admin adds limit!
+    if (diff > 0) {
+      addNotification(
+        email,
+        `TopUp +${diff.toLocaleString('id-ID')} Limit Berhasil!`,
+        `Admin telah menambahkan +${diff.toLocaleString('id-ID')} limit ke akun Anda. Sisa limit sekarang: ${acc.limitBalance.toLocaleString('id-ID')}.${notifyNote ? ` Catatan: ${notifyNote}` : ''}`,
+        'topup'
+      );
+      addChatMessage(
+        email,
+        'admin',
+        req.authedUser!.email,
+        req.authedUser!.name,
+        `TopUp +${diff.toLocaleString('id-ID')} Limit berhasil ditambahkan! Sisa limit Anda sekarang: ${acc.limitBalance.toLocaleString('id-ID')}.`
+      );
+    }
+    flushStoreSync();
+    res.json({ ok: true, user: publicAccount(acc) });
+  });
+
+  app.post('/api/admin/users/notify', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const target = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+    const type: AppNotification['type'] = req.body?.type === 'topup' ? 'topup' : 'system';
+    if (!target || !title || !body) {
+      res.status(400).json({ error: 'Target, judul, dan isi notifikasi wajib diisi.' });
+      return;
+    }
+    if (target === 'all') {
+      let sent = 0;
+      for (const acc of accountsByEmail.values()) {
+        if (!isAdminEmail(acc.email)) {
+          addNotification(acc.email, title, body, type);
+          sent += 1;
+        }
+      }
+      flushStoreSync();
+      res.json({ ok: true, sent });
+      return;
+    }
+    addNotification(target, title, body, type);
+    flushStoreSync();
+    res.json({ ok: true, sent: 1 });
+  });
+
+  app.delete('/api/admin/users/:email', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const email = String(req.params.email || '').trim().toLowerCase();
+    if (!email || isAdminEmail(email)) {
+      res.status(400).json({ error: 'Akun Admin utama tidak dapat dihapus.' });
+      return;
+    }
+    const acc = accountsByEmail.get(email);
+    if (!acc) {
+      res.status(404).json({ error: 'Akun user tidak ditemukan.' });
+      return;
+    }
+    markUserOffline(email);
+    revokedApiKeys.add(acc.apiKey);
+    apiKeysToEmail.delete(acc.apiKey);
+    accountsByEmail.delete(email);
+    otpByEmail.delete(email);
+    flushStoreSync();
+    res.json({ ok: true, deleted: email });
+  });
 
   return app;
 }

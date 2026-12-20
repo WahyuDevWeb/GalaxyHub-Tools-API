@@ -5,6 +5,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  Coins,
   Copy,
   KeyRound,
   Loader2,
@@ -19,10 +20,14 @@ import { auth } from '../firebase';
 
 interface ApiDocsViewProps {
   apiKey: string;
-  nexaApiKey: string;
+  limitBalance: number;
+  totalLimitUsed: number;
+  isAdmin: boolean;
+  globalKeyReady: boolean;
   authHeader: string;
   onRegenerateKey: () => void;
-  onOpenKeyManager: () => void;
+  onOpenTopUp: () => void;
+  onOpenAdminPanel: () => void;
   onOpenTool: (tool: ToolDef) => void;
 }
 
@@ -37,17 +42,20 @@ interface EndpointCheckResult {
 
 export function ApiDocsView({
   apiKey,
-  nexaApiKey,
+  limitBalance,
+  totalLimitUsed,
+  isAdmin,
+  globalKeyReady,
   authHeader,
   onRegenerateKey,
-  onOpenKeyManager,
+  onOpenTopUp,
+  onOpenAdminPanel,
   onOpenTool,
 }: ApiDocsViewProps) {
   const [copied, setCopied] = useState(false);
   const [filter, setFilter] = useState<'all' | 'free' | 'key'>('all');
   const [results, setResults] = useState<Record<string, EndpointCheckResult>>({});
   const [isCheckingAll, setIsCheckingAll] = useState(false);
-  const [keyRequiredNotice, setKeyRequiredNotice] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [summaryBanner, setSummaryBanner] = useState<{
     checkedAt: string;
@@ -76,7 +84,6 @@ export function ApiDocsView({
   const buildHeaders = async (): Promise<Record<string, string>> => {
     const h: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
     if (apiKey && apiKey.startsWith('glx_')) h['x-api-key'] = apiKey;
-    if (nexaApiKey) h['x-nexa-key'] = nexaApiKey;
     if (auth.currentUser) {
       try {
         const freshToken = await auth.currentUser.getIdToken();
@@ -90,17 +97,12 @@ export function ApiDocsView({
     return h;
   };
 
-  const probeEndpoint = async (ep: ToolDef): Promise<EndpointCheckResult> => {
-    if (ep.needKey && !nexaApiKey) {
-      return {
-        state: 'need_key',
-        message: 'Buka menu titik tiga (⋮) kanan atas lalu klik Create API Key.',
-      };
-    }
+  const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
+  const probeEndpoint = async (ep: ToolDef, retryCount = 0): Promise<EndpointCheckResult> => {
     const qs = new URLSearchParams();
     qs.set('id', ep.id);
-    // probe=1 verifies reachability & API key acceptance WITHOUT consuming user quota or firing orders!
+    // probe=1 verifies reachability & default key acceptance WITHOUT consuming limit quota!
     qs.set('probe', '1');
     if (!ep.needKey) {
       ep.params.forEach((p) => {
@@ -116,17 +118,23 @@ export function ApiDocsView({
       const resp = await fetch(`/api/nexa/proxy?${qs.toString()}`, {
         credentials: 'same-origin',
         headers,
-        signal: AbortSignal.timeout(18_000),
+        signal: AbortSignal.timeout(20_000),
       });
       const elapsed = Math.round(performance.now() - t0);
       const payload = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+
+      // Auto-retry once on HTTP 429 rate-limit to prevent burst false-negatives
+      if ((resp.status === 429 || payload?.code === 'RATE_LIMIT') && retryCount < 1 && !abortRef.current) {
+        await sleep(1500);
+        return probeEndpoint(ep, retryCount + 1);
+      }
 
       if (payload?.code === 'NEXA_KEY_REQUIRED') {
         return {
           state: 'need_key',
           httpStatus: resp.status,
           latencyMs: elapsed,
-          message: String(payload.error || 'Butuh API Key aktif.'),
+          message: String(payload.error || 'Menunggu API Key Default dari Admin.'),
         };
       }
       if (resp.status === 429 || payload?.code === 'RATE_LIMIT') {
@@ -134,7 +142,7 @@ export function ApiDocsView({
           state: 'limit',
           httpStatus: 429,
           latencyMs: elapsed,
-          message: String(payload?.error || 'Terkena batas limit.'),
+          message: String(payload?.error || 'Terkena batas rate-limit sementara server.'),
         };
       }
       if (!resp.ok || payload?.ok === false) {
@@ -142,14 +150,14 @@ export function ApiDocsView({
           state: 'error',
           httpStatus: resp.status,
           latencyMs: elapsed,
-          message: String(payload?.error || `HTTP ${resp.status}`).slice(0, 120),
+          message: String(payload?.error || `HTTP ${resp.status}`).slice(0, 140),
         };
       }
       return {
         state: 'ok',
         httpStatus: resp.status,
         latencyMs: Number(payload?.latencyMs ?? elapsed),
-        message: 'Tersambung & merespons',
+        message: 'Tersambung & normal',
       };
     } catch (err) {
       return {
@@ -166,18 +174,12 @@ export function ApiDocsView({
     setResults((prev) => ({ ...prev, [ep.id]: res }));
   };
 
+  // Sequential rate-limit-safe probe (concurrency = 1, 350ms gap, auto-retry on 429)
   const handleCheckAll = async () => {
     if (isCheckingAll) {
       abortRef.current = true;
       return;
     }
-
-    // Require user to save their API Key first before running Check All
-    if (!nexaApiKey || !nexaApiKey.trim()) {
-      setKeyRequiredNotice(true);
-      return;
-    }
-    setKeyRequiredNotice(false);
 
     abortRef.current = false;
     setIsCheckingAll(true);
@@ -194,21 +196,18 @@ export function ApiDocsView({
     });
 
     const collected = new Map<string, EndpointCheckResult>();
-    const queue = [...targets];
-    const concurrency = 4;
 
-    const worker = async () => {
-      while (queue.length > 0 && !abortRef.current) {
-        const ep = queue.shift();
-        if (!ep) break;
-        const res = await probeEndpoint(ep);
-        collected.set(ep.id, res);
-        setResults((prev) => ({ ...prev, [ep.id]: res }));
-        setProgress({ done: collected.size, total: targets.length });
+    for (let i = 0; i < targets.length; i += 1) {
+      if (abortRef.current) break;
+      const ep = targets[i];
+      const res = await probeEndpoint(ep);
+      collected.set(ep.id, res);
+      setResults((prev) => ({ ...prev, [ep.id]: res }));
+      setProgress({ done: collected.size, total: targets.length });
+      if (i < targets.length - 1 && !abortRef.current) {
+        await sleep(350);
       }
-    };
-
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    }
 
     let ok = 0;
     let needKey = 0;
@@ -237,7 +236,7 @@ export function ApiDocsView({
     if (!r || r.state === 'idle') {
       return (
         <span className="font-mono text-[11px] font-bold text-[#52504A]">
-          {ep.needKey ? 'Butuh Key' : 'Siap Cek'}
+          {ep.needKey ? (globalKeyReady ? 'Siap (Default)' : 'Menunggu Admin') : 'Siap Cek'}
         </span>
       );
     }
@@ -259,19 +258,21 @@ export function ApiDocsView({
     }
     if (r.state === 'need_key') {
       return (
-        <button
-          type="button"
-          onClick={onOpenKeyManager}
-          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECEAE3] text-[#0A0A0A] border-2 border-[#0A0A0A] font-mono text-[11px] font-bold cursor-pointer"
+        <span
+          title={r.message}
+          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECEAE3] text-[#0A0A0A] border-2 border-[#0A0A0A] font-mono text-[11px] font-bold"
         >
           <KeyRound className="w-3 h-3 text-[#D61F26]" />
           <span>BUTUH KEY</span>
-        </button>
+        </span>
       );
     }
     if (r.state === 'limit') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECEAE3] text-[#0A0A0A] border-2 border-[#D61F26] font-mono text-[11px] font-bold">
+        <span
+          title={r.message}
+          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECEAE3] text-[#0A0A0A] border-2 border-[#D61F26] font-mono text-[11px] font-bold"
+        >
           <AlertTriangle className="w-3 h-3 text-[#D61F26]" />
           <span>LIMIT</span>
         </span>
@@ -295,14 +296,14 @@ export function ApiDocsView({
           GALAXYHUB REST API · {TOOLS_CATALOG.length} ENDPOINT
         </div>
         <h2 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-          Dokumentasi Endpoint &amp; API Key
+          Dokumentasi Endpoint &amp; Limit Akun
         </h2>
         <p className="text-sm text-[#52504A] max-w-2xl leading-relaxed font-medium">
-          Panggil seluruh endpoint GalaxyHub langsung dari bot WhatsApp, Telegram, website, atau skrip backend menggunakan API key pribadi Anda.
+          Seluruh endpoint langsung siap dipakai menggunakan konfigurasi default Admin — Anda tidak perlu membuat API Key eksternal sendiri.
         </p>
       </div>
 
-      {/* Two Clearly Separated API Key Cards (so users never confuse them!) */}
+      {/* Two Clean Cards: Personal Bot Key + Limit Balance / Global Status */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Card 1: Personal GalaxyHub Bot API Key */}
         <div className="manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
@@ -313,11 +314,11 @@ export function ApiDocsView({
                 <span>01 · API KEY BOT PRIBADI</span>
               </div>
               <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#0A0A0A] text-white">
-                KHUSUS BOT
+                OTOMATIS AKTIF
               </span>
             </div>
             <p className="text-xs text-[#52504A] leading-relaxed">
-              Dipakai di skrip Bot WA/Telegram untuk akses ke GalaxyHub (<code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>). <strong>Bukan</strong> key dari Create API Key.
+              Gunakan key pribadi ini pada skrip Bot WhatsApp / Telegram Anda untuk memanggil endpoint di <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
             </p>
             <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
               <code className="block font-mono text-xs font-bold text-[#0A0A0A] break-all">
@@ -345,74 +346,73 @@ export function ApiDocsView({
           </div>
         </div>
 
-        {/* Card 2: Server Endpoint API Key */}
+        {/* Card 2: Limit Balance & Default Server API Status */}
         <div className="manga-panel screentone-light p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-2 bg-[#FFFFFF] border-2 border-[#0A0A0A] p-4 shadow-[3px_3px_0px_#0A0A0A]">
+          <div className="space-y-3 bg-[#FFFFFF] border-2 border-[#0A0A0A] p-4 shadow-[3px_3px_0px_#0A0A0A]">
             <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#D61F26]">
-                <Server className="w-4 h-4" />
-                <span>02 · API KEY ENDPOINT</span>
+              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
+                <Server className="w-4 h-4 text-[#D61F26]" />
+                <span>02 · LIMIT &amp; SERVER DEFAULT</span>
               </div>
               <span
                 className={`font-mono text-[10px] font-bold px-2 py-0.5 border border-[#0A0A0A] ${
-                  nexaApiKey?.trim()
+                  globalKeyReady
                     ? 'bg-[#0F7B53] text-white'
                     : 'bg-[#ECEAE3] text-[#D61F26]'
                 }`}
               >
-                {nexaApiKey?.trim() ? 'TERPASANG' : 'BELUM DISET'}
+                {globalKeyReady ? 'API DEFAULT AKTIF' : 'MENUNGGU ADMIN'}
               </span>
             </div>
-            <p className="text-xs text-[#52504A] leading-relaxed">
-              Kunci terpisah untuk mengaktifkan <strong>{TOOLS_CATALOG.filter((t) => t.needKey).length} endpoint premium</strong> dan wajib diisi sebelum menjalankan <strong>Cek Semua Endpoint</strong>.
-            </p>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-[#FAF8F3] border border-[#0A0A0A] px-3 py-2">
+                <div className="font-mono text-[10px] text-[#52504A] font-bold">SISA LIMIT</div>
+                <div className="font-mono text-xl font-bold text-[#0F7B53] tabular-nums">
+                  {isAdmin ? '∞' : limitBalance.toLocaleString('id-ID')}
+                </div>
+              </div>
+              <div className="bg-[#FAF8F3] border border-[#0A0A0A] px-3 py-2">
+                <div className="font-mono text-[10px] text-[#52504A] font-bold">TERPAKAI</div>
+                <div className="font-mono text-xl font-bold text-[#0A0A0A] tabular-nums">
+                  {totalLimitUsed.toLocaleString('id-ID')}
+                </div>
+              </div>
+            </div>
           </div>
+
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenKeyManager}
-              className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>{nexaApiKey?.trim() ? 'Kelola API Key' : 'Create API Key'}</span>
-            </button>
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={onOpenTopUp}
+                className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>TopUp Limit</span>
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdminPanel}
+                className="manga-btn-ink px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Kelola Key Default (Admin)</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Warning banner if user clicks Check All before saving Server API Key */}
-      {keyRequiredNotice && !nexaApiKey?.trim() && (
-        <div
-          role="alert"
-          className="border-[3px] border-[#0A0A0A] bg-[#D61F26] text-white p-4 shadow-[5px_5px_0px_#0A0A0A] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="flex items-start gap-2.5 text-xs sm:text-sm font-bold leading-snug">
-            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-            <span>
-              Masukkan &amp; simpan API Key terlebih dahulu lewat tombol <strong>Create API Key</strong> sebelum menjalankan Cek Semua Endpoint (pengecekan tidak memakan kuota).
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setKeyRequiredNotice(false);
-              onOpenKeyManager();
-            }}
-            className="bg-white text-[#0A0A0A] border-2 border-[#0A0A0A] px-4 py-2 text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 inline-flex items-center gap-1.5"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>Create API Key</span>
-          </button>
-        </div>
-      )}
-
-      {/* Filter + Check All */}
+      {/* Filter + Rate-Limit-Safe Check All */}
       <div className="space-y-2">
         <div className="flex items-center gap-2.5 flex-wrap">
           {[
             { id: 'all', label: `Semua (${TOOLS_CATALOG.length})` },
             { id: 'free', label: `Gratis (${TOOLS_CATALOG.filter((t) => !t.needKey).length})` },
-            { id: 'key', label: `Butuh API Key (${TOOLS_CATALOG.filter((t) => t.needKey).length})` },
+            { id: 'key', label: `Server Key (${TOOLS_CATALOG.filter((t) => t.needKey).length})` },
           ].map((item) => (
             <button
               key={item.id}
@@ -448,7 +448,7 @@ export function ApiDocsView({
           </button>
         </div>
         <p className="font-mono text-[11px] text-[#52504A]">
-          * Pengecekan <strong>Cek Semua Endpoint</strong> bersifat aman dan <strong>tidak memakan kuota</strong> API Key Anda.
+          * Pengecekan berjalan berurutan dengan jeda aman anti rate-limit &amp; auto-retry 1x jika HTTP 429. Tidak memakan saldo limit Anda (0 limit).
         </p>
       </div>
 
@@ -479,6 +479,11 @@ export function ApiDocsView({
               Error: {summaryBanner.error}
             </span>
           </div>
+          {(summaryBanner.limit > 0 || summaryBanner.error > 0) && (
+            <p className="text-xs text-[#52504A] leading-relaxed">
+              Catatan: Endpoint berstatus <strong>ERROR</strong> / <strong>LIMIT</strong> bisa disebabkan oleh server pihak ketiga sedang sibuk/gangguan atau rate-limit sementara. Klik tombol <strong>Cek</strong> per baris untuk menguji ulang.
+            </p>
+          )}
         </div>
       )}
 
@@ -508,7 +513,7 @@ export function ApiDocsView({
                     </td>
                     <td className="py-3 px-4 font-bold text-[#0A0A0A]">
                       <div>{ep.name}</div>
-                      {rowResult && (rowResult.state === 'error' || rowResult.state === 'limit') && rowResult.message && (
+                      {rowResult && (rowResult.state === 'error' || rowResult.state === 'limit' || rowResult.state === 'need_key') && rowResult.message && (
                         <div className="font-mono text-[10px] font-normal text-[#D61F26] max-w-[260px] truncate mt-0.5">
                           {rowResult.message}
                         </div>

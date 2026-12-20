@@ -796,7 +796,7 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
         "type": "string",
         "required": false,
         "placeholder": "masukan username Ig nya",
-        "defaultValue": ""
+        "defaultValue": "instagram"
       }
     ]
   },
@@ -1397,7 +1397,7 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
         "type": "string",
         "required": false,
         "placeholder": "masukan username Twitter",
-        "defaultValue": ""
+        "defaultValue": "nasa"
       }
     ]
   },

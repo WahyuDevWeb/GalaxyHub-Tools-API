@@ -25,6 +25,11 @@ export interface AuthSessionUser {
   nexaApiKey: string;
   channelJoined: boolean;
   totalRequests: number;
+  role?: 'admin' | 'user';
+  isAdmin?: boolean;
+  limitBalance?: number;
+  totalLimitUsed?: number;
+  globalKeyReady?: boolean;
 }
 
 interface AuthGateProps {

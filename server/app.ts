@@ -12,7 +12,7 @@ import {
   type NexaEndpointDef,
 } from '../src/data/nexaEndpoints.ts';
 import { NEXA_BASELINE_SNIPPETS, type NexaSnippetItem } from '../src/data/nexaSnippets.ts';
-import { adminAuth } from '../src/lib/firebase-admin.ts';
+import { isJwtFormat, verifyFirebaseIdTokenLocally } from '../src/lib/firebase-admin.ts';
 import { isSqlConfigured } from '../src/db/index.ts';
 import {
   deleteDbUserByEmail,
@@ -998,11 +998,11 @@ function getOrCreateAccount(
   return created;
 }
 
-// Verify Firebase ID token cryptographically via firebase-admin with Identity Toolkit REST fallback
+// Verify Firebase ID token cryptographically via Node crypto RS256 (Google x509 certs) with Identity Toolkit REST fallback
 async function verifyFirebaseIdToken(
   idToken: string
 ): Promise<{ uid: string; email: string; name: string; emailVerified: boolean } | null> {
-  if (!idToken || idToken.length > 4096) return null;
+  if (!isJwtFormat(idToken)) return null;
   const tokenHash = crypto.createHash('sha256').update(idToken).digest('hex');
   const now = Date.now();
   const cached = firebaseTokenCache.get(tokenHash);
@@ -1010,23 +1010,7 @@ async function verifyFirebaseIdToken(
     return cached.user;
   }
 
-  let verified: { uid: string; email: string; name: string; emailVerified: boolean } | null = null;
-
-  if (adminAuth) {
-    try {
-      const decoded = await adminAuth.verifyIdToken(idToken);
-      if (decoded.uid && decoded.email) {
-        verified = {
-          uid: decoded.uid,
-          email: decoded.email.toLowerCase(),
-          name: (decoded.name as string | undefined) || decoded.email.split('@')[0],
-          emailVerified: Boolean(decoded.email_verified),
-        };
-      }
-    } catch (err) {
-      console.warn('firebase-admin verifyIdToken failed, attempting Identity Toolkit lookup fallback:', err instanceof Error ? err.message : String(err));
-    }
-  }
+  let verified = await verifyFirebaseIdTokenLocally(idToken);
 
   if (!verified) {
     const apiKey = getFirebaseWebApiKey();
@@ -1156,13 +1140,15 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
         return;
       }
 
-      const fbUser = await verifyFirebaseIdToken(bearerToken);
-      if (fbUser && fbUser.emailVerified) {
-        const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
-        markUserOnline(acc.email);
-        req.authedUser = publicAccount(acc);
-        next();
-        return;
+      if (isJwtFormat(bearerToken)) {
+        const fbUser = await verifyFirebaseIdToken(bearerToken);
+        if (fbUser && fbUser.emailVerified) {
+          const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
+          markUserOnline(acc.email);
+          req.authedUser = publicAccount(acc);
+          next();
+          return;
+        }
       }
     }
 
@@ -1673,8 +1659,8 @@ export function createApp() {
       return;
     }
     const rawToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
-    if (!rawToken || rawToken.length > 4096) {
-      res.status(400).json({ error: 'Token login Google tidak ditemukan. Silakan coba lagi.' });
+    if (!rawToken || !isJwtFormat(rawToken)) {
+      res.status(400).json({ error: 'Token login Google tidak valid atau tidak ditemukan. Silakan coba lagi.' });
       return;
     }
 

@@ -57,19 +57,20 @@ Salin `.env.example` menjadi `.env` untuk lokal, atau masukkan di **Vercel Dashb
 
 > **Penting:** JANGAN PERNAH mengisi password, API key, atau secret asli di `.env.example` karena file tersebut tersimpan di repository GitHub.
 
-| Nama Variabel | Wajib? | Fungsi | Cara Mendapatkan / Mengisi |
+| Nama Variabel | Status | Ambil Dari Web / Cara Mendapatkan | Fungsi |
 | :--- | :---: | :--- | :--- |
-| `NEXA_API_KEY` | Disarankan | Menghubungkan satu jalur **20 endpoint ber-key** dari `api.nexadev.my.id` (bisa juga diatur lewat Panel Admin). | Buka [api.nexadev.my.id/home](https://api.nexadev.my.id/home), login, lalu salin API Key Anda. |
-| `SESSION_SECRET` | **Ya** (Vercel) | Kunci tanda tangan cookie sesi (`gh_session`) agar user tidak logout saat serverless cold start / redeploy. | Jalankan `openssl rand -hex 32` di terminal. |
-| `APP_URL` | Opsional | URL publik aplikasi (contoh: `https://galaxyhub-tools-api.vercel.app`). | Dari menu **Vercel → Project → Domains**. |
-| `PORT` | Opsional | Port server lokal (default: `3000`). | Biarkan `3000`. |
-| `ADMIN_EMAIL` | **Ya** | Email pemilik website yang otomatis mendapat akses Admin penuh saat login Google maupun password. | Contoh: `wahyuramadhandev@gmail.com`. |
-| `ADMIN_PASSWORD` | Opsional | Password login langsung Admin via Email &amp; Password. Jika dikosongkan, gunakan tombol **Aktivasi Admin** satu kali di layar Login. | Tentukan sendiri (minimal 6 karakter). |
-| `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Opsional* | Koneksi PostgreSQL / Cloud SQL untuk menyimpan akun, chat, notifikasi, `NEXA_API_KEY`, dan katalog hasil update otomatis. | *Otomatis terisi di AI Studio Cloud SQL.* Di Vercel, isi sesuai kredensial PostgreSQL eksternal Anda. |
-| `FIREBASE_PROJECT_ID`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_API_KEY` | Opsional | Override konfigurasi Firebase (default sudah otomatis membaca `firebase-applet-config.json`). | [Firebase Console](https://console.firebase.google.com) → **Project settings → General**. |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Opsional | Opsi A pengiriman kode OTP 6 digit &amp; reset password email. | Daftar di [resend.com](https://resend.com) → **API Keys**. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Opsional | Opsi B pengiriman OTP email via SMTP (Gmail App Password / Brevo). | Gunakan App Password 16 digit (bukan password login Gmail). |
-| `GEMINI_API_KEY` | Opsional | Cadangan kunci Gemini sisi server jika kelak menambahkan fitur AI tambahan. | [Google AI Studio → API key](https://aistudio.google.com/apikey). |
+| `NEXA_API_KEY` | Disarankan | Buka **[api.nexadev.my.id/home](https://api.nexadev.my.id/home)** → login/daftar → salin **API Key** di Dashboard *(bisa juga langsung tempel di **Panel Admin → Cek Key**)* | Menghubungkan satu jalur **20 endpoint ber-key** untuk seluruh user. |
+| `SESSION_SECRET` | **Ya** (Vercel) | Tidak perlu daftar web lain — buat string acak 32+ karakter lewat terminal `openssl rand -hex 32` atau **[generate-secret.vercel.app/32](https://generate-secret.vercel.app/32)** | Menandatangani cookie sesi login & API key agar tidak logout saat redeploy/cold start. |
+| `ADMIN_EMAIL` | **Ya** | Isi email pribadi pemilik website (contoh: `wahyuramadhandev@gmail.com`) | Email pemilik yang otomatis mendapat akses penuh Panel Admin. |
+| `ADMIN_PASSWORD` | Opsional | Tentukan sendiri (minimal 6 karakter), atau kosongkan dan set lewat tombol **Aktivasi Pertama Kali** di website | Password login langsung Admin via Email &amp; Password. |
+| `APP_URL` | Opsional | Ambil dari **Vercel Dashboard → Project → Domains** (contoh: `https://galaxyhub-tools-api.vercel.app`) | URL publik aplikasi untuk callback &amp; header. |
+| `PORT` | Opsional | Biarkan `3000` | Port server lokal saat `npm run dev`. |
+| `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Disarankan (Vercel) | Buat PostgreSQL gratis di **[neon.tech](https://neon.tech)** (*Connection Details*) atau **[supabase.com](https://supabase.com)** (*Project Settings → Database*). *Otomatis terisi di AI Studio Cloud SQL.* | Menyimpan permanen akun user, saldo TopUp &amp; limit, Live Chat, notifikasi, API Key server, &amp; hasil **Update Sekarang**. |
+| `FIREBASE_PROJECT_ID`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_API_KEY` | Opsional | **Sudah aktif otomatis** dari `firebase-applet-config.json`. Jika ganti project baru, ambil di **[console.firebase.google.com](https://console.firebase.google.com)** → **Project settings → General** | Override konfigurasi Login Google Firebase Auth. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Opsional | Daftar di **[resend.com](https://resend.com)** → **API Keys → Create API Key** *(daftar/login Email+Password &amp; Google sudah jalan tanpa ini)* | Opsi A pengirim kode OTP 6 digit &amp; reset password ke email. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Opsional | Untuk Gmail: buka **[myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)** → buat App Password 16 digit (host `smtp.gmail.com`, port `465`) | Opsi B pengirim OTP email via SMTP. |
+
+> **Catatan AI Auto-Reply:** Fitur balas otomatis AI di Live Chat berjalan **100% tanpa API Key Gemini/OpenAI eksternal** (berbasis aturan internal website).
 
 ### Catatan Tentang Peringatan GitHub Secret Scanning pada `firebase-applet-config.json`
 Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **identifier publik sisi klien** (bukan secret rahasia). Untuk keamanan maksimal:
@@ -111,7 +112,7 @@ Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **ide
 ### Autentikasi &amp; Akun
 | Method &amp; Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
-| `GET /api/auth/status` | Publik | Status penyedia OTP, Firebase, database, total endpoint (`145`), total snippet (`28`), &amp; status `globalKeyReady` |
+| `GET /api/auth/status` | Publik | Status penyedia OTP, Firebase, database, total endpoint (`145`), total snippet, &amp; status `globalKeyReady` |
 | `POST /api/auth/register` | Publik | Daftar langsung menggunakan Nama, Email, &amp; Password |
 | `POST /api/auth/login` | Publik | Login email + password |
 | `POST /api/auth/google` | Publik | Verifikasi token Google Firebase &amp; buat sesi server |
@@ -125,14 +126,15 @@ Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **ide
 ### Katalog, Proxy, Snippet Library &amp; Sinkronisasi Real-Time
 | Method &amp; Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
-| `GET /api/nexa/catalog` | Publik | Daftar lengkap 145+ endpoint aktif, 13+ kategori, &amp; status `globalKeyReady` |
-| `GET/POST /api/nexa/proxy` | Wajib | Proxy allowlist (otomatis menyisipkan `NEXA_API_KEY` untuk endpoint ber-key) |
+| `GET /api/gateway/catalog` | Publik | Daftar lengkap 145+ endpoint aktif, 13+ kategori, &amp; status `globalKeyReady` |
+| `GET/POST /api/gateway/proxy` | Wajib | Proxy allowlist (otomatis menyisipkan `NEXA_API_KEY` untuk endpoint ber-key &amp; potong limit user) |
 | `GET /api/snippets/catalog` | Wajib | Katalog Snippet Library dari `code.nexadev.my.id/?view=snippets` |
 | `GET /api/snippets/detail` | Wajib | Ambil isi kode lengkap berdasarkan `slug` tervalidasi |
-| `GET /api/updates/check` | **Admin** | Cek pembaruan real-time di `api.nexadev.my.id` dan `code.nexadev.my.id/?view=snippets` |
-| `POST /api/updates/apply` | **Admin** | Terapkan &amp; simpan otomatis semua endpoint/snippet baru ke PostgreSQL, file lokal, &amp; GitHub (jika dikonfigurasi) |
+| `GET /api/updates/check` | **Admin** | Cek pembaruan real-time endpoint baru, parameter/fix endpoint, serta fix error kode snippet dari 2 sumber |
+| `POST /api/updates/apply` | **Admin** | Terapkan &amp; simpan otomatis semua pembaruan endpoint/snippet ke website dan database |
 | `GET /api/admin/nexa-config` | **Admin** | Lihat status koneksi API Key satu jalur (`maskedKey`, `source`, statistik) |
-| `POST /api/admin/nexa-config` | **Admin** | Simpan atau reset `NEXA_API_KEY` langsung ke PostgreSQL |
+| `POST /api/admin/nexa-config/verify` | **Admin** | Cek keaslian API Key ke server sumber dan langsung simpan/aktifkan bila valid |
+| `GET/POST /api/admin/nexa-limit` | **Admin** | Kelola &amp; sinkronkan real-time sisa limit server dari dashboard `/home` |
 
 ### Live Chat, TopUp Limit, Notifikasi &amp; Admin
 | Method &amp; Path | Akses | Deskripsi |

@@ -59,6 +59,7 @@ type AppView = 'overview' | 'tools' | 'snippets' | 'api' | 'topup' | 'saved' | '
 
 const SESSION_TOKEN_STORAGE = 'gh_token';
 const SESSION_USER_STORAGE = 'gh_user_cache';
+const CHANNEL_GATE_SESSION_KEY = 'gh_channel_gate_ok';
 
 const BASE_NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -69,6 +70,31 @@ const BASE_NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'saved', label: 'Saved' },
   { id: 'about', label: 'About' },
 ];
+
+function hasChannelGatePassedForSession(email?: string | null): boolean {
+  if (!email) return false;
+  try {
+    return window.sessionStorage.getItem(CHANNEL_GATE_SESSION_KEY) === email.trim().toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function markChannelGatePassedForSession(email: string) {
+  try {
+    window.sessionStorage.setItem(CHANNEL_GATE_SESSION_KEY, email.trim().toLowerCase());
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearChannelGateSession() {
+  try {
+    window.sessionStorage.removeItem(CHANNEL_GATE_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readStoredToken(): string {
   try {
@@ -106,6 +132,7 @@ function clearLocalSession() {
   } catch {
     // Ignore storage errors
   }
+  clearChannelGateSession();
 }
 
 export default function App() {
@@ -120,6 +147,10 @@ export default function App() {
   const [firebaseToken, setFirebaseToken] = useState<string>('');
   const [otpToken, setOtpToken] = useState<string>(() => readStoredToken());
   const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(() => readStoredUser());
+  const [channelGateConfirmed, setChannelGateConfirmed] = useState<boolean>(() => {
+    const stored = readStoredUser();
+    return Boolean(stored && (stored.isAdmin || hasChannelGatePassedForSession(stored.email)));
+  });
   const sessionUserRef = useRef<AuthSessionUser | null>(sessionUser);
   useEffect(() => {
     sessionUserRef.current = sessionUser;
@@ -661,6 +692,8 @@ export default function App() {
       isAdmin: Boolean(user.isAdmin),
       role: user.role === 'admin' ? 'admin' : 'user',
     };
+    clearChannelGateSession();
+    setChannelGateConfirmed(Boolean(normalized.isAdmin));
     setOtpToken(token);
     setSessionUser(normalized);
     persistSessionLocally(token, normalized);
@@ -673,6 +706,7 @@ export default function App() {
     setDeleteModalOpen(false);
     setChatOpen(false);
     clearLocalSession();
+    setChannelGateConfirmed(false);
     setOtpToken('');
     setSessionUser(null);
     setFavorites([]);
@@ -688,7 +722,7 @@ export default function App() {
     }
   };
 
-  // Confirm WhatsApp Channel join (persisted in both server store and Firestore)
+  // Confirm WhatsApp Channel join (persisted in both server store/Firestore and active login session)
   const handleConfirmChannelJoined = async () => {
     if (!sessionUser) return;
     const headers: Record<string, string> = {
@@ -711,6 +745,8 @@ export default function App() {
     if (firebaseUser) {
       await saveUserChannelJoined(firebaseUser.uid, true).catch(() => {});
     }
+    markChannelGatePassedForSession(sessionUser.email);
+    setChannelGateConfirmed(true);
     setSessionUser((prev) => (prev ? { ...prev, channelJoined: true } : prev));
   };
 
@@ -880,8 +916,8 @@ export default function App() {
     <div className="relative min-h-screen flex flex-col">
       <VideoBackground />
 
-      {/* Mandatory Blocking Popup after login until user joins WhatsApp Channel */}
-      {!sessionUser.channelJoined && !isAdmin && (
+      {/* Mandatory Blocking Popup on EVERY user sign-up or login until confirmed */}
+      {!isAdmin && (!sessionUser.channelJoined || !channelGateConfirmed) && (
         <ChannelJoinGate
           userName={sessionUser.name}
           onConfirmJoined={handleConfirmChannelJoined}
@@ -897,26 +933,46 @@ export default function App() {
           style={{ scaleX: scrollBarScale }}
           className="h-[3px] w-full bg-[#D61F26] origin-left"
         />
-        {/* VERY TOP BAR: Live Registered Online Users + Active Logged-In User */}
+        {/* VERY TOP BAR: Live Registered Online Users + Dedicated Non-Colliding Limit Strip + Active User */}
         <div className="bg-[#0A0A0A] text-[#FAF8F3] border-b border-white/15">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold min-w-0">
-              <span className="w-2 h-2 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
-              <Users className="w-3.5 h-3.5 text-[#19C37D] shrink-0" />
-              <span className="tabular-nums text-white whitespace-nowrap">
-                {presence ? presence.onlineCount : '—'} Online
-              </span>
-              <span className="text-white/40 hidden sm:inline">·</span>
-              <span className="text-[#DCDAD2] hidden sm:inline tabular-nums whitespace-nowrap">
-                {presence ? `${presence.totalRegistered} Terdaftar` : 'Menghubungkan...'}
-              </span>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 sm:py-0 sm:h-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4">
+            {/* Row 1 (Mobile) / Left (Desktop): Online Users + Mobile User Trigger */}
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold min-w-0">
+                <span className="w-2 h-2 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
+                <Users className="w-3.5 h-3.5 text-[#19C37D] shrink-0" />
+                <span className="tabular-nums text-white whitespace-nowrap">
+                  {presence ? presence.onlineCount : '—'} Online
+                </span>
+                <span className="text-white/40">·</span>
+                <span className="text-[#DCDAD2] tabular-nums whitespace-nowrap truncate">
+                  {presence ? `${presence.totalRegistered} Terdaftar` : 'Menghubungkan...'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDotsMenuOpen((o) => !o)}
+                className="sm:hidden inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer shrink-0"
+                title={`${sessionUser.name} (${sessionUser.email})`}
+              >
+                <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
+                  {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
+                </span>
+                <span className="truncate max-w-[110px]">{sessionUser.name}</span>
+              </button>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Row 2 (Mobile) / Right (Desktop): Dedicated Limit Badge + Desktop User Trigger */}
+            <div className="flex items-center justify-between sm:justify-end gap-3 border-t border-white/15 pt-1.5 sm:border-t-0 sm:pt-0 shrink-0">
+              <span className="sm:hidden font-mono text-[10px] font-bold tracking-wider uppercase text-[#DCDAD2]">
+                {isAdmin ? 'Limit Server' : 'Kuota Limit'}
+              </span>
+
               <button
                 type="button"
                 onClick={() => setView(isAdmin ? 'admin' : 'topup')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#D61F26] text-white border border-white/40 font-mono text-[10px] font-bold hover:bg-[#B8191F] transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-[#D61F26] text-white border border-white/40 font-mono text-[10px] sm:text-[11px] font-bold hover:bg-[#B8191F] transition-colors cursor-pointer whitespace-nowrap tabular-nums shrink-0"
                 title={isAdmin ? 'Sisa Limit Server Real-Time (klik buka Admin)' : 'Klik untuk TopUp Limit'}
               >
                 <Coins className="w-3 h-3 shrink-0" />
@@ -930,15 +986,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDotsMenuOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer"
                 title={`${sessionUser.name} (${sessionUser.email})`}
               >
                 <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
                   {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
                 </span>
-                <span className="truncate max-w-[120px] sm:max-w-[200px]">
-                  {sessionUser.name}
-                </span>
+                <span className="truncate max-w-[180px]">{sessionUser.name}</span>
               </button>
             </div>
           </div>

@@ -337,31 +337,42 @@ export function ApiDocsView({
     }
     if (r.state === 'ok') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F7B53] text-white border border-[#0A0A0A] font-mono text-[11px] font-bold">
+        <motion.span
+          initial={{ scale: 0.85, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: 'spring', stiffness: 400, damping: 24 }}
+          className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F7B53] text-white border border-[#0A0A0A] font-mono text-[11px] font-bold"
+        >
           <CheckCircle2 className="w-3 h-3" />
           <span>OK · {r.latencyMs ?? 0}ms</span>
-        </span>
+        </motion.span>
       );
     }
     if (r.state === 'limit') {
       return (
-        <span
+        <motion.span
+          initial={{ scale: 0.85, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: 'spring', stiffness: 400, damping: 24 }}
           title={r.message}
           className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#ECEAE3] text-[#0A0A0A] border-2 border-[#D61F26] font-mono text-[11px] font-bold"
         >
           <AlertTriangle className="w-3 h-3 text-[#D61F26]" />
           <span>LIMIT</span>
-        </span>
+        </motion.span>
       );
     }
     return (
-      <span
+      <motion.span
+        initial={{ scale: 0.85, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: 'spring', stiffness: 400, damping: 24 }}
         title={r.message}
         className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#D61F26] text-white border border-[#0A0A0A] font-mono text-[11px] font-bold"
       >
         <ShieldAlert className="w-3 h-3" />
         <span>ERROR {r.httpStatus ? `(${r.httpStatus})` : ''}</span>
-      </span>
+      </motion.span>
     );
   };
 
@@ -526,20 +537,22 @@ export function ApiDocsView({
           { id: 'free', label: `Gratis (${freeCount})` },
           { id: 'key', label: `Key Server (${keyCount})` },
         ].map((f) => (
-          <button
+          <motion.button
             key={f.id}
             type="button"
+            whileTap={{ scale: 0.94 }}
             onClick={() => setFilterMode(f.id as 'all' | 'free' | 'key')}
             className={`px-4 py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${
               filterMode === f.id ? 'manga-btn-ink' : 'manga-btn-paper'
             }`}
           >
             {f.label}
-          </button>
+          </motion.button>
         ))}
 
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.94 }}
           onClick={handleCheckAll}
           title="Cek cepat seluruh endpoint tanpa memakan API Key"
           className={`px-4 py-2 text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
@@ -559,17 +572,20 @@ export function ApiDocsView({
               <span>Cek Semua ({visibleTools.length})</span>
             </>
           )}
-        </button>
+        </motion.button>
 
         {!isCheckingAll && failedEndpoints.length > 0 && (
-          <button
+          <motion.button
             type="button"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            whileTap={{ scale: 0.94 }}
             onClick={handleRetryErrors}
             className="manga-btn-paper px-4 py-2 text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer text-[#D61F26]"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Cek Ulang Error ({failedEndpoints.length})</span>
-          </button>
+          </motion.button>
         )}
       </div>
 
@@ -695,7 +711,13 @@ export function ApiDocsView({
       </AnimatePresence>
 
       {/* Endpoint Ledger Table */}
-      <div className="manga-panel overflow-hidden">
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.05 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+        className="manga-panel overflow-hidden"
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-[#0A0A0A] text-xs font-mono text-[#FAF8F3] border-b-2 border-[#0A0A0A]">
@@ -743,8 +765,9 @@ export function ApiDocsView({
                     <td className="py-3 px-4 whitespace-nowrap">{renderBadge(ep)}</td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => handleCheckSingle(ep)}
                           disabled={rowResult?.state === 'checking'}
                           className="manga-btn-paper px-2.5 py-1 text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
@@ -755,15 +778,16 @@ export function ApiDocsView({
                             }`}
                           />
                           <span>Cek</span>
-                        </button>
-                        <button
+                        </motion.button>
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => onOpenTool(ep)}
                           className="manga-btn-ink px-3 py-1 text-xs inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Play className="w-3 h-3" />
                           <span>Tes</span>
-                        </button>
+                        </motion.button>
                       </div>
                     </td>
                   </tr>
@@ -772,7 +796,7 @@ export function ApiDocsView({
             </tbody>
           </table>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

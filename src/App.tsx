@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { motion, AnimatePresence, useScroll, useSpring } from 'framer-motion';
+import { motion, AnimatePresence, useScroll, useSpring, useTransform } from 'framer-motion';
 import {
+  ArrowUp,
   ArrowUpRight,
   Bookmark,
   Coins,
@@ -142,6 +143,18 @@ export default function App() {
     damping: 32,
     restDelta: 0.001,
   });
+  const heroSideParallaxY = useTransform(scrollYProgress, [0, 0.35], [0, -24]);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setShowScrollTop(window.scrollY > 360);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string>('');
@@ -149,7 +162,7 @@ export default function App() {
   const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(() => readStoredUser());
   const [channelGateConfirmed, setChannelGateConfirmed] = useState<boolean>(() => {
     const stored = readStoredUser();
-    return Boolean(stored && (stored.isAdmin || hasChannelGatePassedForSession(stored.email)));
+    return Boolean(stored && hasChannelGatePassedForSession(stored.email));
   });
   const sessionUserRef = useRef<AuthSessionUser | null>(sessionUser);
   useEffect(() => {
@@ -386,7 +399,7 @@ export default function App() {
 
           const effectiveNexaKey = profile?.nexaApiKey || serverNexaKey || '';
           const effectiveChannelJoined = Boolean(
-            profile?.channelJoined || serverChannelJoined || serverIsAdmin
+            profile?.channelJoined || serverChannelJoined
           );
 
           const nextUser: AuthSessionUser = {
@@ -469,7 +482,7 @@ export default function App() {
             const hydrated: AuthSessionUser = {
               ...data.user,
               nexaApiKey: data.user.nexaApiKey || '',
-              channelJoined: Boolean(data.user.channelJoined || data.user.isAdmin),
+              channelJoined: Boolean(data.user.channelJoined),
               isAdmin: Boolean(data.user.isAdmin),
               role: data.user.role === 'admin' ? 'admin' : 'user',
             };
@@ -688,12 +701,12 @@ export default function App() {
     const normalized: AuthSessionUser = {
       ...user,
       nexaApiKey: user.nexaApiKey || '',
-      channelJoined: Boolean(user.channelJoined || user.isAdmin),
+      channelJoined: Boolean(user.channelJoined),
       isAdmin: Boolean(user.isAdmin),
       role: user.role === 'admin' ? 'admin' : 'user',
     };
     clearChannelGateSession();
-    setChannelGateConfirmed(Boolean(normalized.isAdmin));
+    setChannelGateConfirmed(false);
     setOtpToken(token);
     setSessionUser(normalized);
     persistSessionLocally(token, normalized);
@@ -908,6 +921,7 @@ export default function App() {
 
   const firstName = sessionUser.name.split(' ')[0] || 'User';
   const isAdmin = Boolean(sessionUser.isAdmin);
+  const channelGateOpen = !sessionUser.channelJoined || !channelGateConfirmed;
   const navItems: Array<{ id: AppView; label: string }> = isAdmin
     ? [...BASE_NAV_ITEMS, { id: 'admin', label: 'Admin' }]
     : BASE_NAV_ITEMS;
@@ -916,8 +930,8 @@ export default function App() {
     <div className="relative min-h-screen flex flex-col">
       <VideoBackground />
 
-      {/* Mandatory Blocking Popup on EVERY user sign-up or login until confirmed */}
-      {!isAdmin && (!sessionUser.channelJoined || !channelGateConfirmed) && (
+      {/* Mandatory Blocking Popup on EVERY user AND admin sign-up or login until confirmed */}
+      {channelGateOpen && (
         <ChannelJoinGate
           userName={sessionUser.name}
           onConfirmJoined={handleConfirmChannelJoined}
@@ -950,17 +964,18 @@ export default function App() {
                 </span>
               </div>
 
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.94 }}
                 onClick={() => setDotsMenuOpen((o) => !o)}
-                className="sm:hidden inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer shrink-0"
+                className="sm:hidden manga-tap inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer shrink-0"
                 title={`${sessionUser.name} (${sessionUser.email})`}
               >
                 <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
                   {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
                 </span>
                 <span className="truncate max-w-[110px]">{sessionUser.name}</span>
-              </button>
+              </motion.button>
             </div>
 
             {/* Row 2 (Mobile) / Right (Desktop): Dedicated Limit Badge + Desktop User Trigger */}
@@ -969,10 +984,12 @@ export default function App() {
                 {isAdmin ? 'Limit Server' : 'Kuota Limit'}
               </span>
 
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={() => setView(isAdmin ? 'admin' : 'topup')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-[#D61F26] text-white border border-white/40 font-mono text-[10px] sm:text-[11px] font-bold hover:bg-[#B8191F] transition-colors cursor-pointer whitespace-nowrap tabular-nums shrink-0"
+                className="manga-tap inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-[#D61F26] text-white border border-white/40 font-mono text-[10px] sm:text-[11px] font-bold hover:bg-[#B8191F] transition-colors cursor-pointer whitespace-nowrap tabular-nums shrink-0"
                 title={isAdmin ? 'Sisa Limit Server Real-Time (klik buka Admin)' : 'Klik untuk TopUp Limit'}
               >
                 <Coins className="w-3 h-3 shrink-0" />
@@ -981,39 +998,44 @@ export default function App() {
                     ? `${adminLimit ? adminLimit.remaining.toLocaleString('id-ID') : '—'} LIMIT`
                     : `${Math.max(0, Number(sessionUser.limitBalance ?? 0)).toLocaleString('id-ID')} LIMIT`}
                 </span>
-              </button>
+              </motion.button>
 
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.95 }}
                 onClick={() => setDotsMenuOpen((o) => !o)}
-                className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer"
+                className="hidden sm:inline-flex manga-tap items-center gap-1.5 font-mono text-[11px] font-bold text-[#FAF8F3] hover:text-[#FF6B6B] transition-colors min-w-0 cursor-pointer"
                 title={`${sessionUser.name} (${sessionUser.email})`}
               >
                 <span className="w-5 h-5 bg-[#D61F26] text-white text-[10px] font-bold flex items-center justify-center border border-white/40 shrink-0 uppercase">
                   {(sessionUser.name.trim()[0] || 'U').toUpperCase()}
                 </span>
                 <span className="truncate max-w-[180px]">{sessionUser.name}</span>
-              </button>
+              </motion.button>
             </div>
           </div>
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4">
-          <button
+          <motion.button
             type="button"
+            whileHover={{ rotate: -1.5, scale: 1.03 }}
+            whileTap={{ scale: 0.94, rotate: 0 }}
             onClick={() => setView('overview')}
             className="font-display text-lg sm:text-xl tracking-tight bg-[#0A0A0A] text-[#FAF8F3] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#D61F26] px-3 py-0.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             GALAXYHUB
-          </button>
+          </motion.button>
 
           <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi utama">
             {navItems.map((item) => {
               const active = view === item.id;
               return (
-                <button
+                <motion.button
                   key={item.id}
                   type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.93 }}
                   onClick={() => setView(item.id)}
                   className={`relative py-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
@@ -1031,7 +1053,7 @@ export default function App() {
                       className="absolute left-0 right-0 -bottom-1 h-[3px] bg-[#D61F26]"
                     />
                   )}
-                </button>
+                </motion.button>
               );
             })}
           </nav>
@@ -1208,9 +1230,9 @@ export default function App() {
       {/* Main Content Container */}
       <main
         className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 ${
-          !sessionUser.channelJoined && !isAdmin ? 'pointer-events-none select-none blur-sm' : ''
+          channelGateOpen ? 'pointer-events-none select-none blur-sm' : ''
         }`}
-        aria-hidden={!sessionUser.channelJoined && !isAdmin}
+        aria-hidden={channelGateOpen}
       >
         <AnimatePresence mode="wait">
           {view === 'overview' && (
@@ -1247,8 +1269,9 @@ export default function App() {
                     Akses seluruh <strong>{toolsCatalog.length} endpoint aktif</strong> ({categoriesList.length - 1} kategori) dan <strong>{snippetCount} koleksi snippet</strong> siap pakai dalam satu tema Manga penuh.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.95 }}
                       onClick={() => {
                         setToolsTab('apis');
                         setView('tools');
@@ -1257,16 +1280,18 @@ export default function App() {
                     >
                       <span>Buka {toolsCatalog.length} Tools</span>
                       <ArrowUpRight className="w-4 h-4" />
-                    </button>
-                    <button
+                    </motion.button>
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.95 }}
                       onClick={() => setView('snippets')}
                       className="manga-btn-crimson px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
                     >
                       Snippet Library ({snippetCount})
-                    </button>
-                    <button
+                    </motion.button>
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.95 }}
                       onClick={() => setView('topup')}
                       className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
                     >
@@ -1276,15 +1301,17 @@ export default function App() {
                           ? `Limit: ${adminLimit ? adminLimit.remaining.toLocaleString('id-ID') : '—'}`
                           : 'TopUp Limit'}
                       </span>
-                    </button>
+                    </motion.button>
                   </div>
                 </motion.div>
 
                 <motion.div
+                  style={{ y: heroSideParallaxY }}
                   initial={{ opacity: 0, x: 20 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ type: 'spring', stiffness: 280, damping: 24, delay: 0.08 }}
-                  whileHover={{ y: -3 }}
+                  whileHover={{ y: -4 }}
+                  whileTap={{ scale: 0.98 }}
                   className="relative z-10 lg:col-span-4 flex flex-col gap-3"
                 >
                   <div className="manga-panel-ink p-6 space-y-2.5">
@@ -1304,7 +1331,11 @@ export default function App() {
               </section>
 
               {/* Crisp Scrolling Manga Ticker Strip */}
-              <div
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 26 }}
                 aria-hidden="true"
                 className="manga-marquee-wrap bg-[#0A0A0A] text-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] py-2.5 font-mono text-xs font-bold tracking-wider uppercase"
               >
@@ -1324,7 +1355,7 @@ export default function App() {
                     </span>
                   ))}
                 </div>
-              </div>
+              </motion.div>
 
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
@@ -1344,11 +1375,12 @@ export default function App() {
                 ].map((stat, idx) => (
                   <motion.div
                     key={stat.label}
-                    initial={{ opacity: 0, y: 18, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 320, damping: 22, delay: 0.08 + idx * 0.06 }}
+                    initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 22, delay: idx * 0.05 }}
                     whileHover={{ y: -5, rotate: idx % 2 === 0 ? -0.6 : 0.6, transition: { duration: 0.14 } }}
-                    whileTap={{ scale: 0.97 }}
+                    whileTap={{ scale: 0.96 }}
                     className="manga-panel p-5 flex flex-col justify-between gap-2 cursor-default"
                   >
                     <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#52504A]">
@@ -1363,21 +1395,28 @@ export default function App() {
               </section>
 
               <section className="space-y-5">
-                <div className="flex items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3">
+                <motion.div
+                  initial={{ opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.25 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+                  className="flex items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3"
+                >
                   <div>
                     <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A]">
                       Endpoint Pilihan
                     </h2>
                     <p className="text-sm text-[#52504A] font-medium mt-0.5">Langsung uji endpoint dari browser Anda.</p>
                   </div>
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.94 }}
                     onClick={() => setView('tools')}
                     className="manga-btn-ink px-4 py-1.5 text-xs whitespace-nowrap cursor-pointer"
                   >
                     Lihat semua ({toolsCatalog.length})
-                  </button>
-                </div>
+                  </motion.button>
+                </motion.div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                   {featuredTools.map((tool, idx) => (
@@ -1432,24 +1471,26 @@ export default function App() {
 
               {/* Unified Tabs inside Tools (REST API + Snippet Library) */}
               <div className="flex items-center gap-2.5 flex-wrap">
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.95 }}
                   onClick={() => setToolsTab('apis')}
                   className={`px-5 py-2.5 text-xs font-bold whitespace-nowrap cursor-pointer ${
                     toolsTab === 'apis' ? 'manga-btn-crimson' : 'manga-btn-paper'
                   }`}
                 >
                   REST API Aktif ({toolsCatalog.length})
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.95 }}
                   onClick={() => setToolsTab('bot')}
                   className={`px-5 py-2.5 text-xs font-bold whitespace-nowrap cursor-pointer ${
                     toolsTab === 'bot' ? 'manga-btn-crimson' : 'manga-btn-paper'
                   }`}
                 >
                   Snippet Library ({snippetCount})
-                </button>
+                </motion.button>
               </div>
 
               {toolsTab === 'apis' ? (
@@ -1458,16 +1499,17 @@ export default function App() {
                     {categoriesList.map((cat) => {
                       const active = category === cat.id;
                       return (
-                        <button
+                        <motion.button
                           key={cat.id}
                           type="button"
+                          whileTap={{ scale: 0.93 }}
                           onClick={() => setCategory(cat.id)}
                           className={`px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                             active ? 'manga-btn-ink' : 'manga-btn-paper'
                           }`}
                         >
                           {cat.shortLabel}
-                        </button>
+                        </motion.button>
                       );
                     })}
                   </div>
@@ -1695,7 +1737,13 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <footer className="border-t-[3px] border-[#0A0A0A] bg-[#0A0A0A] mt-12">
+      <motion.footer
+        initial={{ opacity: 0, y: 12 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.2 }}
+        transition={{ duration: 0.24 }}
+        className="border-t-[3px] border-[#0A0A0A] bg-[#0A0A0A] mt-12"
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-[#DCDAD2]">
           <div>
             © 2026 <span className="text-[#FAF8F3] font-bold">{DEVELOPER.name}</span> · GalaxyHub Tools &amp; API
@@ -1707,30 +1755,54 @@ export default function App() {
                 href={link.href}
                 target={link.id === 'email' ? undefined : '_blank'}
                 rel={link.id === 'email' ? undefined : 'noopener noreferrer'}
-                className="hover:text-[#FF6B6B] underline-offset-4 hover:underline transition-colors whitespace-nowrap"
+                className="manga-tap hover:text-[#FF6B6B] underline-offset-4 hover:underline transition-colors whitespace-nowrap"
               >
                 {link.label}
               </a>
             ))}
           </div>
         </div>
-      </footer>
+      </motion.footer>
 
-      {/* Floating Live Chat Trigger */}
-      <button
-        type="button"
-        onClick={() => setChatOpen(true)}
-        aria-label="Buka Live Chat"
-        className="fixed bottom-5 right-5 z-30 manga-btn-ink manga-float px-4 py-3 text-xs inline-flex items-center gap-2 cursor-pointer"
-      >
-        <MessageSquare className="w-4 h-4 text-[#19C37D]" />
-        <span className="hidden sm:inline">{isAdmin ? 'Inbox Chat' : 'Live Chat'}</span>
-        {unreadChatCount > 0 && (
-          <span className="min-w-[18px] h-[18px] px-1 bg-[#D61F26] text-white border border-white font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
-            {unreadChatCount > 99 ? '99+' : unreadChatCount}
-          </span>
-        )}
-      </button>
+      {/* Floating Scroll-to-Top + Live Chat Triggers */}
+      <div className="fixed bottom-5 right-5 z-30 flex items-center gap-2.5">
+        <AnimatePresence>
+          {showScrollTop && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, scale: 0.7, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.7, y: 14 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 24 }}
+              whileHover={{ y: -3 }}
+              whileTap={{ scale: 0.9 }}
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="Kembali ke atas"
+              title="Kembali ke atas"
+              className="manga-btn-paper p-3 cursor-pointer"
+            >
+              <ArrowUp className="w-4 h-4 text-[#0A0A0A]" />
+            </motion.button>
+          )}
+        </AnimatePresence>
+
+        <motion.button
+          type="button"
+          whileHover={{ scale: 1.04, y: -3 }}
+          whileTap={{ scale: 0.92 }}
+          onClick={() => setChatOpen(true)}
+          aria-label="Buka Live Chat"
+          className="manga-btn-ink manga-float px-4 py-3 text-xs inline-flex items-center gap-2 cursor-pointer"
+        >
+          <MessageSquare className="w-4 h-4 text-[#19C37D]" />
+          <span className="hidden sm:inline">{isAdmin ? 'Inbox Chat' : 'Live Chat'}</span>
+          {unreadChatCount > 0 && (
+            <span className="min-w-[18px] h-[18px] px-1 bg-[#D61F26] text-white border border-white font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
+              {unreadChatCount > 99 ? '99+' : unreadChatCount}
+            </span>
+          )}
+        </motion.button>
+      </div>
 
       <ToolRunnerModal
         tool={activeTool}
@@ -1815,11 +1887,12 @@ function ToolCard({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: 0.22, delay: Math.min(index - 1, 8) * 0.025 }}
-      whileTap={{ scale: 0.985 }}
+      initial={{ opacity: 0, y: 18, scale: 0.97 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.08 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 24, delay: Math.min(index - 1, 8) * 0.025 }}
+      whileHover={{ y: -4 }}
+      whileTap={{ scale: 0.97 }}
       onClick={() => onOpen(tool)}
       role="button"
       tabIndex={0}
@@ -1829,7 +1902,7 @@ function ToolCard({
           onOpen(tool);
         }
       }}
-      className="manga-card p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D61F26]"
+      className="manga-card p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D61F26] group"
     >
       <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-3">
@@ -1845,8 +1918,10 @@ function ToolCard({
               {tool.name}
             </h3>
           </div>
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.8, rotate: -14 }}
             onClick={(e) => {
               e.stopPropagation();
               onToggleFavorite(tool.id);
@@ -1859,7 +1934,7 @@ function ToolCard({
             }`}
           >
             <Bookmark className={`w-3.5 h-3.5 ${isFavorite ? 'fill-white' : ''}`} />
-          </button>
+          </motion.button>
         </div>
         <p className="text-xs text-[#52504A] leading-relaxed line-clamp-2 font-medium">
           {tool.description}
@@ -1872,7 +1947,7 @@ function ToolCard({
         </span>
         <span className="font-display text-xs text-[#0A0A0A] inline-flex items-center gap-0.5 shrink-0">
           BUKA
-          <ArrowUpRight className="w-3.5 h-3.5 text-[#D61F26]" />
+          <ArrowUpRight className="w-3.5 h-3.5 text-[#D61F26] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
         </span>
       </div>
     </motion.div>

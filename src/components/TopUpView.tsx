@@ -513,11 +513,12 @@ export function TopUpView({
               <motion.button
                 key={pkg.id}
                 type="button"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.06, duration: 0.28 }}
-                whileHover={{ y: -4, transition: { duration: 0.14 } }}
-                whileTap={{ scale: 0.985 }}
+                initial={{ opacity: 0, y: 20, scale: 0.96 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                viewport={{ once: true, amount: 0.15 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 24, delay: idx * 0.06 }}
+                whileHover={{ y: -5, transition: { duration: 0.15 } }}
+                whileTap={{ scale: 0.97 }}
                 onClick={() => handleSelectPackage(pkg)}
                 className={`text-left border-[3px] border-[#0A0A0A] p-6 flex flex-col justify-between gap-5 transition-colors cursor-pointer relative ${
                   active
@@ -861,7 +862,13 @@ export function TopUpView({
       </section>
 
       {/* Order History */}
-      <section className="space-y-4">
+      <motion.section
+        initial={{ opacity: 0, y: 16 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.1 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+        className="space-y-4"
+      >
         <h2 className="font-display text-2xl text-[#0A0A0A]">
           {isAdmin ? 'Semua Riwayat Pesanan TopUp' : 'Riwayat TopUp Anda'}
         </h2>
@@ -952,7 +959,7 @@ export function TopUpView({
             </div>
           )}
         </div>
-      </section>
+      </motion.section>
 
       {/* Proof Image Lightbox */}
       <AnimatePresence>

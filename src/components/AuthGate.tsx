@@ -400,6 +400,11 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     setNotice('Mengarahkan ke halaman login Google...');
     setGoogleLoading(true);
     try {
+      window.sessionStorage.removeItem('gh_channel_gate_ok');
+    } catch {
+      // Ignore storage error
+    }
+    try {
       await signInWithGoogleRedirect();
     } catch (err) {
       const info = formatGoogleAuthError(err);
@@ -435,8 +440,9 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
 
   const renderGoogleButton = () => (
     <div className="space-y-2.5">
-      <button
+      <motion.button
         type="button"
+        whileTap={{ scale: 0.96 }}
         onClick={handleGoogleLogin}
         disabled={googleLoading}
         className="w-full manga-btn-paper py-3 px-5 text-sm flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
@@ -462,18 +468,21 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         <span className="whitespace-nowrap">
           {googleLoading ? 'Menghubungkan...' : 'Lanjutkan dengan Google'}
         </span>
-      </button>
+      </motion.button>
 
       {googlePopupBlocked && (
-        <button
+        <motion.button
           type="button"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          whileTap={{ scale: 0.96 }}
           onClick={handleGoogleRedirect}
           disabled={googleLoading}
           className="w-full manga-btn-ink py-2.5 px-4 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Buka Login Google (Mode Redirect)</span>
-        </button>
+        </motion.button>
       )}
     </div>
   );
@@ -517,7 +526,12 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         </div>
 
         {/* Manga Speech/Narration Caption Box */}
-        <div className="absolute bottom-8 left-7 right-7 max-w-xl pointer-events-none">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 280, damping: 24, delay: 0.12 }}
+          className="absolute bottom-8 left-7 right-7 max-w-xl pointer-events-none"
+        >
           <div className="bg-[#FAF8F3] text-[#0A0A0A] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-5 space-y-2">
             <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[#D61F26]">
               <span className="bg-[#0A0A0A] text-white px-2 py-0.5">CH. 01</span>
@@ -527,25 +541,27 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
               {epCount} Endpoint Aktif &amp; Koleksi Snippet dalam Satu Platform GalaxyHub.
             </p>
           </div>
-        </div>
+        </motion.div>
       </aside>
 
       {/* Right Authentic Manga Auth Surface */}
       <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-between px-4 sm:px-8 lg:px-10 xl:px-12 py-6 sm:py-8 min-h-[100svh] lg:min-h-0">
         {/* Manga Top Header Strip */}
         <header className="flex items-center justify-between gap-3 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] px-4 py-2.5">
-          <button
+          <motion.button
             type="button"
+            whileHover={{ rotate: -1.5, scale: 1.03 }}
+            whileTap={{ scale: 0.94 }}
             onClick={() => navigateScreen('intro')}
             className="font-display text-base sm:text-lg tracking-tight bg-[#0A0A0A] text-[#FAF8F3] px-2.5 py-0.5 border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#D61F26] whitespace-nowrap shrink-0 cursor-pointer"
           >
             GALAXYHUB
-          </button>
+          </motion.button>
           <a
             href={DEVELOPER.telegram}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-mono text-xs font-bold text-[#0A0A0A] hover:text-[#D61F26] transition-colors whitespace-nowrap shrink-0"
+            className="manga-tap inline-flex items-center gap-1 font-mono text-xs font-bold text-[#0A0A0A] hover:text-[#D61F26] transition-colors whitespace-nowrap shrink-0"
           >
             <span>{DEVELOPER.telegramHandle}</span>
             <BadgeCheck className="w-4 h-4 text-[#1D9BF0]" />
@@ -554,7 +570,12 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
 
         {/* Mobile Manga Comic Cover Banner — Image untouched! */}
         {screen === 'intro' && !artFailed && (
-          <div className="lg:hidden mt-5 aspect-[4/3] w-full overflow-hidden border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#D61F26] bg-[#0A0A0A] relative">
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+            className="lg:hidden mt-5 aspect-[4/3] w-full overflow-hidden border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#D61F26] bg-[#0A0A0A] relative"
+          >
             <img
               src={ASSETS.mangaComicCoverCoder}
               alt="Ilustrasi komik Manga developer coding dengan panel dinamis"
@@ -569,7 +590,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             <div className="absolute bottom-3 left-3 right-3 bg-[#FAF8F3] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] px-3 py-1.5 font-mono text-[10px] font-bold text-[#0A0A0A] truncate">
               {epCount} REST API · {snipCount} Snippet · {catCount} Kategori
             </div>
-          </div>
+          </motion.div>
         )}
 
         {/* Active Comic Panel View / Form */}
@@ -578,10 +599,10 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             {screen === 'intro' && (
               <motion.div
                 key="intro"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.18 }}
+                initial={{ opacity: 0, y: 16, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -10, scale: 0.98 }}
+                transition={{ type: 'spring', stiffness: 340, damping: 26 }}
                 className="manga-panel bg-[#FFFFFF] p-6 sm:p-7 space-y-6 max-w-md w-full mx-auto relative shadow-[8px_8px_0px_#0A0A0A]"
               >
                 <div className="space-y-2.5">
@@ -602,7 +623,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                 {error && (
                   <div
                     role="alert"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#D61F26] text-white px-4 py-3 text-xs font-bold leading-relaxed"
+                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#D61F26] text-white px-4 py-3 text-xs font-bold leading-relaxed manga-shake"
                   >
                     {error}
                   </div>
@@ -617,31 +638,35 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                 )}
 
                 <div className="space-y-3">
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => navigateScreen('login')}
                     className="w-full manga-btn-ink text-sm py-3.5 px-6 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                   >
                     <span>Masuk Akun</span>
                     <ArrowRight className="w-4 h-4" />
-                  </button>
+                  </motion.button>
 
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => navigateScreen('register')}
                     className="w-full manga-btn-crimson text-sm py-3.5 px-6 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                   >
                     <span>Daftar Akun Baru</span>
-                  </button>
+                  </motion.button>
 
-                  <button
+                  <motion.button
                     type="button"
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => navigateScreen('admin-login')}
                     className="w-full bg-[#FFF9E6] text-[#0A0A0A] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FAF8F3] transition-colors font-display text-xs sm:text-sm py-3 px-5 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                   >
                     <ShieldCheck className="w-4 h-4 text-[#D61F26] shrink-0" />
                     <span>Login Khusus Admin / Pemilik</span>
-                  </button>
+                  </motion.button>
 
                   <div className="flex items-center gap-3 py-1">
                     <span className="h-[2px] flex-1 bg-[#0A0A0A]" />
@@ -656,24 +681,36 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
 
                 {/* Manga Panel Stats Strip */}
                 <div className="pt-4 border-t-[3px] border-[#0A0A0A] grid grid-cols-3 gap-2.5">
-                  <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-2.5 text-center shadow-[2px_2px_0px_#0A0A0A]">
+                  <motion.div
+                    whileHover={{ y: -3 }}
+                    whileTap={{ scale: 0.95 }}
+                    className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-2.5 text-center shadow-[2px_2px_0px_#0A0A0A]"
+                  >
                     <div className="font-mono text-xl font-bold tabular-nums text-[#0A0A0A]">
                       {epCount}
                     </div>
                     <div className="font-mono text-[10px] font-bold text-[#52504A]">ENDPOINT</div>
-                  </div>
-                  <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-2.5 text-center shadow-[2px_2px_0px_#D61F26]">
+                  </motion.div>
+                  <motion.div
+                    whileHover={{ y: -3 }}
+                    whileTap={{ scale: 0.95 }}
+                    className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-2.5 text-center shadow-[2px_2px_0px_#D61F26]"
+                  >
                     <div className="font-mono text-xl font-bold tabular-nums text-[#D61F26]">
                       {snipCount}
                     </div>
                     <div className="font-mono text-[10px] font-bold text-[#52504A]">SNIPPET</div>
-                  </div>
-                  <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-2.5 text-center shadow-[2px_2px_0px_#0A0A0A]">
+                  </motion.div>
+                  <motion.div
+                    whileHover={{ y: -3 }}
+                    whileTap={{ scale: 0.95 }}
+                    className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-2.5 text-center shadow-[2px_2px_0px_#0A0A0A]"
+                  >
                     <div className="font-mono text-xl font-bold tabular-nums text-[#0A0A0A]">
                       {catCount}
                     </div>
                     <div className="font-mono text-[10px] font-bold text-[#52504A]">KATEGORI</div>
-                  </div>
+                  </motion.div>
                 </div>
               </motion.div>
             )}

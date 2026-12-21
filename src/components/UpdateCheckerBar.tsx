@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
   DownloadCloud,
@@ -132,7 +133,13 @@ export function UpdateCheckerBar({
     : 0;
 
   return (
-    <div className={`manga-panel bg-[#FFFFFF] ${compact ? 'p-4' : 'p-5'} space-y-3`}>
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.15 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+      className={`manga-panel bg-[#FFFFFF] ${compact ? 'p-4' : 'p-5'} space-y-3`}
+    >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -168,8 +175,9 @@ export function UpdateCheckerBar({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.95 }}
             onClick={handleCheck}
             disabled={checking || applying}
             className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
@@ -180,11 +188,14 @@ export function UpdateCheckerBar({
               <RefreshCw className="w-3.5 h-3.5" />
             )}
             <span>{checking ? 'Mengecek...' : 'Cek Update'}</span>
-          </button>
+          </motion.button>
 
           {result?.hasUpdates && isAdmin && (
-            <button
+            <motion.button
               type="button"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              whileTap={{ scale: 0.95 }}
               onClick={handleApply}
               disabled={applying}
               className="manga-btn-crimson px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
@@ -195,39 +206,54 @@ export function UpdateCheckerBar({
                 <DownloadCloud className="w-3.5 h-3.5" />
               )}
               <span>{applying ? 'Mengupdate...' : `Update Sekarang (${totalChanges})`}</span>
-            </button>
+            </motion.button>
           )}
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2"
-        >
-          <span>{error}</span>
-          <button type="button" onClick={() => setError('')} className="cursor-pointer shrink-0">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      <AnimatePresence>
+        {error && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            role="alert"
+            className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2"
+          >
+            <span>{error}</span>
+            <button type="button" onClick={() => setError('')} className="cursor-pointer shrink-0 manga-tap">
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {appliedMsg && (
-        <div
-          role="status"
-          className="border-2 border-[#0A0A0A] bg-[#0F7B53] text-white px-3.5 py-2.5 text-xs font-bold flex items-center gap-2"
-        >
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{appliedMsg}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {appliedMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            role="status"
+            className="border-2 border-[#0A0A0A] bg-[#0F7B53] text-white px-3.5 py-2.5 text-xs font-bold flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{appliedMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {result && (
-        <div
-          className={`border-2 border-[#0A0A0A] p-4 space-y-3 ${
-            result.hasUpdates ? 'bg-[#FFF9E6]' : 'bg-[#E9F7F1]'
-          }`}
-        >
+      <AnimatePresence>
+        {result && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ type: 'spring', stiffness: 340, damping: 26 }}
+            className={`border-2 border-[#0A0A0A] p-4 space-y-3 ${
+              result.hasUpdates ? 'bg-[#FFF9E6]' : 'bg-[#E9F7F1]'
+            }`}
+          >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 font-display text-sm text-[#0A0A0A]">
               {result.hasUpdates ? (
@@ -321,8 +347,9 @@ export function UpdateCheckerBar({
               Seluruh endpoint di api.nexadev.my.id dan snippet di code.nexadev.my.id/?view=snippets sudah terpasang lengkap di website Anda.
             </p>
           )}
-        </div>
-      )}
-    </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }

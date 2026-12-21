@@ -206,17 +206,21 @@ export function ToolRunnerModal({
   return (
     <AnimatePresence>
       {tool && (
-        <div
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
           className="fixed inset-0 z-40 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
           role="dialog"
           aria-modal="true"
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 14 }}
+            initial={{ opacity: 0, scale: 0.92, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, scale: 0.94, y: 12 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-3xl max-h-[90vh] flex flex-col manga-panel bg-[#FAF8F3] overflow-hidden"
           >
@@ -236,8 +240,9 @@ export function ToolRunnerModal({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.84, rotate: -12 }}
                   onClick={() => onToggleFavorite(tool.id)}
                   aria-label={isFavorite ? 'Hapus dari favorit' : 'Simpan ke favorit'}
                   className={`p-2 border-2 transition-colors cursor-pointer ${
@@ -247,23 +252,25 @@ export function ToolRunnerModal({
                   }`}
                 >
                   <Bookmark className={`w-4 h-4 ${isFavorite ? 'fill-white' : ''}`} />
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.9 }}
                   onClick={onClose}
                   aria-label="Tutup modal"
                   className="p-2 border-2 border-white/40 text-white hover:bg-[#D61F26] hover:border-white transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
-                </button>
+                </motion.button>
               </div>
             </div>
 
             {/* Tabs */}
             <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-3 bg-[#ECEAE3] border-b-2 border-[#0A0A0A] shrink-0">
               <div className="flex items-center gap-2">
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.94 }}
                   onClick={() => setTab('run')}
                   className={`px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
                     tab === 'run' ? 'manga-btn-ink' : 'manga-btn-paper'
@@ -271,9 +278,10 @@ export function ToolRunnerModal({
                 >
                   <Play className="w-3.5 h-3.5" />
                   <span>Jalankan</span>
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.94 }}
                   onClick={() => setTab('snippet')}
                   className={`px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
                     tab === 'snippet' ? 'manga-btn-ink' : 'manga-btn-paper'
@@ -281,7 +289,7 @@ export function ToolRunnerModal({
                 >
                   <Code2 className="w-3.5 h-3.5" />
                   <span>Kode Bot / API</span>
-                </button>
+                </motion.button>
               </div>
 
               <span className="font-mono text-[11px] font-bold text-[#0F7B53] whitespace-nowrap tabular-nums">
@@ -334,29 +342,39 @@ export function ToolRunnerModal({
                     )}
 
                     <div className="flex flex-wrap items-center gap-3 pt-1">
-                      <button
+                      <motion.button
                         type="submit"
+                        whileTap={{ scale: 0.95 }}
                         disabled={loading}
                         className="manga-btn-crimson px-6 py-2.5 text-sm inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
                       >
                         <Play className="w-4 h-4" />
                         <span>{loading ? 'Memanggil endpoint...' : 'Jalankan Endpoint'}</span>
-                      </button>
+                      </motion.button>
                       {latencyMs !== null && (
-                        <span className="font-mono text-xs font-bold text-[#0A0A0A] bg-[#FFFFFF] border-2 border-[#0A0A0A] px-2.5 py-1.5">
+                        <motion.span
+                          initial={{ scale: 0.85, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          className="font-mono text-xs font-bold text-[#0A0A0A] bg-[#FFFFFF] border-2 border-[#0A0A0A] px-2.5 py-1.5"
+                        >
                           {latencyMs} ms
-                        </span>
+                        </motion.span>
                       )}
                     </div>
                   </form>
 
                   {/* Error Box */}
                   {error && (
-                    <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white p-4 text-xs sm:text-sm font-bold leading-relaxed space-y-2.5">
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white p-4 text-xs sm:text-sm font-bold leading-relaxed space-y-2.5"
+                    >
                       <div>{error}</div>
                       {!isAdmin && limitBalance <= 0 && onOpenTopUp && (
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.95 }}
                           onClick={() => {
                             onClose();
                             onOpenTopUp();
@@ -364,14 +382,18 @@ export function ToolRunnerModal({
                           className="bg-white text-[#0A0A0A] border-2 border-[#0A0A0A] px-3.5 py-1.5 text-xs font-bold cursor-pointer"
                         >
                           Isi Ulang Limit (TopUp)
-                        </button>
+                        </motion.button>
                       )}
-                    </div>
+                    </motion.div>
                   )}
 
                   {/* Binary Media Result */}
                   {media && (
-                    <div className="bg-[#FFFFFF] border-2 border-[#0A0A0A] p-4 shadow-[4px_4px_0px_#0A0A0A] space-y-3">
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="bg-[#FFFFFF] border-2 border-[#0A0A0A] p-4 shadow-[4px_4px_0px_#0A0A0A] space-y-3"
+                    >
                       <div className="flex items-center justify-between gap-2 text-xs font-mono font-bold">
                         <span className="text-[#0F7B53]">HASIL MEDIA · {media.contentType}</span>
                         <a
@@ -403,27 +425,32 @@ export function ToolRunnerModal({
                       {media.contentType.startsWith('audio/') && (
                         <audio src={media.url} controls className="w-full" />
                       )}
-                    </div>
+                    </motion.div>
                   )}
 
                   {/* JSON / Text Result */}
                   {jsonString && (
-                    <div className="bg-[#0A0A0A] border-2 border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] overflow-hidden">
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="bg-[#0A0A0A] border-2 border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] overflow-hidden"
+                    >
                       <div className="px-4 py-2 border-b border-white/20 flex items-center justify-between text-xs font-mono font-bold text-[#FAF8F3]">
                         <span>RESPONSE JSON</span>
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => copyText(jsonString, 'json-out')}
                           className="px-2.5 py-1 bg-[#FAF8F3] text-[#0A0A0A] text-[11px] inline-flex items-center gap-1 cursor-pointer"
                         >
                           {copiedKey === 'json-out' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedKey === 'json-out' ? 'Disalin' : 'Salin JSON'}</span>
-                        </button>
+                        </motion.button>
                       </div>
                       <pre className="p-4 font-mono text-xs text-[#F2EFE8] overflow-x-auto max-h-[360px] whitespace-pre-wrap break-words">
                         {jsonString}
                       </pre>
-                    </div>
+                    </motion.div>
                   )}
                 </div>
               ) : (
@@ -431,30 +458,32 @@ export function ToolRunnerModal({
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-2">
                       {(['curl', 'js', 'python', 'php'] as const).map((lang) => (
-                        <button
+                        <motion.button
                           key={lang}
                           type="button"
+                          whileTap={{ scale: 0.93 }}
                           onClick={() => setSnippetLang(lang)}
                           className={`px-3.5 py-1.5 text-xs font-mono font-bold uppercase cursor-pointer ${
                             snippetLang === lang ? 'manga-btn-ink' : 'manga-btn-paper'
                           }`}
                         >
                           {lang}
-                        </button>
+                        </motion.button>
                       ))}
                     </div>
 
                     <div className="bg-[#0A0A0A] border-2 border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26]">
                       <div className="px-4 py-2 border-b border-white/20 flex items-center justify-between text-xs font-mono font-bold text-[#FAF8F3]">
                         <span>{snippetLang.toUpperCase()}</span>
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => copyText(snippets[snippetLang], snippetLang)}
                           className="px-2.5 py-1 bg-[#FAF8F3] text-[#0A0A0A] text-[11px] inline-flex items-center gap-1 cursor-pointer"
                         >
                           {copiedKey === snippetLang ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedKey === snippetLang ? 'Disalin' : 'Salin Kode'}</span>
-                        </button>
+                        </motion.button>
                       </div>
                       <pre className="p-4 font-mono text-xs text-[#FAF8F3] overflow-x-auto whitespace-pre-wrap break-all">
                         {snippets[snippetLang]}
@@ -465,7 +494,7 @@ export function ToolRunnerModal({
               )}
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );

@@ -214,26 +214,28 @@ export function CodeSnippetsView({
       {/* Category filter strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.93 }}
             onClick={() => setCatFilter('all')}
-            className={`px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] ${
+            className={`manga-tap px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] ${
               catFilter === 'all' ? 'bg-[#D61F26] text-white' : 'bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#ECEAE3]'
             }`}
           >
             Semua ({items.length})
-          </button>
+          </motion.button>
           {categories.map((cat) => (
-            <button
+            <motion.button
               key={cat}
               type="button"
+              whileTap={{ scale: 0.93 }}
               onClick={() => setCatFilter(cat)}
-              className={`px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] ${
+              className={`manga-tap px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] ${
                 catFilter === cat ? 'bg-[#0A0A0A] text-[#FAF8F3]' : 'bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#ECEAE3]'
               }`}
             >
               {cat}
-            </button>
+            </motion.button>
           ))}
         </div>
 
@@ -263,8 +265,9 @@ export function CodeSnippetsView({
       ) : filtered.length === 0 ? (
         <div className="manga-panel p-12 text-center space-y-3">
           <p className="text-sm text-[#52504A] font-medium">Tidak ada snippet yang cocok dengan filter Anda.</p>
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.95 }}
             onClick={() => {
               setQuery('');
               setCatFilter('all');
@@ -272,7 +275,7 @@ export function CodeSnippetsView({
             className="manga-btn-ink px-5 py-2 text-xs cursor-pointer"
           >
             Reset Filter
-          </button>
+          </motion.button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -280,13 +283,14 @@ export function CodeSnippetsView({
             <motion.button
               key={item.id}
               type="button"
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
+              initial={{ opacity: 0, y: 16, scale: 0.97 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
               viewport={{ once: true, amount: 0.08 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 24, delay: Math.min(idx, 8) * 0.03 }}
-              whileTap={{ scale: 0.975 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 24, delay: Math.min(idx, 8) * 0.025 }}
+              whileHover={{ y: -4 }}
+              whileTap={{ scale: 0.97 }}
               onClick={() => openSnippet(item)}
-              className="manga-card p-5 text-left flex flex-col justify-between gap-4 cursor-pointer"
+              className="manga-card p-5 text-left flex flex-col justify-between gap-4 cursor-pointer group"
             >
               <div className="space-y-2 min-w-0">
                 <div className="text-[11px] font-mono text-[#52504A] flex items-center gap-1.5">
@@ -306,7 +310,7 @@ export function CodeSnippetsView({
               <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#0A0A0A]/20 text-xs">
                 <span className="font-mono text-[11px] text-[#52504A] truncate">{item.slug}</span>
                 <span className="font-display text-xs text-[#0A0A0A] inline-flex items-center gap-1 shrink-0">
-                  <Code2 className="w-3.5 h-3.5 text-[#D61F26]" />
+                  <Code2 className="w-3.5 h-3.5 text-[#D61F26] transition-transform duration-150 group-hover:scale-110" />
                   <span>KODE</span>
                 </span>
               </div>
@@ -318,17 +322,21 @@ export function CodeSnippetsView({
       {/* Snippet Code Viewer Modal */}
       <AnimatePresence>
         {active && (
-          <div
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
             className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
             role="dialog"
             aria-modal="true"
             onClick={() => setActive(null)}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              initial={{ opacity: 0, scale: 0.92, y: 18 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.16 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-4xl max-h-[90dvh] manga-panel bg-[#FAF8F3] flex flex-col overflow-hidden"
             >
@@ -339,14 +347,15 @@ export function CodeSnippetsView({
                   </div>
                   <h2 className="font-display text-xl sm:text-2xl truncate">{active.title}</h2>
                 </div>
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.9 }}
                   onClick={() => setActive(null)}
                   aria-label="Tutup kode"
                   className="p-2 border border-white/40 text-white hover:bg-[#D61F26] cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
-                </button>
+                </motion.button>
               </div>
 
               <div className="px-5 py-3 bg-[#ECEAE3] border-b-2 border-[#0A0A0A] flex flex-wrap items-center justify-between gap-3 shrink-0">
@@ -354,24 +363,26 @@ export function CodeSnippetsView({
                   {active.description}
                 </p>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.94 }}
                     disabled={!codeContent}
                     onClick={handleCopy}
                     className="manga-btn-ink px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copied ? 'Disalin' : 'Salin Kode'}</span>
-                  </button>
-                  <button
+                  </motion.button>
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.94 }}
                     disabled={!codeContent}
                     onClick={handleDownload}
                     className="manga-btn-paper px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Unduh</span>
-                  </button>
+                  </motion.button>
                 </div>
               </div>
 
@@ -392,7 +403,7 @@ export function CodeSnippetsView({
                 )}
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

@@ -1,14 +1,12 @@
-import comicAuthPoster from '../assets/images/manga_cover_poster_1797707471076.jpg';
 import mangaComicCoverCoder from '../assets/images/manga_comic_cover_coder_1797765531639.jpg';
 import mangaCreatorDesk from '../assets/images/manga_creator_desk_1797762498314.jpg';
-import developerAvatarFallback from '../assets/images/comic_wahyu_avatar_1797704589671.jpg';
+import mangaChannelBanner from '../assets/images/manga_channel_banner_1797884402898.jpg';
 
 export const ASSETS = {
-  comicAuthPoster,
   mangaComicCoverCoder,
   mangaCreatorDesk,
+  mangaChannelBanner,
   developerAvatar: 'https://files.catbox.moe/95o9fj.jpg',
-  developerAvatarFallback,
 };
 
 export const DEVELOPER = {

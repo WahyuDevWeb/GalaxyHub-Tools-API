@@ -22,6 +22,7 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
   const [checked, setChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const handleConfirm = async () => {
     if (!openedLink) {
@@ -57,12 +58,12 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
         className="w-full max-w-[420px] bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[10px_10px_0px_#0A0A0A] overflow-hidden"
       >
         {/* Dramatic Compact Manga Banner Header */}
-        <div className="relative h-32 bg-[#0A0A0A] overflow-hidden border-b-[3px] border-[#0A0A0A]">
+        <div className="relative h-36 bg-[#0A0A0A] overflow-hidden border-b-[3px] border-[#0A0A0A]">
           <img
-            src={ASSETS.comicAuthPoster}
+            src={ASSETS.mangaChannelBanner}
             alt="Komunitas GalaxyHub"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover object-top opacity-40"
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/45 to-transparent" />
           <div className="relative z-10 h-full px-5 py-4 flex flex-col justify-between">
@@ -86,14 +87,19 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
         {/* Overlapping Official Creator Badge + WhatsApp Emblem */}
         <div className="px-5 -mt-6 relative z-20 flex items-end justify-between">
           <div className="flex items-center gap-2.5 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] px-2.5 py-1.5">
-            <img
-              src={ASSETS.developerAvatar}
-              alt={DEVELOPER.name}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = ASSETS.developerAvatarFallback;
-              }}
-              className="w-8 h-8 object-cover border border-[#0A0A0A]"
-            />
+            {!avatarFailed ? (
+              <img
+                src={ASSETS.developerAvatar}
+                alt={DEVELOPER.name}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className="w-8 h-8 object-cover border border-[#0A0A0A]"
+              />
+            ) : (
+              <div className="w-8 h-8 bg-[#0A0A0A] text-[#FAF8F3] border border-[#0A0A0A] font-display text-xs flex items-center justify-center shrink-0">
+                WR
+              </div>
+            )}
             <div className="leading-tight">
               <div className="text-xs font-bold text-[#0A0A0A] flex items-center gap-1">
                 <span>{DEVELOPER.name}</span>

@@ -42,7 +42,7 @@ export function AboutDeveloperSection({
   totalCategories = 13,
   totalSnippets = 28,
 }: AboutDeveloperSectionProps) {
-  const [avatarSrc, setAvatarSrc] = useState(ASSETS.developerAvatar);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
 
   const iconFor = (id: string) => {
@@ -116,17 +116,19 @@ export function AboutDeveloperSection({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
             <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 text-center sm:text-left">
               <div className="-mt-16 sm:-mt-20 w-28 h-28 sm:w-36 sm:h-36 shrink-0 border-[4px] border-[#0A0A0A] shadow-[6px_6px_0px_#D61F26] bg-[#FFFFFF] overflow-hidden relative z-10">
-                <img
-                  src={avatarSrc}
-                  alt={DEVELOPER.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => {
-                    if (avatarSrc !== ASSETS.developerAvatarFallback) {
-                      setAvatarSrc(ASSETS.developerAvatarFallback);
-                    }
-                  }}
-                  className="w-full h-full object-cover"
-                />
+                {!avatarFailed ? (
+                  <img
+                    src={ASSETS.developerAvatar}
+                    alt={DEVELOPER.name}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-[#0A0A0A] text-[#FAF8F3] font-display text-3xl sm:text-4xl flex items-center justify-center">
+                    WR
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">

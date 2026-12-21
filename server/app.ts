@@ -2954,6 +2954,7 @@ export function createApp() {
       ok: true,
       configured: Boolean(effective),
       maskedKey: masked,
+      keyLength: effective.length,
       source: dbSet ? 'database' : envSet ? 'env' : 'none',
       dashboardUrl: NEXA_DASHBOARD_URL,
       lastSyncAt: lastCatalogSyncAt || null,
@@ -2963,14 +2964,224 @@ export function createApp() {
     });
   });
 
+  const validateNexaApiKeyLive = async (
+    candidateKey: string
+  ): Promise<{ valid: boolean; latencyMs: number; message: string; reason?: string; scope?: 'all' | 'home_only' }> => {
+    const clean = candidateKey.trim();
+    if (!clean) {
+      return { valid: false, latencyMs: 0, message: '', reason: 'API Key masih kosong.' };
+    }
+
+    const extractCheckMsg = (json: Record<string, unknown> | null): string =>
+      String(json?.result || json?.message || json?.msg || json?.error || '').trim();
+
+    const buildShortKeyHint = (): string => {
+      const onlyDigits = /^\d+$/.test(clean);
+      if (clean.length <= 6 && onlyDigits) {
+        return ` Terdeteksi hanya ${clean.length} karakter angka — pastikan Anda menyalin API Key lengkap dari menu API Key di api.nexadev.my.id/home, bukan PIN/limit/password atau key lama yang sudah di-reset.`;
+      }
+      if (clean.length <= 6) {
+        return ` Terdeteksi hanya ${clean.length} karakter — pastikan API Key disalin utuh tanpa terpotong dari api.nexadev.my.id/home.`;
+      }
+      return ' Pastikan salin API Key aktif terbaru langsung dari menu API Key di api.nexadev.my.id/home (bukan password login atau key yang sudah di-reset).';
+    };
+
+    type ProbeResult = {
+      kind: 'valid' | 'rate_limited' | 'rejected' | 'server_error' | 'network_error';
+      msg?: string;
+      status?: number;
+    };
+
+    const probeOnce = async (targetUrl: string): Promise<ProbeResult> => {
+      try {
+        const upstreamResp = await fetch(targetUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json, text/plain, */*', 'User-Agent': 'GalaxyHub-KeyCheck/1.0' },
+          signal: AbortSignal.timeout(9000),
+        });
+        const text = await upstreamResp.text();
+        let json: Record<string, unknown> | null = null;
+        try {
+          json = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          json = null;
+        }
+        const msg = extractCheckMsg(json);
+
+        if (upstreamResp.status === 401 || upstreamResp.status === 403 || isKeyRejectionMsg(msg)) {
+          return { kind: 'rejected', msg: msg || `HTTP ${upstreamResp.status}`, status: upstreamResp.status };
+        }
+        if (upstreamResp.status === 429) {
+          return { kind: 'rate_limited', msg, status: 429 };
+        }
+        // Missing-param (status:false without key error) proves the key PASSED auth with 0 quota used
+        if (
+          upstreamResp.status === 400 ||
+          (upstreamResp.ok && (json?.status === true || (json?.status === false && !isKeyRejectionMsg(msg))))
+        ) {
+          return { kind: 'valid', msg, status: upstreamResp.status };
+        }
+        if (upstreamResp.status >= 500) {
+          return {
+            kind: 'server_error',
+            msg: `Server api.nexadev.my.id sedang bermasalah (HTTP ${upstreamResp.status}).`,
+            status: upstreamResp.status,
+          };
+        }
+        if (upstreamResp.ok) {
+          return { kind: 'valid', msg, status: upstreamResp.status };
+        }
+        return { kind: 'server_error', msg: msg || `HTTP ${upstreamResp.status}`, status: upstreamResp.status };
+      } catch (err) {
+        const errMsg =
+          err instanceof Error && err.name === 'TimeoutError'
+            ? 'Waktu cek habis (server tujuan lambat merespons).'
+            : err instanceof Error
+            ? err.message
+            : 'Gagal terhubung ke api.nexadev.my.id.';
+        return { kind: 'network_error', msg: errMsg };
+      }
+    };
+
+    const t0 = Date.now();
+    const apiProbePaths = ['/api/suno/', '/api/text2music/'];
+    let lastErr = '';
+    let rejectedApiMsg = '';
+
+    for (const path of apiProbePaths) {
+      const outcome = await probeOnce(`${NEXA_API_BASE}${path}?key=${encodeURIComponent(clean)}`);
+      if (outcome.kind === 'valid' || outcome.kind === 'rate_limited') {
+        return {
+          valid: true,
+          scope: 'all',
+          latencyMs: Date.now() - t0,
+          message:
+            outcome.kind === 'rate_limited'
+              ? 'API Key terdeteksi valid (rate limit sementara di server tujuan).'
+              : 'API Key VALID & otomatis langsung terhubung ke api.nexadev.my.id/home!',
+        };
+      }
+      if (outcome.kind === 'rejected') {
+        rejectedApiMsg = outcome.msg || 'API key tidak valid.';
+        break;
+      }
+      lastErr = outcome.msg || lastErr;
+    }
+
+    // Fallback check against /home/api.php (MUST include &url= because missing url returns before key validation)
+    const homeOutcome = await probeOnce(
+      `${NEXA_API_BASE}/home/api.php?url=${encodeURIComponent('https://vt.tiktok.com/test')}&key=${encodeURIComponent(clean)}`
+    );
+    if (homeOutcome.kind === 'valid' || homeOutcome.kind === 'rate_limited') {
+      return {
+        valid: true,
+        scope: 'home_only',
+        latencyMs: Date.now() - t0,
+        message: rejectedApiMsg
+          ? 'API Key VALID di /home/api.php, tetapi ditolak di endpoint /api/suno/.'
+          : 'API Key VALID & otomatis langsung terhubung ke api.nexadev.my.id/home!',
+      };
+    }
+
+    if (rejectedApiMsg || homeOutcome.kind === 'rejected') {
+      const finalMsg = rejectedApiMsg || homeOutcome.msg || 'API key tidak valid.';
+      return {
+        valid: false,
+        latencyMs: Date.now() - t0,
+        message: '',
+        reason: `Ditolak oleh server api.nexadev.my.id (${finalMsg}).${buildShortKeyHint()}`,
+      };
+    }
+
+    return {
+      valid: false,
+      latencyMs: Date.now() - t0,
+      message: '',
+      reason: `Tidak bisa memverifikasi API Key saat ini: ${homeOutcome.msg || lastErr || 'Server tujuan tidak merespons.'}`,
+    };
+  };
+
+  app.post('/api/admin/nexa-config/verify', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    const effective = getEffectiveGlobalApiKey();
+    if (!effective) {
+      res.status(400).json({
+        ok: false,
+        keyValid: false,
+        status: 'missing',
+        error: 'Belum ada API Key yang tersimpan. Tempel API Key dari api.nexadev.my.id/home terlebih dahulu.',
+      });
+      return;
+    }
+    const check = await validateNexaApiKeyLive(effective);
+    if (!check.valid) {
+      res.status(400).json({
+        ok: false,
+        keyValid: false,
+        status: 'invalid',
+        latencyMs: check.latencyMs,
+        error: check.reason || 'API Key tidak valid.',
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      keyValid: true,
+      status: 'connected',
+      scope: check.scope || 'all',
+      latencyMs: check.latencyMs,
+      message: check.message,
+    });
+  });
+
   app.post('/api/admin/nexa-config', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
     try {
       const rawKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim().slice(0, 160) : '';
-      globalConfig.globalApiKey = rawKey;
+
+      // If admin pasted a new key, validate it LIVE before saving so wrong keys are caught immediately!
+      if (rawKey) {
+        const check = await validateNexaApiKeyLive(rawKey);
+        if (!check.valid) {
+          res.status(400).json({
+            ok: false,
+            keyValid: false,
+            status: 'invalid',
+            latencyMs: check.latencyMs,
+            error: check.reason || 'API Key dari api.nexadev.my.id/home tidak valid.',
+          });
+          return;
+        }
+        globalConfig.globalApiKey = rawKey;
+        globalConfig.updatedAt = new Date().toISOString();
+        schedulePersist();
+        if (isSqlConfigured()) {
+          await setAppSetting('global_nexa_api_key', rawKey);
+        }
+        const masked =
+          rawKey.length > 8 ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}` : '••••••••';
+        res.json({
+          ok: true,
+          keyValid: true,
+          status: 'connected',
+          scope: check.scope || 'all',
+          configured: true,
+          maskedKey: masked,
+          keyLength: rawKey.length,
+          latencyMs: check.latencyMs,
+          source: 'database',
+          message:
+            check.scope === 'home_only'
+              ? `${check.message} (${check.latencyMs}ms)`
+              : `API Key VALID (${check.latencyMs}ms)! Otomatis langsung terhubung untuk seluruh endpoint ber-key.`,
+        });
+        return;
+      }
+
+      // Empty input -> clear DB override and fall back to server default key (NEXA_API_KEY)
+      globalConfig.globalApiKey = '';
       globalConfig.updatedAt = new Date().toISOString();
       schedulePersist();
       if (isSqlConfigured()) {
-        await setAppSetting('global_nexa_api_key', rawKey);
+        await setAppSetting('global_nexa_api_key', '');
       }
       const effective = getEffectiveGlobalApiKey();
       const masked =
@@ -2981,17 +3192,19 @@ export function createApp() {
           : '';
       res.json({
         ok: true,
+        keyValid: Boolean(effective),
+        status: effective ? 'connected' : 'missing',
         configured: Boolean(effective),
         maskedKey: masked,
-        source: rawKey ? 'database' : (process.env.NEXA_API_KEY || '').trim() ? 'env' : 'none',
-        message: rawKey
-          ? 'API Key satu jalur NexaDev (/home) berhasil disimpan & langsung aktif untuk seluruh endpoint ber-key.'
-          : 'API Key database dikosongkan. Sistem kembali membaca NEXA_API_KEY dari Environment Variable.',
+        source: effective ? 'env' : 'none',
+        message: effective
+          ? 'Berhasil kembali memakai Kunci Bawaan Server.'
+          : 'API Key kustom dihapus. Belum ada kunci bawaan server yang terpasang.',
       });
     } catch (err) {
       res.status(500).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Gagal menyimpan API Key NexaDev.',
+        error: err instanceof Error ? err.message : 'Gagal menyimpan API Key.',
       });
     }
   });

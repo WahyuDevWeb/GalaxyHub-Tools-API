@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   ArrowUpRight,
   ExternalLink,
@@ -80,7 +81,12 @@ export function AboutDeveloperSection({
   return (
     <div className="space-y-10">
       {/* Bold Manga Creator Banner & Overlapping Verified Avatar */}
-      <section className="border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#0A0A0A] bg-[#FFFFFF] overflow-hidden">
+      <motion.section
+        initial={{ opacity: 0, y: 18, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+        className="border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#0A0A0A] bg-[#FFFFFF] overflow-hidden"
+      >
         {/* Studio Illustration Banner — Image untouched! */}
         <div className="relative aspect-[16/9] sm:aspect-[21/8] w-full bg-[#0A0A0A] overflow-hidden border-b-[3px] border-[#0A0A0A]">
           {!bannerFailed ? (
@@ -181,7 +187,7 @@ export function AboutDeveloperSection({
             </div>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       {/* Creator Story & 3 Pillars */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -230,9 +236,14 @@ export function AboutDeveloperSection({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {SOCIAL_LINKS.map((link) => (
-            <a
+          {SOCIAL_LINKS.map((link, idx) => (
+            <motion.a
               key={link.id}
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 24, delay: idx * 0.05 }}
+              whileTap={{ scale: 0.97 }}
               href={link.href}
               target={link.id === 'email' ? undefined : '_blank'}
               rel={link.id === 'email' ? undefined : 'noopener noreferrer'}
@@ -252,7 +263,7 @@ export function AboutDeveloperSection({
                 </div>
               </div>
               <ExternalLink className="w-4 h-4 shrink-0 text-[#0A0A0A] group-hover:text-[#D61F26]" />
-            </a>
+            </motion.a>
           ))}
         </div>
       </section>

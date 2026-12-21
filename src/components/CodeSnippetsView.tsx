@@ -277,9 +277,14 @@ export function CodeSnippetsView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtered.map((item, idx) => (
-            <button
+            <motion.button
               key={item.id}
               type="button"
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.08 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 24, delay: Math.min(idx, 8) * 0.03 }}
+              whileTap={{ scale: 0.975 }}
               onClick={() => openSnippet(item)}
               className="manga-card p-5 text-left flex flex-col justify-between gap-4 cursor-pointer"
             >
@@ -305,7 +310,7 @@ export function CodeSnippetsView({
                   <span>KODE</span>
                 </span>
               </div>
-            </button>
+            </motion.button>
           ))}
         </div>
       )}

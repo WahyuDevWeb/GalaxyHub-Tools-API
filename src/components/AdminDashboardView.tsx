@@ -92,6 +92,7 @@ interface AdminNotificationRow {
 interface NexaConfigState {
   configured: boolean;
   maskedKey: string;
+  keyLength?: number;
   source: 'database' | 'env' | 'none';
   dashboardUrl: string;
   lastSyncAt: string | null;
@@ -134,6 +135,10 @@ export function AdminDashboardView({
   const [nexaKeyInput, setNexaKeyInput] = useState('');
   const [showNexaKey, setShowNexaKey] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
+  const [verifyingKey, setVerifyingKey] = useState(false);
+  const [keyCheckState, setKeyCheckState] = useState<'idle' | 'valid' | 'invalid'>('idle');
+  const [keyCheckMsg, setKeyCheckMsg] = useState('');
+  const [shakeKeyCard, setShakeKeyCard] = useState(false);
 
   // TopUp Order processing & Proof Lightbox
   const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
@@ -299,10 +304,51 @@ export function AdminDashboardView({
     }
   };
 
+  const triggerKeyShake = () => {
+    setShakeKeyCard(false);
+    window.requestAnimationFrame(() => {
+      setShakeKeyCard(true);
+      window.setTimeout(() => setShakeKeyCard(false), 500);
+    });
+  };
+
+  const handleVerifyCurrentKey = async () => {
+    setVerifyingKey(true);
+    setKeyCheckMsg('');
+    try {
+      const resp = await fetch('/api/admin/nexa-config/verify', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setKeyCheckState('invalid');
+        setKeyCheckMsg(data.error || 'API Key terdeteksi SALAH atau tidak aktif.');
+        triggerKeyShake();
+        return;
+      }
+      setKeyCheckState('valid');
+      setKeyCheckMsg(
+        `${data.message || 'API Key VALID & terhubung!'}${
+          typeof data.latencyMs === 'number' ? ` (${data.latencyMs}ms)` : ''
+        }`
+      );
+    } catch {
+      setKeyCheckState('invalid');
+      setKeyCheckMsg('Gagal terhubung ke server untuk memeriksa API Key.');
+      triggerKeyShake();
+    } finally {
+      setVerifyingKey(false);
+    }
+  };
+
   const handleSaveNexaKey = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingKey(true);
     setBanner(null);
+    setKeyCheckMsg('');
+    const candidate = nexaKeyInput.trim();
     try {
       const resp = await fetch('/api/admin/nexa-config', {
         method: 'POST',
@@ -311,19 +357,28 @@ export function AdminDashboardView({
           ...buildHeaders(),
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ apiKey: nexaKeyInput.trim() }),
+        body: JSON.stringify({ apiKey: candidate }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok) {
-        setBanner({ type: 'err', text: data.error || 'Gagal menyimpan API Key NexaDev.' });
+        setKeyCheckState('invalid');
+        const errText = data.error || 'API Key dari api.nexadev.my.id/home SALAH atau tidak aktif.';
+        setKeyCheckMsg(errText);
+        setBanner({ type: 'err', text: errText });
+        triggerKeyShake();
         return;
       }
-      setBanner({ type: 'ok', text: data.message || 'API Key NexaDev berhasil disimpan.' });
+      setKeyCheckState(data.configured ? 'valid' : 'idle');
+      setKeyCheckMsg(data.message || 'API Key valid & otomatis langsung terhubung!');
+      setBanner({ type: 'ok', text: data.message || 'API Key berhasil terhubung.' });
       setNexaKeyInput('');
       await loadNexaConfig();
       onCatalogUpdated?.();
     } catch {
+      setKeyCheckState('invalid');
+      setKeyCheckMsg('Gagal terhubung ke server saat memvalidasi API Key.');
       setBanner({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan API Key.' });
+      triggerKeyShake();
     } finally {
       setSavingKey(false);
     }
@@ -775,7 +830,7 @@ export function AdminDashboardView({
       />
 
       {/* One-Path NexaDev API Key Configuration Card */}
-      <section className="manga-panel-ink p-5 sm:p-6 space-y-4">
+      <section className={`manga-panel-ink p-5 sm:p-6 space-y-4 ${shakeKeyCard ? 'manga-shake' : ''}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold text-[#FF6B6B]">
@@ -787,7 +842,7 @@ export function AdminDashboardView({
             </h2>
             <p className="text-xs text-[#DCDAD2] leading-relaxed max-w-2xl">
               Cukup 1 API Key milik Admin untuk seluruh{' '}
-              <strong className="text-white">{nexaConfig?.totalNeedKey ?? 20} endpoint ber-key</strong>. Key tidak pernah ditampilkan ke user. Jika Admin mengganti key di sini, semua request user otomatis ikut memakai key terbaru.
+              <strong className="text-white">{nexaConfig?.totalNeedKey ?? 20} endpoint ber-key</strong>. Saat disimpan, sistem otomatis mengecek keaslian kunci—jika salah langsung ditolak, jika benar langsung terhubung otomatis.
             </p>
           </div>
           <a
@@ -804,10 +859,24 @@ export function AdminDashboardView({
         <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
           <span
             className={`px-2.5 py-1 border-2 border-[#0A0A0A] font-bold ${
-              nexaConfig?.configured ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
+              savingKey || verifyingKey
+                ? 'bg-[#FFD166] text-[#0A0A0A]'
+                : keyCheckState === 'invalid'
+                ? 'bg-[#D61F26] text-white'
+                : nexaConfig?.configured
+                ? 'bg-[#0F7B53] text-white'
+                : 'bg-[#D61F26] text-white'
             }`}
           >
-            {nexaConfig?.configured ? 'STATUS: TERHUBUNG' : 'STATUS: BELUM DIHUBUNGKAN'}
+            {savingKey || verifyingKey
+              ? 'STATUS: MEMERIKSA KEY...'
+              : keyCheckState === 'invalid'
+              ? 'STATUS: API KEY SALAH'
+              : keyCheckState === 'valid'
+              ? 'STATUS: TERHUBUNG (VALID)'
+              : nexaConfig?.configured
+              ? 'STATUS: TERHUBUNG'
+              : 'STATUS: BELUM DIHUBUNGKAN'}
           </span>
           {nexaConfig?.maskedKey && (
             <span className="px-2.5 py-1 bg-white/10 border border-white/25 text-[#FAF8F3]">
@@ -817,39 +886,83 @@ export function AdminDashboardView({
           <span className="text-[#DCDAD2]">
             Sumber:{' '}
             {nexaConfig?.source === 'database'
-              ? 'Database Server'
+              ? 'Kunci Tersimpan di Web'
               : nexaConfig?.source === 'env'
-              ? 'Env NEXA_API_KEY'
+              ? 'Kunci Bawaan Server'
               : 'Belum diatur'}
           </span>
         </div>
 
-        <form onSubmit={handleSaveNexaKey} className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <input
-              type={showNexaKey ? 'text' : 'password'}
-              value={nexaKeyInput}
-              onChange={(e) => setNexaKeyInput(e.target.value)}
-              placeholder="Tempel API Key baru dari api.nexadev.my.id/home..."
-              className="w-full pl-3.5 pr-11 py-2.5 bg-[#1A1A1A] text-white border-2 border-white/40 focus:border-[#FF6B6B] focus:outline-none font-mono text-xs"
-            />
+        {keyCheckMsg && (
+          <div
+            role="status"
+            className={`border-2 border-white/40 px-3.5 py-2.5 text-xs font-bold flex items-center gap-2 ${
+              keyCheckState === 'valid' ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
+            }`}
+          >
+            {keyCheckState === 'valid' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+            )}
+            <span>{keyCheckMsg}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSaveNexaKey} className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <input
+                type={showNexaKey ? 'text' : 'password'}
+                name="nexa_api_key_custom"
+                autoComplete="new-password"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                value={nexaKeyInput}
+                onChange={(e) => {
+                  setNexaKeyInput(e.target.value);
+                  if (keyCheckState === 'invalid') setKeyCheckState('idle');
+                }}
+                placeholder="Tempel API Key baru dari api.nexadev.my.id/home..."
+                className="w-full pl-3.5 pr-11 py-2.5 bg-[#1A1A1A] text-white border-2 border-white/40 focus:border-[#FF6B6B] focus:outline-none font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNexaKey((s) => !s)}
+                aria-label={showNexaKey ? 'Sembunyikan key' : 'Lihat key'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-white/70 hover:text-white cursor-pointer"
+              >
+                {showNexaKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setShowNexaKey((s) => !s)}
-              aria-label={showNexaKey ? 'Sembunyikan key' : 'Lihat key'}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-white/70 hover:text-white cursor-pointer"
+              disabled={verifyingKey || savingKey || !nexaConfig?.configured}
+              onClick={handleVerifyCurrentKey}
+              className="manga-btn-paper px-4 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
-              {showNexaKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <RefreshCw className={`w-3.5 h-3.5 ${verifyingKey ? 'animate-spin' : ''}`} />
+              <span>{verifyingKey ? 'Mengecek...' : 'Cek Key'}</span>
+            </button>
+            <button
+              type="submit"
+              disabled={savingKey || verifyingKey}
+              className="manga-btn-crimson px-5 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {savingKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>
+                {savingKey
+                  ? 'Memvalidasi...'
+                  : nexaKeyInput.trim()
+                  ? 'Validasi & Hubungkan'
+                  : 'Pakai Kunci Bawaan'}
+              </span>
             </button>
           </div>
-          <button
-            type="submit"
-            disabled={savingKey}
-            className="manga-btn-crimson px-5 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-          >
-            {savingKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            <span>{nexaKeyInput.trim() ? 'Simpan API Key' : 'Reset ke .env'}</span>
-          </button>
+          <p className="font-mono text-[10px] text-[#DCDAD2]/85">
+            * Tombol <strong>Pakai Kunci Bawaan</strong> menghapus kunci kustom dan mengembalikan koneksi ke kunci default yang dipasang di pengaturan server (Vercel).
+          </p>
         </form>
       </section>
 

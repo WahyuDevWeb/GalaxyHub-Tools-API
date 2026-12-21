@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useScroll, useSpring } from 'framer-motion';
 import {
   ArrowUpRight,
   Bookmark,
@@ -109,6 +109,12 @@ function clearLocalSession() {
 }
 
 export default function App() {
+  const { scrollYProgress } = useScroll();
+  const scrollBarScale = useSpring(scrollYProgress, {
+    stiffness: 280,
+    damping: 32,
+    restDelta: 0.001,
+  });
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string>('');
@@ -885,6 +891,12 @@ export default function App() {
 
       {/* Top Sticky Chrome: Pinned User & Online Status Bar AT THE VERY TOP + Main Navbar */}
       <header className="sticky top-0 z-30 border-b-[3px] border-[#0A0A0A] bg-[#FAF8F3]/95 backdrop-blur-sm">
+        {/* Scroll-linked Crimson Manga Reading Progress Bar */}
+        <motion.div
+          aria-hidden="true"
+          style={{ scaleX: scrollBarScale }}
+          className="h-[3px] w-full bg-[#D61F26] origin-left"
+        />
         {/* VERY TOP BAR: Live Registered Online Users + Active Logged-In User */}
         <div className="bg-[#0A0A0A] text-[#FAF8F3] border-b border-white/15">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-2">
@@ -1150,18 +1162,23 @@ export default function App() {
           {view === 'overview' && (
             <motion.div
               key="view-overview"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.22 }}
-              className="space-y-12"
+              initial={{ opacity: 0, y: 18, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              className="space-y-10"
             >
-              <section className="manga-panel screentone-animated p-7 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
+              <section className="manga-panel screentone-animated p-6 sm:p-11 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
+                {/* Crisp low-opacity radial Manga ink speedlines strictly behind content */}
+                <div
+                  aria-hidden="true"
+                  className="manga-speedlines pointer-events-none absolute -inset-24 z-0"
+                />
                 <motion.div
-                  initial={{ opacity: 0, x: -16 }}
+                  initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.32 }}
-                  className="lg:col-span-8 space-y-5 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] p-6 sm:p-8 shadow-[6px_6px_0px_#0A0A0A]"
+                  transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+                  className="relative z-10 lg:col-span-8 space-y-5 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] p-6 sm:p-8 shadow-[6px_6px_0px_#0A0A0A]"
                 >
                   <div className="inline-flex items-center gap-2 flex-wrap">
                     <span className="manga-stamp px-2.5 py-0.5 text-[10px]">VOL. 01</span>
@@ -1210,10 +1227,11 @@ export default function App() {
                 </motion.div>
 
                 <motion.div
-                  initial={{ opacity: 0, x: 16 }}
+                  initial={{ opacity: 0, x: 20 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.32, delay: 0.08 }}
-                  className="lg:col-span-4 flex flex-col gap-3"
+                  transition={{ type: 'spring', stiffness: 280, damping: 24, delay: 0.08 }}
+                  whileHover={{ y: -3 }}
+                  className="relative z-10 lg:col-span-4 flex flex-col gap-3"
                 >
                   <div className="manga-panel-ink p-6 space-y-2.5">
                     <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">
@@ -1230,6 +1248,29 @@ export default function App() {
                   </div>
                 </motion.div>
               </section>
+
+              {/* Crisp Scrolling Manga Ticker Strip */}
+              <div
+                aria-hidden="true"
+                className="manga-marquee-wrap bg-[#0A0A0A] text-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] py-2.5 font-mono text-xs font-bold tracking-wider uppercase"
+              >
+                <div className="manga-marquee-track">
+                  {[0, 1].map((dup) => (
+                    <span key={dup} className="inline-flex items-center gap-8">
+                      <span>★ {toolsCatalog.length} ENDPOINT API AKTIF</span>
+                      <span className="text-[#FF6B6B]">◆</span>
+                      <span>{snippetCount} SNIPPET LIBRARY TERPADU</span>
+                      <span className="text-[#FF6B6B]">◆</span>
+                      <span>1 JALUR API KEY SERVER</span>
+                      <span className="text-[#FF6B6B]">◆</span>
+                      <span>LIVE CHAT &amp; AI 24 JAM</span>
+                      <span className="text-[#FF6B6B]">◆</span>
+                      <span>TOPUP LIMIT RESMI</span>
+                      <span className="text-[#FF6B6B]">◆</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
 
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
@@ -1249,11 +1290,12 @@ export default function App() {
                 ].map((stat, idx) => (
                   <motion.div
                     key={stat.label}
-                    initial={{ opacity: 0, y: 14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.08 + idx * 0.05, duration: 0.26 }}
-                    whileHover={{ y: -3, transition: { duration: 0.14 } }}
-                    className="manga-panel p-5 flex flex-col justify-between gap-2"
+                    initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 22, delay: 0.08 + idx * 0.06 }}
+                    whileHover={{ y: -5, rotate: idx % 2 === 0 ? -0.6 : 0.6, transition: { duration: 0.14 } }}
+                    whileTap={{ scale: 0.97 }}
+                    className="manga-panel p-5 flex flex-col justify-between gap-2 cursor-default"
                   >
                     <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#52504A]">
                       <span>{stat.label}</span>

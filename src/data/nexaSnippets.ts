@@ -11,6 +11,7 @@ export interface NexaSnippetItem {
   language: string;
   description: string;
   preview: string;
+  codeHash?: string;
 }
 
 export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [

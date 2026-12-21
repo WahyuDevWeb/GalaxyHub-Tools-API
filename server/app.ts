@@ -30,7 +30,6 @@ import {
   upsertDbUser,
 } from '../src/db/users.ts';
 import { generateWebsiteAiReply } from './aiReply.ts';
-import { syncCatalogToSourceAndGitHub } from './githubSync.ts';
 import { TOPUP_PACKAGES } from '../src/data/topupPackages.ts';
 
 export interface SessionUser {
@@ -2739,6 +2738,48 @@ export function createApp() {
     }
   });
 
+  const fetchRemoteSnippetCode = async (
+    slug: string
+  ): Promise<{ code: string; codeHash: string } | null> => {
+    try {
+      const r = await fetch(`${NEXA_CODE_BASE}/?snippet=${encodeURIComponent(slug)}`, {
+        headers: { 'User-Agent': 'GalaxyHub-Gateway/3.0 (+https://t.me/WahyuDevWeb)' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!r.ok) return null;
+      const html = await r.text();
+      const tds = [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1]);
+      const codeLines: string[] = [];
+      for (let i = 1; i < tds.length; i += 2) {
+        const cleanLine = decodeHtmlEntities(tds[i].replace(/<[^>]+>/g, ''));
+        codeLines.push(cleanLine);
+      }
+      const code = codeLines.join('\n').trim();
+      if (!code) return null;
+      const codeHash = crypto.createHash('sha1').update(code).digest('hex').slice(0, 16);
+      return { code, codeHash };
+    } catch {
+      return null;
+    }
+  };
+
+  const fetchSnippetCodesBatch = async (
+    slugs: string[],
+    concurrency = 8
+  ): Promise<Map<string, { code: string; codeHash: string }>> => {
+    const results = new Map<string, { code: string; codeHash: string }>();
+    for (let i = 0; i < slugs.length; i += concurrency) {
+      const batch = slugs.slice(i, i + concurrency);
+      const settled = await Promise.all(
+        batch.map(async (slug) => ({ slug, data: await fetchRemoteSnippetCode(slug) }))
+      );
+      for (const entry of settled) {
+        if (entry.data) results.set(entry.slug, entry.data);
+      }
+    }
+    return results;
+  };
+
   app.get('/api/snippets/detail', requireAuth, async (req: AuthedRequest, res: Response) => {
     try {
       const slug = String(req.query.slug || '').trim();
@@ -2754,24 +2795,8 @@ export function createApp() {
         return;
       }
 
-      const r = await fetch(`${NEXA_CODE_BASE}/?snippet=${encodeURIComponent(slug)}`, {
-        headers: { 'User-Agent': 'GalaxyHub-Gateway/3.0 (+https://t.me/WahyuDevWeb)' },
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (!r.ok) {
-        res.status(502).json({ ok: false, error: `Snippet tidak dapat diambil (HTTP ${r.status}).` });
-        return;
-      }
-      const html = await r.text();
-      const tds = [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1]);
-      const codeLines: string[] = [];
-      for (let i = 1; i < tds.length; i += 2) {
-        const cleanLine = decodeHtmlEntities(tds[i].replace(/<[^>]+>/g, ''));
-        codeLines.push(cleanLine);
-      }
-      const code = codeLines.join('\n').trim();
-
-      if (!code) {
+      const fetched = await fetchRemoteSnippetCode(slug);
+      if (!fetched?.code) {
         res.status(404).json({ ok: false, error: 'Isi kode snippet kosong atau tidak ditemukan.' });
         return;
       }
@@ -2780,9 +2805,9 @@ export function createApp() {
         const firstKey = snippetDetailCache.keys().next().value;
         if (firstKey) snippetDetailCache.delete(firstKey);
       }
-      snippetDetailCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60 * 1000, code });
+      snippetDetailCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60 * 1000, code: fetched.code });
 
-      res.json({ ok: true, source: 'galaxyhub', slug, code });
+      res.json({ ok: true, source: 'galaxyhub', slug, code: fetched.code });
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -2802,8 +2827,21 @@ export function createApp() {
       const localEpMap = new Map<string, NexaEndpointDef>();
       for (const ep of dynamicEndpoints) localEpMap.set(ep.id, ep);
 
-      const newEndpoints: Array<{ id: string; name: string; path: string; folder: string; needKey: boolean }> = [];
-      const updatedEndpoints: Array<{ id: string; name: string; path: string; folder: string }> = [];
+      const newEndpoints: Array<{
+        id: string;
+        name: string;
+        path: string;
+        folder: string;
+        needKey: boolean;
+        reason: string;
+      }> = [];
+      const updatedEndpoints: Array<{
+        id: string;
+        name: string;
+        path: string;
+        folder: string;
+        reason: string;
+      }> = [];
 
       for (const rep of remoteEndpoints) {
         const existing = localEpMap.get(rep.id);
@@ -2814,36 +2852,84 @@ export function createApp() {
             path: rep.path,
             folder: rep.folder,
             needKey: rep.needKey,
+            reason: 'Endpoint Baru',
           });
-        } else if (
-          existing.path !== rep.path ||
-          existing.name !== rep.name ||
-          existing.needKey !== rep.needKey ||
-          existing.description !== rep.description ||
-          JSON.stringify(existing.params) !== JSON.stringify(rep.params)
-        ) {
-          updatedEndpoints.push({
-            id: rep.id,
-            name: rep.name,
-            path: rep.path,
-            folder: rep.folder,
-          });
+        } else {
+          const reasons: string[] = [];
+          if (existing.path !== rep.path || existing.method !== rep.method) reasons.push('Path/Method');
+          if (JSON.stringify(existing.params) !== JSON.stringify(rep.params)) reasons.push('Parameter');
+          if (existing.needKey !== rep.needKey || existing.keyParam !== rep.keyParam) reasons.push('Konfigurasi Key');
+          if (existing.name !== rep.name || existing.description !== rep.description) reasons.push('Nama/Deskripsi');
+          if (
+            existing.folder !== rep.folder ||
+            existing.subfolder !== rep.subfolder ||
+            existing.outputType !== rep.outputType
+          ) {
+            reasons.push('Kategori/Output');
+          }
+          if (rep.updatedAt && existing.updatedAt !== rep.updatedAt) {
+            reasons.push('Fix / Pembaruan Endpoint');
+          }
+          if (reasons.length > 0) {
+            updatedEndpoints.push({
+              id: rep.id,
+              name: rep.name,
+              path: rep.path,
+              folder: rep.folder,
+              reason: reasons.join(', '),
+            });
+          }
         }
       }
 
       const localSnipMap = new Map<string, NexaSnippetItem>();
       for (const s of dynamicSnippets) localSnipMap.set(s.slug, s);
 
-      const newSnippets: Array<{ slug: string; title: string; category: string }> = [];
-      const updatedSnippets: Array<{ slug: string; title: string; category: string }> = [];
+      // Fetch live snippet code hashes to detect code error fixes even when card title/desc didn't change
+      const remoteCodesMap = await fetchSnippetCodesBatch(
+        remoteSnippets.map((s) => s.slug),
+        8
+      );
+      let seededBaselineHashes = false;
+
+      const newSnippets: Array<{ slug: string; title: string; category: string; reason: string }> = [];
+      const updatedSnippets: Array<{ slug: string; title: string; category: string; reason: string }> = [];
 
       for (const rs of remoteSnippets) {
         const existing = localSnipMap.get(rs.slug);
+        const liveCode = remoteCodesMap.get(rs.slug);
         if (!existing) {
-          newSnippets.push({ slug: rs.slug, title: rs.title, category: rs.category });
-        } else if (existing.title !== rs.title || existing.category !== rs.category || existing.description !== rs.description) {
-          updatedSnippets.push({ slug: rs.slug, title: rs.title, category: rs.category });
+          newSnippets.push({
+            slug: rs.slug,
+            title: rs.title,
+            category: rs.category,
+            reason: 'Snippet Baru',
+          });
+        } else {
+          if (!existing.codeHash && liveCode?.codeHash) {
+            existing.codeHash = liveCode.codeHash;
+            seededBaselineHashes = true;
+          }
+          const reasons: string[] = [];
+          if (existing.title !== rs.title || existing.category !== rs.category || existing.description !== rs.description) {
+            reasons.push('Info/Deskripsi');
+          }
+          if (existing.codeHash && liveCode?.codeHash && existing.codeHash !== liveCode.codeHash) {
+            reasons.push('Fix / Update Kode');
+          }
+          if (reasons.length > 0) {
+            updatedSnippets.push({
+              slug: rs.slug,
+              title: rs.title,
+              category: rs.category,
+              reason: reasons.join(', '),
+            });
+          }
         }
+      }
+
+      if (seededBaselineHashes && isSqlConfigured()) {
+        setAppSetting('synced_nexa_snippets', JSON.stringify(dynamicSnippets)).catch(() => {});
       }
 
       const hasUpdates =
@@ -2877,7 +2963,7 @@ export function createApp() {
     } catch (err) {
       res.status(502).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Gagal memeriksa pembaruan dari NexaDev.',
+        error: err instanceof Error ? err.message : 'Gagal memeriksa pembaruan dari sumber.',
       });
     }
   });
@@ -2890,15 +2976,26 @@ export function createApp() {
         fetchRemoteNexaSnippets(),
       ]);
 
+      const remoteCodesMap = await fetchSnippetCodesBatch(
+        remoteSnippets.map((s) => s.slug),
+        8
+      );
+
       let addedEp = 0;
       let updatedEp = 0;
+      const appliedNames: string[] = [];
       if (remoteEndpoints.length > 0) {
         const mergedEpMap = new Map<string, NexaEndpointDef>();
         for (const ep of dynamicEndpoints) mergedEpMap.set(ep.id, ep);
         for (const rep of remoteEndpoints) {
           const prev = mergedEpMap.get(rep.id);
-          if (!prev) addedEp += 1;
-          else if (JSON.stringify(prev) !== JSON.stringify(rep)) updatedEp += 1;
+          if (!prev) {
+            addedEp += 1;
+            appliedNames.push(rep.name);
+          } else if (JSON.stringify(prev) !== JSON.stringify(rep)) {
+            updatedEp += 1;
+            appliedNames.push(rep.name);
+          }
           mergedEpMap.set(rep.id, rep);
         }
         rebuildEndpointCatalog(Array.from(mergedEpMap.values()));
@@ -2911,11 +3008,23 @@ export function createApp() {
         for (const s of dynamicSnippets) mergedSnipMap.set(s.slug, s);
         for (const rs of remoteSnippets) {
           const prev = mergedSnipMap.get(rs.slug);
-          if (!prev) addedSnip += 1;
-          else if (prev.title !== rs.title || prev.category !== rs.category || prev.description !== rs.description) {
+          const liveCode = remoteCodesMap.get(rs.slug);
+          const nextHash = liveCode?.codeHash || prev?.codeHash;
+          const nextItem: NexaSnippetItem = nextHash ? { ...rs, codeHash: nextHash } : rs;
+
+          if (!prev) {
+            addedSnip += 1;
+            appliedNames.push(rs.title);
+          } else if (
+            prev.title !== rs.title ||
+            prev.category !== rs.category ||
+            prev.description !== rs.description ||
+            (prev.codeHash && nextHash && prev.codeHash !== nextHash)
+          ) {
             updatedSnip += 1;
+            appliedNames.push(rs.title);
           }
-          mergedSnipMap.set(rs.slug, rs);
+          mergedSnipMap.set(rs.slug, nextItem);
         }
         dynamicSnippets = Array.from(mergedSnipMap.values());
       }
@@ -2926,6 +3035,14 @@ export function createApp() {
       responseCache.clear();
       snippetDetailCache.clear();
 
+      // Warm snippetDetailCache immediately with the freshly fetched code
+      for (const [slug, codeEntry] of remoteCodesMap.entries()) {
+        snippetDetailCache.set(`nexa:${slug}`, {
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          code: codeEntry.code,
+        });
+      }
+
       if (isSqlConfigured()) {
         await Promise.all([
           setAppSetting('synced_nexa_endpoints', JSON.stringify(dynamicEndpoints)),
@@ -2934,14 +3051,20 @@ export function createApp() {
         ]);
       }
 
-      const summary = `+${addedEp}ep/${updatedEp}upd +${addedSnip}sn/${updatedSnip}upd`;
-      const githubSync = await syncCatalogToSourceAndGitHub({
-        endpoints: dynamicEndpoints,
-        folders: dynamicFolders,
-        snippets: dynamicSnippets,
-        syncedAt: nowIso,
-        summary,
-      });
+      if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+        try {
+          const epPath = path.resolve(process.cwd(), 'src', 'data', 'nexaEndpoints.ts');
+          const snipPath = path.resolve(process.cwd(), 'src', 'data', 'nexaSnippets.ts');
+          const freeCount = dynamicEndpoints.filter((e) => !e.needKey).length;
+          const needKeyCount = dynamicEndpoints.length - freeCount;
+          const epContent = `// Full endpoint catalog exclusively synced from https://api.nexadev.my.id\n// Total: ${dynamicEndpoints.length} endpoints (${freeCount} public free, ${needKeyCount} needKey via /home)\n// Last auto-sync: ${nowIso}\n\nexport interface NexaParamDef {\n  name: string;\n  type: 'text' | 'number' | 'boolean';\n  required: boolean;\n  placeholder: string;\n  defaultValue: string;\n}\n\nexport interface NexaEndpointDef {\n  id: string;\n  name: string;\n  method: 'GET' | 'POST';\n  path: string;\n  folder: string;\n  subfolder: string;\n  description: string;\n  outputType: string;\n  needKey: boolean;\n  keyParam: string;\n  keyDesc: string;\n  example: string;\n  params: NexaParamDef[];\n  updatedAt: string;\n}\n\nexport const NEXA_API_BASE = 'https://api.nexadev.my.id';\nexport const NEXA_DASHBOARD_URL = 'https://api.nexadev.my.id/home';\nexport const NEXA_CODE_BASE = 'https://code.nexadev.my.id';\n\nexport const NEXA_FOLDERS: string[] = ${JSON.stringify(dynamicFolders, null, 2)};\n\nexport const NEXA_ENDPOINTS: NexaEndpointDef[] = ${JSON.stringify(dynamicEndpoints, null, 2)};\n`;
+          const snipContent = `// Baseline snippet catalog exclusively synced from https://code.nexadev.my.id/?view=snippets\n// Total: ${dynamicSnippets.length} unique snippets\n// Last auto-sync: ${nowIso}\n\nexport interface NexaSnippetItem {\n  id: string;\n  source: 'nexa';\n  sourceLabel: string;\n  slug: string;\n  title: string;\n  category: string;\n  language: string;\n  description: string;\n  preview: string;\n  codeHash?: string;\n}\n\nexport const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = ${JSON.stringify(dynamicSnippets, null, 2)};\n`;
+          fs.writeFileSync(epPath, epContent, 'utf8');
+          fs.writeFileSync(snipPath, snipContent, 'utf8');
+        } catch {
+          // Ignore read-only filesystem errors
+        }
+      }
 
       res.json({
         ok: true,
@@ -2950,12 +3073,12 @@ export function createApp() {
         updatedEndpoints: updatedEp,
         addedSnippets: addedSnip,
         updatedSnippets: updatedSnip,
+        appliedNames,
         totalEndpoints: dynamicEndpoints.length,
         totalSnippets: dynamicSnippets.length,
         folders: dynamicFolders,
         endpoints: dynamicEndpoints,
         snippets: dynamicSnippets,
-        githubSync,
       });
     } catch (err) {
       res.status(502).json({

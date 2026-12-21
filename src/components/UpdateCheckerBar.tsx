@@ -11,10 +11,10 @@ import {
 import { NEXA_API_BASE, NEXA_CODE_BASE } from '../data/toolsCatalog';
 
 interface UpdateDiff {
-  newEndpoints: Array<{ id: string; name: string; path: string; folder: string; needKey: boolean }>;
-  updatedEndpoints: Array<{ id: string; name: string; path: string; folder: string }>;
-  newSnippets: Array<{ slug: string; title: string; category: string }>;
-  updatedSnippets: Array<{ slug: string; title: string; category: string }>;
+  newEndpoints: Array<{ id: string; name: string; path: string; folder: string; needKey: boolean; reason?: string }>;
+  updatedEndpoints: Array<{ id: string; name: string; path: string; folder: string; reason?: string }>;
+  newSnippets: Array<{ slug: string; title: string; category: string; reason?: string }>;
+  updatedSnippets: Array<{ slug: string; title: string; category: string; reason?: string }>;
 }
 
 interface CheckResult {
@@ -95,9 +95,11 @@ export function UpdateCheckerBar({
         setError(data.error || 'Gagal menerapkan pembaruan otomatis.');
         return;
       }
-      const ghMsg = data.githubSync?.message ? ` ${data.githubSync.message}` : '';
+      const namesList = Array.isArray(data.appliedNames) && data.appliedNames.length > 0
+        ? ` (${data.appliedNames.slice(0, 6).join(', ')}${data.appliedNames.length > 6 ? `, +${data.appliedNames.length - 6} lainnya` : ''})`
+        : '';
       setAppliedMsg(
-        `Update selesai! +${data.addedEndpoints} endpoint baru, ${data.updatedEndpoints} diperbarui, +${data.addedSnippets} snippet baru, ${data.updatedSnippets} diperbarui.${ghMsg}`
+        `Update selesai! +${data.addedEndpoints} endpoint baru, ${data.updatedEndpoints} diperbarui, +${data.addedSnippets} snippet baru, ${data.updatedSnippets} diperbarui${namesList}. Seluruh website sudah otomatis diperbarui.`
       );
       setResult(null);
       onUpdated?.();
@@ -271,7 +273,7 @@ export function UpdateCheckerBar({
                 )}
               </div>
 
-              <div className="max-h-36 overflow-y-auto bg-[#FFFFFF] border-2 border-[#0A0A0A] divide-y divide-[#0A0A0A]/15">
+              <div className="max-h-44 overflow-y-auto bg-[#FFFFFF] border-2 border-[#0A0A0A] divide-y divide-[#0A0A0A]/15">
                 {result.diff.newEndpoints.map((ep) => (
                   <div key={`ne-${ep.id}`} className="px-3 py-1.5 flex items-center justify-between gap-2 font-mono text-[11px]">
                     <span className="font-bold text-[#0A0A0A] truncate">
@@ -283,7 +285,8 @@ export function UpdateCheckerBar({
                 {result.diff.updatedEndpoints.map((ep) => (
                   <div key={`ue-${ep.id}`} className="px-3 py-1.5 flex items-center justify-between gap-2 font-mono text-[11px]">
                     <span className="font-bold text-[#0A0A0A] truncate">
-                      [API UPDATE] {ep.name}
+                      [FIX/UPDATE API] {ep.name}
+                      {ep.reason ? ` · ${ep.reason}` : ''}
                     </span>
                     <span className="text-[#52504A] shrink-0">{ep.path}</span>
                   </div>
@@ -298,8 +301,9 @@ export function UpdateCheckerBar({
                 ))}
                 {result.diff.updatedSnippets.map((s) => (
                   <div key={`us-${s.slug}`} className="px-3 py-1.5 flex items-center justify-between gap-2 font-mono text-[11px]">
-                    <span className="font-bold text-[#0A0A0A] truncate">
-                      [SNIPPET UPDATE] {s.title}
+                    <span className="font-bold text-[#D61F26] truncate">
+                      [FIX/UPDATE KODE] {s.title}
+                      {s.reason ? ` · ${s.reason}` : ''}
                     </span>
                     <span className="text-[#52504A] shrink-0">{s.category}</span>
                   </div>

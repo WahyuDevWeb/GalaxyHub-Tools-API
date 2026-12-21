@@ -62,6 +62,8 @@ interface GlobalConfig {
   globalApiKey: string;
   upstreamLimitTotal: number;
   upstreamLimitUsed: number;
+  upstreamLimitSyncedAt?: string;
+  nexaSessionCookie?: string;
   defaultSignupLimit: number;
   adminOnline24h: boolean;
   aiAutoReplyEnabled: boolean;
@@ -76,9 +78,10 @@ interface TopUpOrder {
   packageName: string;
   limitAmount: number;
   priceIdr: number;
-  paymentMethod: 'seabank';
+  paymentMethod: 'seabank' | 'qris';
   senderName: string;
   note: string;
+  proofImage?: string;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
   processedAt?: string;
@@ -284,8 +287,43 @@ function persistAdminLiveConfigToDb(): void {
     JSON.stringify({
       adminOnline24h: globalConfig.adminOnline24h,
       aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
+      upstreamLimitTotal: globalConfig.upstreamLimitTotal,
+      upstreamLimitUsed: globalConfig.upstreamLimitUsed,
+      upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || '',
+      nexaSessionCookie: globalConfig.nexaSessionCookie || '',
     })
   ).catch(() => {});
+}
+
+const VALID_IMAGE_DATA_URL = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i;
+const CHAT_IMG_PREFIX = '[[GH_IMG:';
+const CHAT_IMG_SUFFIX = ']]';
+
+function sanitizeImageDataUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1_600_000) return '';
+  if (!VALID_IMAGE_DATA_URL.test(trimmed)) return '';
+  return trimmed;
+}
+
+function encodeChatTextWithImage(text: string, imageUrl: string): string {
+  const cleanText = text.trim().slice(0, 1400);
+  if (!imageUrl) return cleanText;
+  return `${CHAT_IMG_PREFIX}${imageUrl}${CHAT_IMG_SUFFIX}${cleanText ? `\n${cleanText}` : ''}`;
+}
+
+function decodeChatMessageForClient(m: ChatMessage): ChatMessage & { imageUrl?: string } {
+  const raw = m.text || '';
+  if (raw.startsWith(CHAT_IMG_PREFIX)) {
+    const endIdx = raw.indexOf(CHAT_IMG_SUFFIX);
+    if (endIdx > CHAT_IMG_PREFIX.length) {
+      const img = raw.slice(CHAT_IMG_PREFIX.length, endIdx);
+      const caption = raw.slice(endIdx + CHAT_IMG_SUFFIX.length).replace(/^\n/, '');
+      return { ...m, text: caption, imageUrl: VALID_IMAGE_DATA_URL.test(img) ? img : undefined };
+    }
+  }
+  return m;
 }
 
 function getEffectiveGlobalApiKey(): string {
@@ -322,15 +360,19 @@ function addChatMessage(
   senderRole: 'admin' | 'user' | 'ai',
   senderEmail: string,
   senderName: string,
-  text: string
+  text: string,
+  imageUrl?: string
 ): ChatMessage {
+  const storedText = imageUrl
+    ? encodeChatTextWithImage(text, imageUrl)
+    : text.trim().slice(0, 1600);
   const msg: ChatMessage = {
     id: `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
     threadEmail: threadEmail.trim().toLowerCase(),
     senderRole,
     senderEmail: senderEmail.trim().toLowerCase(),
     senderName: senderName.slice(0, 64),
-    text: text.trim().slice(0, 1600),
+    text: storedText,
     createdAt: new Date().toISOString(),
     readByAdmin: senderRole === 'admin' || senderRole === 'ai',
     readByUser: senderRole === 'user',
@@ -373,6 +415,12 @@ function loadStoreFromDisk(): void {
       }
       if (typeof gc.aiAutoReplyEnabled === 'boolean') {
         globalConfig.aiAutoReplyEnabled = gc.aiAutoReplyEnabled;
+      }
+      if (typeof gc.upstreamLimitSyncedAt === 'string') {
+        globalConfig.upstreamLimitSyncedAt = gc.upstreamLimitSyncedAt;
+      }
+      if (typeof gc.nexaSessionCookie === 'string') {
+        globalConfig.nexaSessionCookie = gc.nexaSessionCookie;
       }
       if (typeof gc.updatedAt === 'string') {
         globalConfig.updatedAt = gc.updatedAt;
@@ -537,12 +585,28 @@ async function ensureDbHydrated(): Promise<void> {
           const parsed = JSON.parse(dbLiveCfgRaw) as {
             adminOnline24h?: boolean;
             aiAutoReplyEnabled?: boolean;
+            upstreamLimitTotal?: number;
+            upstreamLimitUsed?: number;
+            upstreamLimitSyncedAt?: string;
+            nexaSessionCookie?: string;
           };
           if (typeof parsed.adminOnline24h === 'boolean') {
             globalConfig.adminOnline24h = parsed.adminOnline24h;
           }
           if (typeof parsed.aiAutoReplyEnabled === 'boolean') {
             globalConfig.aiAutoReplyEnabled = parsed.aiAutoReplyEnabled;
+          }
+          if (Number.isFinite(parsed.upstreamLimitTotal) && Number(parsed.upstreamLimitTotal) >= 0) {
+            globalConfig.upstreamLimitTotal = Math.floor(Number(parsed.upstreamLimitTotal));
+          }
+          if (Number.isFinite(parsed.upstreamLimitUsed) && Number(parsed.upstreamLimitUsed) >= 0) {
+            globalConfig.upstreamLimitUsed = Math.floor(Number(parsed.upstreamLimitUsed));
+          }
+          if (typeof parsed.upstreamLimitSyncedAt === 'string') {
+            globalConfig.upstreamLimitSyncedAt = parsed.upstreamLimitSyncedAt;
+          }
+          if (typeof parsed.nexaSessionCookie === 'string') {
+            globalConfig.nexaSessionCookie = parsed.nexaSessionCookie;
           }
         } catch {
           // Ignore malformed live config
@@ -2027,22 +2091,53 @@ export function createApp() {
     res.json({ ok: true, deleted: true });
   });
 
-  // Return live synced Nexa API catalog (ALL 145+ endpoints across 13+ categories)
-  app.get('/api/nexa/catalog', (_req, res) => {
+  const scrubNexaText = (raw: string): string =>
+    String(raw || '')
+      .replace(/https?:\/\/(?:[a-z0-9-]+\.)*nexadev\.my\.id[^\s)'"]*/gi, '')
+      .replace(/\b(?:[a-z0-9-]+\.)*nexadev\.my\.id(?:\/[^\s)'"]*)?\b/gi, 'server')
+      .replace(/\bnexadev\b/gi, 'GalaxyHub')
+      .replace(/\bnexa\s*(?:code|api)\b/gi, 'GalaxyHub')
+      .replace(/\bnexa\b/gi, 'server')
+      .replace(/\(\s*\/home\s*\)/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+  const sanitizeEndpointPublic = (ep: NexaEndpointDef) => ({
+    ...ep,
+    name: scrubNexaText(ep.name) || ep.name,
+    description: scrubNexaText(ep.description) || `Endpoint ${ep.folder} GalaxyHub.`,
+    keyDesc: ep.needKey ? 'Menggunakan 1 jalur API Key server GalaxyHub.' : '',
+    example: '',
+    params: (ep.params || []).map((p) => ({
+      ...p,
+      placeholder: scrubNexaText(p.placeholder || ''),
+    })),
+  });
+
+  const sanitizeSnippetPublic = (s: NexaSnippetItem) => ({
+    ...s,
+    id: s.id.replace(/^nexa:/i, 'gh:'),
+    source: 'galaxyhub',
+    sourceLabel: 'GalaxyHub Library',
+    description: scrubNexaText(s.description) || `Snippet ${s.category} GalaxyHub (${s.slug}).`,
+  });
+
+  // Return live synced API catalog (ALL 145+ endpoints across 13+ categories) — ZERO source URL exposure to users
+  const handlePublicCatalog = (_req: Request, res: Response) => {
     const totalNeedKey = dynamicEndpoints.filter((e) => e.needKey).length;
     res.json({
       ok: true,
-      base: NEXA_API_BASE,
-      dashboardUrl: NEXA_DASHBOARD_URL,
       folders: dynamicFolders,
       total: dynamicEndpoints.length,
       totalFree: dynamicEndpoints.length - totalNeedKey,
       totalNeedKey,
       globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
       lastSyncAt: lastCatalogSyncAt || null,
-      endpoints: dynamicEndpoints,
+      endpoints: dynamicEndpoints.map(sanitizeEndpointPublic),
     });
-  });
+  };
+  app.get('/api/gateway/catalog', handlePublicCatalog);
+  app.get('/api/nexa/catalog', handlePublicCatalog);
 
   // Helper to read real error messages from upstream JSON (message, error, msg, result string, or result.message)
   const extractUpstreamMessage = (parsed: unknown, fallback: string): string => {
@@ -2100,16 +2195,19 @@ export function createApp() {
 
       // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
       const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
-      for (const p of endpoint.params) {
-        const rawVal =
-          req.query[p.name] !== undefined
-            ? String(req.query[p.name])
-            : req.body && req.body[p.name] !== undefined
-            ? String(req.body[p.name])
-            : '';
-        const val = rawVal.trim();
-        if (val !== '') {
-          targetUrl.searchParams.set(p.name, val.slice(0, 2000));
+      // In zero-quota probeMode for keyed endpoints, omit action params so upstream checks auth/route with 0 quota consumed
+      if (!(probeMode && endpoint.needKey)) {
+        for (const p of endpoint.params) {
+          const rawVal =
+            req.query[p.name] !== undefined
+              ? String(req.query[p.name])
+              : req.body && req.body[p.name] !== undefined
+              ? String(req.body[p.name])
+              : '';
+          const val = rawVal.trim();
+          if (val !== '') {
+            targetUrl.searchParams.set(p.name, val.slice(0, 2000));
+          }
         }
       }
 
@@ -2119,9 +2217,10 @@ export function createApp() {
         if (!effectiveKey) {
           res.status(503).json({
             ok: false,
-            code: 'NEXA_KEY_NOT_CONFIGURED',
-            error:
-              'API Key satu jalur NexaDev (/home) belum dihubungkan oleh Admin. Atur NEXA_API_KEY di .env atau melalui Panel Admin.',
+            code: 'KEY_NOT_CONFIGURED',
+            error: callerIsAdmin
+              ? 'API Key satu jalur NexaDev (/home) belum dihubungkan. Atur NEXA_API_KEY di .env atau melalui Panel Admin.'
+              : 'Layanan endpoint ini sedang disiapkan oleh Admin. Silakan hubungi Admin melalui Live Chat.',
           });
           return;
         }
@@ -2168,6 +2267,26 @@ export function createApp() {
         signal: AbortSignal.timeout(18_000),
       });
 
+      // Capture real rate-limit headers from upstream if provided
+      const hdrRem = Number(
+        upstreamResp.headers.get('x-ratelimit-remaining') ||
+          upstreamResp.headers.get('ratelimit-remaining') ||
+          ''
+      );
+      const hdrLim = Number(
+        upstreamResp.headers.get('x-ratelimit-limit') ||
+          upstreamResp.headers.get('ratelimit-limit') ||
+          ''
+      );
+      if (Number.isFinite(hdrLim) && hdrLim > 0) {
+        globalConfig.upstreamLimitTotal = Math.floor(hdrLim);
+        if (Number.isFinite(hdrRem) && hdrRem >= 0) {
+          globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(hdrLim - hdrRem));
+          globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
+          persistAdminLiveConfigToDb();
+        }
+      }
+
       const contentType = (upstreamResp.headers.get('content-type') || '').toLowerCase();
       const latencyMs = Date.now() - start;
 
@@ -2213,7 +2332,7 @@ export function createApp() {
           latencyMs,
           remainingLimit,
           media: {
-            url: `/api/nexa/proxy?${mediaParams.toString()}`,
+            url: `/api/gateway/proxy?${mediaParams.toString()}`,
             contentType,
             outputType: endpoint.outputType || (contentType.startsWith('video/') ? 'mp4' : contentType.startsWith('audio/') ? 'mp3' : 'image'),
             byteLength: buf.length,
@@ -2302,15 +2421,23 @@ export function createApp() {
         responseCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 30_000 });
       }
 
-      // Record request stats & deduct 1 limit for non-admin users on successful execution
-      let remainingLimit = callerIsAdmin ? 999999 : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+      // Record request stats & deduct 1 limit (user limit + real upstream limit tracking) on successful non-probe calls
+      let remainingLimit = callerIsAdmin
+        ? Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed)
+        : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
       if (!probeMode && upstreamResp.ok && callingAcc) {
         callingAcc.totalRequests += 1;
+        if (endpoint.needKey) {
+          globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0)) + 1;
+          persistAdminLiveConfigToDb();
+        }
         if (!callerIsAdmin) {
           callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
           callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
           remainingLimit = callingAcc.limitBalance;
           persistLimitsToDb();
+        } else {
+          remainingLimit = Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed);
         }
         schedulePersist();
       }
@@ -2339,6 +2466,8 @@ export function createApp() {
     }
   };
 
+  app.get('/api/gateway/proxy', requireAuth, handleNexaProxy);
+  app.post('/api/gateway/proxy', requireAuth, handleNexaProxy);
   app.get('/api/nexa/proxy', requireAuth, handleNexaProxy);
   app.post('/api/nexa/proxy', requireAuth, handleNexaProxy);
 
@@ -2449,19 +2578,21 @@ export function createApp() {
       const needKey = Boolean(raw.needKey);
       byId.set(id, {
         id,
-        name: String(raw.name || id).trim(),
+        name: scrubNexaText(String(raw.name || id).trim()) || String(raw.name || id).trim(),
         method,
         path: normPath,
         folder,
         subfolder: String(raw.subfolder || '').trim(),
-        description: String(raw.desc || raw.description || `Endpoint ${folder} dari NexaDev API.`).trim(),
+        description:
+          scrubNexaText(String(raw.desc || raw.description || '')) ||
+          `Endpoint ${folder} GalaxyHub.`,
         outputType: String(raw.outputType || '').trim(),
         needKey,
         keyParam: String(raw.keyParam || 'key').trim() || 'key',
         keyDesc: needKey
-          ? String(raw.keyDesc || 'Menggunakan 1 jalur API Key NexaDev (/home).').trim()
+          ? 'Menggunakan 1 jalur API Key server GalaxyHub.'
           : 'Gratis 100% publik tanpa API key',
-        example: String(raw.ex || '').trim(),
+        example: '',
         params,
         updatedAt: String(raw.updated_at || raw.created_at || '').trim(),
       });
@@ -2508,7 +2639,7 @@ export function createApp() {
           items.push({
             id: `nexa:${slug}`,
             source: 'nexa',
-            sourceLabel: 'Nexa Code',
+            sourceLabel: 'GalaxyHub Library',
             slug,
             title,
             category: cat,
@@ -2519,7 +2650,8 @@ export function createApp() {
               : slug.endsWith('.php')
               ? 'php'
               : 'javascript',
-            description: description || `Snippet ${cat} dari Nexa Code Library (${slug}).`,
+            description:
+              scrubNexaText(description) || `Snippet ${cat} GalaxyHub Library (${slug}).`,
             preview: slug,
           });
         }
@@ -2537,10 +2669,9 @@ export function createApp() {
         res.json({
           ok: true,
           cached: true,
-          source: NEXA_CODE_BASE,
           total: snippetsCache.items.length,
           categories: snippetsCache.categories,
-          items: snippetsCache.items,
+          items: snippetsCache.items.map(sanitizeSnippetPublic),
           lastSyncAt: lastCatalogSyncAt || null,
         });
         return;
@@ -2562,10 +2693,9 @@ export function createApp() {
       res.json({
         ok: true,
         cached: false,
-        source: NEXA_CODE_BASE,
         total: items.length,
         categories,
-        items,
+        items: items.map(sanitizeSnippetPublic),
         lastSyncAt: lastCatalogSyncAt || null,
       });
     } catch (err) {
@@ -2574,10 +2704,9 @@ export function createApp() {
         ok: true,
         cached: true,
         fallback: true,
-        source: NEXA_CODE_BASE,
         total: dynamicSnippets.length,
         categories,
-        items: dynamicSnippets,
+        items: dynamicSnippets.map(sanitizeSnippetPublic),
         lastSyncAt: lastCatalogSyncAt || null,
         warning: err instanceof Error ? err.message : undefined,
       });
@@ -2595,7 +2724,7 @@ export function createApp() {
       const cacheKey = `nexa:${slug}`;
       const cached = snippetDetailCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
-        res.json({ ok: true, cached: true, source: 'nexa', slug, code: cached.code });
+        res.json({ ok: true, cached: true, source: 'galaxyhub', slug, code: cached.code });
         return;
       }
 
@@ -2627,7 +2756,7 @@ export function createApp() {
       }
       snippetDetailCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60 * 1000, code });
 
-      res.json({ ok: true, source: 'nexa', slug, code });
+      res.json({ ok: true, source: 'galaxyhub', slug, code });
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -2867,6 +2996,162 @@ export function createApp() {
     }
   });
 
+  // Admin real-time upstream limit sync from https://api.nexadev.my.id/home
+  const parseNexaDashboardLimit = (html: string): { total?: number; used?: number; remaining?: number } => {
+    const clean = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const extractNum = (re: RegExp): number | undefined => {
+      const m = clean.match(re);
+      if (!m || !m[1]) return undefined;
+      const n = Number(m[1].replace(/[.,\s]/g, ''));
+      return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
+    };
+    const ratioMatch = clean.match(/(\d[\d.,]*)\s*\/\s*(\d[\d.,]*)\s*(?:limit|req|request|kuota)/i);
+    if (ratioMatch) {
+      const a = Number(ratioMatch[1].replace(/[.,]/g, ''));
+      const b = Number(ratioMatch[2].replace(/[.,]/g, ''));
+      if (Number.isFinite(a) && Number.isFinite(b) && b > 0) {
+        return { used: Math.floor(a), total: Math.floor(b), remaining: Math.max(0, Math.floor(b - a)) };
+      }
+    }
+    const remaining = extractNum(/(?:sisa\s*limit|remaining\s*limit|limit\s*tersisa|sisa\s*kuota)[^\d]{0,20}(\d[\d.,]*)/i);
+    const total = extractNum(/(?:total\s*limit|max\s*limit|batas\s*limit|kuota\s*total)[^\d]{0,20}(\d[\d.,]*)/i);
+    const used = extractNum(/(?:limit\s*terpakai|used\s*limit|request\s*hari\s*ini|terpakai)[^\d]{0,20}(\d[\d.,]*)/i);
+    return { total, used, remaining };
+  };
+
+  app.get('/api/admin/nexa-limit', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const total = Math.max(0, Math.floor(globalConfig.upstreamLimitTotal || 0));
+    const used = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0));
+    res.json({
+      ok: true,
+      total,
+      used,
+      remaining: Math.max(0, total - used),
+      syncedAt: globalConfig.upstreamLimitSyncedAt || null,
+      cookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
+      dashboardUrl: NEXA_DASHBOARD_URL,
+    });
+  });
+
+  app.post('/api/admin/nexa-limit', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const rawTotal = req.body?.total;
+    const rawUsed = req.body?.used;
+    const rawRemaining = req.body?.remaining;
+    const rawCookie = req.body?.sessionCookie;
+
+    if (rawTotal !== undefined && Number.isFinite(Number(rawTotal))) {
+      globalConfig.upstreamLimitTotal = Math.max(0, Math.floor(Number(rawTotal)));
+    }
+    if (rawRemaining !== undefined && Number.isFinite(Number(rawRemaining))) {
+      const rem = Math.max(0, Math.floor(Number(rawRemaining)));
+      if (globalConfig.upstreamLimitTotal < rem) {
+        globalConfig.upstreamLimitTotal = rem;
+      }
+      globalConfig.upstreamLimitUsed = Math.max(0, globalConfig.upstreamLimitTotal - rem);
+    } else if (rawUsed !== undefined && Number.isFinite(Number(rawUsed))) {
+      globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(Number(rawUsed)));
+    }
+    if (typeof rawCookie === 'string') {
+      const c = rawCookie.trim().slice(0, 400);
+      globalConfig.nexaSessionCookie = c.startsWith('PHPSESSID=') ? c : c ? `PHPSESSID=${c}` : '';
+    }
+    globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
+    globalConfig.updatedAt = globalConfig.upstreamLimitSyncedAt;
+    persistAdminLiveConfigToDb();
+    flushStoreSync();
+
+    const total = globalConfig.upstreamLimitTotal;
+    const used = globalConfig.upstreamLimitUsed;
+    res.json({
+      ok: true,
+      total,
+      used,
+      remaining: Math.max(0, total - used),
+      syncedAt: globalConfig.upstreamLimitSyncedAt,
+      cookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
+      message: `Limit Admin diperbarui: sisa ${Math.max(0, total - used).toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')}.`,
+    });
+  });
+
+  app.post('/api/admin/nexa-limit/sync', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    const cookie = (globalConfig.nexaSessionCookie || '').trim();
+    if (!cookie) {
+      res.status(400).json({
+        ok: false,
+        needsCookie: true,
+        error:
+          'Dashboard api.nexadev.my.id/home memerlukan login sesi. Tempel PHPSESSID dari browser (atau atur angka Sisa Limit langsung) di kartu Limit Upstream Admin.',
+      });
+      return;
+    }
+    try {
+      const r = await fetch(`${NEXA_DASHBOARD_URL}/`, {
+        headers: {
+          Cookie: cookie,
+          'User-Agent': 'GalaxyHub-Gateway/3.0 (+https://t.me/WahyuDevWeb)',
+          Accept: 'text/html,application/json',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (r.status >= 300 && r.status < 400) {
+        const loc = r.headers.get('location') || '';
+        if (/login/i.test(loc)) {
+          res.status(401).json({
+            ok: false,
+            needsCookie: true,
+            error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php). Silakan perbarui PHPSESSID dari api.nexadev.my.id/home.',
+          });
+          return;
+        }
+      }
+      const html = await r.text();
+      if (/login\.php|Login\s*—\s*Nexa/i.test(html)) {
+        res.status(401).json({
+          ok: false,
+          needsCookie: true,
+          error: 'Sesi PHPSESSID belum login atau kedaluwarsa. Perbarui PHPSESSID dari browser Anda.',
+        });
+        return;
+      }
+      const parsed = parseNexaDashboardLimit(html);
+      if (parsed.total === undefined && parsed.remaining === undefined && parsed.used === undefined) {
+        res.status(422).json({
+          ok: false,
+          error: 'Halaman dashboard berhasil dibuka, tetapi angka limit belum terbaca otomatis. Anda dapat menyinkronkan angka limit secara manual di kolom di bawah.',
+        });
+        return;
+      }
+      if (parsed.total !== undefined) globalConfig.upstreamLimitTotal = parsed.total;
+      if (parsed.used !== undefined) {
+        globalConfig.upstreamLimitUsed = parsed.used;
+      } else if (parsed.remaining !== undefined) {
+        if (globalConfig.upstreamLimitTotal < parsed.remaining) {
+          globalConfig.upstreamLimitTotal = parsed.remaining;
+        }
+        globalConfig.upstreamLimitUsed = Math.max(0, globalConfig.upstreamLimitTotal - parsed.remaining);
+      }
+      globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
+      persistAdminLiveConfigToDb();
+      flushStoreSync();
+      const total = globalConfig.upstreamLimitTotal;
+      const used = globalConfig.upstreamLimitUsed;
+      res.json({
+        ok: true,
+        total,
+        used,
+        remaining: Math.max(0, total - used),
+        syncedAt: globalConfig.upstreamLimitSyncedAt,
+        message: `Berhasil sinkron dari api.nexadev.my.id/home: sisa ${Math.max(0, total - used).toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')}.`,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal menghubungi api.nexadev.my.id/home.',
+      });
+    }
+  });
+
   // =========================================================================
   // LIVE CHAT (User <-> Admin)
   // =========================================================================
@@ -2879,10 +3164,16 @@ export function createApp() {
       const acc = accountsByEmail.get(m.threadEmail);
       const existing = byThread.get(m.threadEmail);
       const unread = existing ? existing.unreadCount : 0;
+      const decoded = decodeChatMessageForClient(m);
+      const preview = decoded.imageUrl
+        ? decoded.text
+          ? `[Foto] ${decoded.text}`
+          : '[Foto Bukti]'
+        : decoded.text;
       byThread.set(m.threadEmail, {
         email: m.threadEmail,
         name: acc?.name || m.senderName || m.threadEmail.split('@')[0],
-        lastText: m.text,
+        lastText: preview,
         lastAt: m.createdAt,
         unreadCount: unread + (!m.readByAdmin && m.senderRole === 'user' ? 1 : 0),
         limitBalance: acc?.limitBalance ?? 0,
@@ -2914,7 +3205,7 @@ export function createApp() {
       schedulePersist();
       void markDbChatThreadRead(threadEmail, req.authedUser.isAdmin).catch(() => {});
     }
-    res.json({ ok: true, threadEmail, messages: items });
+    res.json({ ok: true, threadEmail, messages: items.map(decodeChatMessageForClient) });
   });
 
   app.post('/api/chat/messages', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -2923,9 +3214,10 @@ export function createApp() {
       return;
     }
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const imageUrl = sanitizeImageDataUrl(req.body?.imageUrl);
     const askAi = Boolean(req.body?.askAi);
-    if (!text) {
-      res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
+    if (!text && !imageUrl) {
+      res.status(400).json({ error: 'Pesan atau foto lampiran tidak boleh kosong.' });
       return;
     }
     const targetEmail =
@@ -2939,17 +3231,25 @@ export function createApp() {
     }
 
     const senderRole: 'admin' | 'user' = req.authedUser.isAdmin ? 'admin' : 'user';
-    const msg = addChatMessage(targetEmail, senderRole, req.authedUser.email, req.authedUser.name, text);
+    const msg = addChatMessage(
+      targetEmail,
+      senderRole,
+      req.authedUser.email,
+      req.authedUser.name,
+      text,
+      imageUrl || undefined
+    );
 
+    const previewText = imageUrl ? (text ? `[Foto] ${text}` : '[Mengirim Foto Bukti]') : text;
     let aiReply: ChatMessage | null = null;
     if (senderRole === 'user') {
       addNotification(
         'admin',
         `Chat Baru dari ${req.authedUser.name}`,
-        text.slice(0, 180),
+        previewText.slice(0, 180),
         'chat'
       );
-      if (globalConfig.aiAutoReplyEnabled && (!globalConfig.adminOnline24h || askAi)) {
+      if (text && globalConfig.aiAutoReplyEnabled && (!globalConfig.adminOnline24h || askAi)) {
         const replyText = generateWebsiteAiReply(text, globalConfig.adminOnline24h);
         aiReply = addChatMessage(
           targetEmail,
@@ -2963,12 +3263,16 @@ export function createApp() {
       addNotification(
         targetEmail,
         'Balasan Admin GalaxyHub',
-        text.slice(0, 180),
+        previewText.slice(0, 180),
         'chat'
       );
     }
     flushStoreSync();
-    res.json({ ok: true, message: msg, aiReply });
+    res.json({
+      ok: true,
+      message: decodeChatMessageForClient(msg),
+      aiReply: aiReply ? decodeChatMessageForClient(aiReply) : null,
+    });
   });
 
   // =========================================================================
@@ -2997,6 +3301,8 @@ export function createApp() {
     const packageId = String(req.body?.packageId || '').trim();
     const senderName = typeof req.body?.senderName === 'string' ? req.body.senderName.trim().slice(0, 80) : '';
     const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+    const paymentMethod: 'seabank' | 'qris' = req.body?.paymentMethod === 'qris' ? 'qris' : 'seabank';
+    const proofImage = sanitizeImageDataUrl(req.body?.proofImage);
     const pkg = TOPUP_PACKAGES.find((p) => p.id === packageId);
     if (!pkg) {
       res.status(400).json({ error: 'Pilih paket TopUp yang valid (Plus, Pro, atau Max).' });
@@ -3004,6 +3310,10 @@ export function createApp() {
     }
     if (!senderName) {
       res.status(400).json({ error: 'Masukkan nama pemilik rekening pengirim agar Admin mudah memverifikasi.' });
+      return;
+    }
+    if (!proofImage) {
+      res.status(400).json({ error: 'Wajib unggah foto/screenshot bukti transaksi pembelian berhasil (JPG/PNG/WebP).' });
       return;
     }
     const order: TopUpOrder = {
@@ -3014,9 +3324,10 @@ export function createApp() {
       packageName: pkg.name,
       limitAmount: pkg.limitAmount,
       priceIdr: pkg.priceIdr,
-      paymentMethod: 'seabank',
+      paymentMethod,
       senderName,
       note,
+      proofImage,
       status: 'pending',
       createdAt: new Date().toISOString(),
     };
@@ -3028,13 +3339,13 @@ export function createApp() {
     addNotification(
       'admin',
       `Konfirmasi TopUp ${pkg.name} (${pkg.priceLabel})`,
-      `${req.authedUser.name} (${req.authedUser.email}) transfer SeaBank a.n. ${senderName} untuk +${pkg.limitAmount.toLocaleString('id-ID')} Limit.`,
+      `${req.authedUser.name} (${req.authedUser.email}) transfer ${paymentMethod === 'qris' ? 'QRIS' : 'SeaBank'} a.n. ${senderName} untuk +${pkg.limitAmount.toLocaleString('id-ID')} Limit (Bukti foto terlampir).`,
       'purchase_request'
     );
     addNotification(
       req.authedUser.email,
       `Pesanan ${pkg.name} Diterima`,
-      `Konfirmasi transfer SeaBank a.n. ${senderName} sedang dicek Admin. Limit akan ditambahkan otomatis setelah diverifikasi.`,
+      `Konfirmasi transfer ${paymentMethod === 'qris' ? 'QRIS' : 'SeaBank'} a.n. ${senderName} beserta foto bukti sedang dicek Admin.`,
       'topup'
     );
     flushStoreSync();
@@ -3245,6 +3556,8 @@ export function createApp() {
         upstreamLimitTotal: globalConfig.upstreamLimitTotal,
         upstreamLimitUsed: globalConfig.upstreamLimitUsed,
         upstreamLimitRemaining: Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed),
+        upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || null,
+        nexaCookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
         totalUserLimitsDistributed,
         totalUserLimitsUsed,
         defaultSignupLimit: globalConfig.defaultSignupLimit,

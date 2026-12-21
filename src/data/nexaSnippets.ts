@@ -17,7 +17,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:aio.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "aio.js",
     "title": "Aio Downloader",
     "category": "Downloader",
@@ -28,7 +28,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:fakeprofileff.cjs",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "fakeprofileff.cjs",
     "title": "fake profile ff",
     "category": "Canvas",
@@ -39,7 +39,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:fakeprofileig.cjs",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "fakeprofileig.cjs",
     "title": "fake profil ig",
     "category": "Canvas",
@@ -50,7 +50,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:afinitasml.cjs",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "afinitasml.cjs",
     "title": "fake afinitas ml",
     "category": "Canvas",
@@ -61,7 +61,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:detik.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "detik.js",
     "title": "Detik Sesrch",
     "category": "Search",
@@ -72,7 +72,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:komikindo.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "komikindo.js",
     "title": "Komikindo",
     "category": "Komik",
@@ -83,7 +83,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:cekstatus.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "cekstatus.js",
     "title": "Cek Status tiktok view",
     "category": "Tools",
@@ -94,7 +94,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:tiktokview.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "tiktokview.js",
     "title": "Tiktok View",
     "category": "Tools",
@@ -105,7 +105,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:yt-stalker.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "yt-stalker.js",
     "title": "Yt Stalker",
     "category": "Stalker",
@@ -116,7 +116,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:capcut.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "capcut.js",
     "title": "Capcut Downloader",
     "category": "Downloader",
@@ -127,7 +127,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:ig.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "ig.js",
     "title": "Instagram Download",
     "category": "Downloader",
@@ -138,7 +138,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:ml-stalker.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "ml-stalker.js",
     "title": "ml stalker",
     "category": "Stalker",
@@ -149,7 +149,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:lahelu.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "lahelu.js",
     "title": "lahelu search",
     "category": "Search",
@@ -160,7 +160,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:unlimitedai.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "unlimitedai.js",
     "title": "unlimited ai",
     "category": "AI",
@@ -171,7 +171,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:transcript.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "transcript.js",
     "title": "mp3 to text",
     "category": "Converter",
@@ -182,7 +182,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:Lego.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "Lego.js",
     "title": "image to lego",
     "category": "Converter",
@@ -193,7 +193,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:pixel.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "pixel.js",
     "title": "image to pixel",
     "category": "Converter",
@@ -204,7 +204,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:meme.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "meme.js",
     "title": "Random Meme",
     "category": "Random",
@@ -215,7 +215,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:nokia.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "nokia.js",
     "title": "Nokia",
     "category": "Canvas",
@@ -226,7 +226,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:wmp2.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "wmp2.js",
     "title": "Windows Media Player 2",
     "category": "Canvas",
@@ -237,7 +237,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:wmp.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "wmp.js",
     "title": "Windows Media Player",
     "category": "Canvas",
@@ -248,7 +248,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:smeme.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "smeme.js",
     "title": "Smeme",
     "category": "Canvas",
@@ -259,7 +259,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:bratvid-patrick.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "bratvid-patrick.js",
     "title": "Bratvid Patrick",
     "category": "Canvas",
@@ -270,7 +270,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:brat-patrick.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "brat-patrick.js",
     "title": "Brat Patrick",
     "category": "Canvas",
@@ -281,7 +281,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:sswebsite.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "sswebsite.js",
     "title": "Sswebsite",
     "category": "Tools",
@@ -292,7 +292,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:tiktok.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "tiktok.js",
     "title": "Tiktok downloader",
     "category": "Downloader",
@@ -303,7 +303,7 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:tts.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "tts.js",
     "title": "Text To Speech",
     "category": "Converter",
@@ -314,12 +314,12 @@ export const NEXA_BASELINE_SNIPPETS: NexaSnippetItem[] = [
   {
     "id": "nexa:index.js",
     "source": "nexa",
-    "sourceLabel": "Nexa Code",
+    "sourceLabel": "GalaxyHub Library",
     "slug": "index.js",
     "title": "brat",
     "category": "Canvas",
     "language": "javascript",
-    "description": "API berbasis Node.js untuk membuat gambar teks dengan gaya ala Brat menggunakan library brat-canvas dan express\r\ncara penggunaan \r\nhttps://code.nexadev.my.id/snippets/cara-install.js",
+    "description": "API berbasis Node.js untuk membuat gambar teks dengan gaya ala Brat menggunakan library brat-canvas dan express.",
     "preview": "index.js"
   }
 ];

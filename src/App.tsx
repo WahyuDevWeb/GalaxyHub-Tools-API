@@ -150,10 +150,15 @@ export default function App() {
   const [snippetCount, setSnippetCount] = useState<number>(NEXA_BASELINE_SNIPPETS.length);
   const [adminOnline24h, setAdminOnline24h] = useState<boolean>(true);
   const [aiAutoReplyEnabled, setAiAutoReplyEnabled] = useState<boolean>(true);
+  const [adminLimit, setAdminLimit] = useState<{
+    total: number;
+    used: number;
+    remaining: number;
+  } | null>(null);
 
   const refreshCatalog = useCallback(async () => {
     try {
-      const resp = await fetch('/api/nexa/catalog');
+      const resp = await fetch('/api/gateway/catalog');
       if (!resp.ok) return;
       const data = await resp.json();
       if (Array.isArray(data.endpoints) && data.endpoints.length > 0) {
@@ -473,6 +478,42 @@ export default function App() {
     const stored = readStoredToken();
     return stored ? `Bearer ${stored}` : '';
   }, [otpToken, firebaseToken]);
+
+  // Fetch real-time Admin upstream limit (never Unlimited) strictly for Admin accounts
+  const fetchAdminLimit = useCallback(async () => {
+    if (!sessionUserRef.current?.isAdmin) {
+      setAdminLimit(null);
+      return;
+    }
+    try {
+      const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+      const tok = otpToken || firebaseToken || readStoredToken();
+      if (tok) headers.Authorization = `Bearer ${tok}`;
+      const resp = await fetch('/api/admin/nexa-limit', {
+        credentials: 'same-origin',
+        headers,
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data?.ok && typeof data.remaining === 'number' && typeof data.total === 'number') {
+        setAdminLimit({
+          total: Number(data.total),
+          used: Number(data.used ?? 0),
+          remaining: Number(data.remaining),
+        });
+      }
+    } catch {
+      // Ignore transient error
+    }
+  }, [otpToken, firebaseToken]);
+
+  useEffect(() => {
+    if (!sessionUser?.isAdmin) {
+      setAdminLimit(null);
+      return;
+    }
+    fetchAdminLimit();
+  }, [sessionUser?.isAdmin, fetchAdminLimit]);
 
   // Real-time notification & unread chat poller + native browser notification alert
   const fetchNotifications = useCallback(async () => {
@@ -862,14 +903,14 @@ export default function App() {
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setView('topup')}
+                onClick={() => setView(isAdmin ? 'admin' : 'topup')}
                 className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#D61F26] text-white border border-white/40 font-mono text-[10px] font-bold hover:bg-[#B8191F] transition-colors cursor-pointer whitespace-nowrap tabular-nums"
-                title={isAdmin ? 'Akses Admin Unlimited' : 'Klik untuk TopUp Limit'}
+                title={isAdmin ? 'Sisa Limit Server Real-Time (klik buka Admin)' : 'Klik untuk TopUp Limit'}
               >
                 <Coins className="w-3 h-3 shrink-0" />
                 <span>
                   {isAdmin
-                    ? '∞ LIMIT'
+                    ? `${adminLimit ? adminLimit.remaining.toLocaleString('id-ID') : '—'} LIMIT`
                     : `${Math.max(0, Number(sessionUser.limitBalance ?? 0)).toLocaleString('id-ID')} LIMIT`}
                 </span>
               </button>
@@ -1115,8 +1156,13 @@ export default function App() {
               transition={{ duration: 0.22 }}
               className="space-y-12"
             >
-              <section className="manga-panel screentone-light p-7 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
-                <div className="lg:col-span-8 space-y-5 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] p-6 sm:p-8 shadow-[6px_6px_0px_#0A0A0A]">
+              <section className="manga-panel screentone-animated p-7 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
+                <motion.div
+                  initial={{ opacity: 0, x: -16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.32 }}
+                  className="lg:col-span-8 space-y-5 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] p-6 sm:p-8 shadow-[6px_6px_0px_#0A0A0A]"
+                >
                   <div className="inline-flex items-center gap-2 flex-wrap">
                     <span className="manga-stamp px-2.5 py-0.5 text-[10px]">VOL. 01</span>
                     <span className="font-mono text-xs font-bold text-[#0A0A0A]">
@@ -1124,10 +1170,10 @@ export default function App() {
                     </span>
                   </div>
                   <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.1rem] text-[#0A0A0A] leading-[1.08]">
-                    Markas {toolsCatalog.length} Endpoint NexaDev &amp; Snippet Library.
+                    Markas {toolsCatalog.length} Endpoint API &amp; Snippet Library.
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    Terhubung langsung ke <strong>api.nexadev.my.id</strong> ({categoriesList.length - 1} kategori) dan <strong>code.nexadev.my.id/?view=snippets</strong> lengkap dengan Cek Update real-time dalam satu tema Manga penuh.
+                    Akses seluruh <strong>{toolsCatalog.length} endpoint aktif</strong> ({categoriesList.length - 1} kategori) dan <strong>{snippetCount} koleksi snippet</strong> siap pakai dalam satu tema Manga penuh.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <button
@@ -1154,26 +1200,35 @@ export default function App() {
                       className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
                     >
                       <Coins className="w-4 h-4 text-[#D61F26]" />
-                      <span>{isAdmin ? 'Unlimited' : 'TopUp Limit'}</span>
+                      <span>
+                        {isAdmin
+                          ? `Limit: ${adminLimit ? adminLimit.remaining.toLocaleString('id-ID') : '—'}`
+                          : 'TopUp Limit'}
+                      </span>
                     </button>
                   </div>
-                </div>
+                </motion.div>
 
-                <div className="lg:col-span-4 flex flex-col gap-3">
+                <motion.div
+                  initial={{ opacity: 0, x: 16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.32, delay: 0.08 }}
+                  className="lg:col-span-4 flex flex-col gap-3"
+                >
                   <div className="manga-panel-ink p-6 space-y-2.5">
                     <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">
                       CH. 01 · STATUS JALUR
                     </div>
                     <div className="font-display text-xl text-[#FAF8F3]">
-                      {globalKeyReady ? 'Key Nexa Terhubung' : 'Publik Siap Pakai'}
+                      {globalKeyReady ? 'API Key Server Aktif' : 'Publik Siap Pakai'}
                     </div>
                     <p className="text-xs text-[#DCDAD2] leading-relaxed">
                       {globalKeyReady
-                        ? '1 API Key NexaDev (/home) disediakan Admin untuk semua user. Cukup pakai sisa limit Anda tanpa perlu daftar ke NexaDev.'
-                        : 'Endpoint publik langsung aktif. Admin dapat menghubungkan 1 API Key NexaDev (/home) dari Panel Admin.'}
+                        ? '1 API Key server disediakan Admin untuk semua user. Cukup pakai sisa limit Anda tanpa perlu daftar layanan tambahan.'
+                        : 'Endpoint publik langsung aktif. Admin dapat menghubungkan API Key server dari Panel Admin.'}
                     </p>
                   </div>
-                </div>
+                </motion.div>
               </section>
 
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1183,12 +1238,23 @@ export default function App() {
                   { num: '03', label: 'Kategori Aktif', value: String(categoriesList.length - 1), accent: 'text-[#0A0A0A]' },
                   {
                     num: '04',
-                    label: isAdmin ? 'Status Limit' : 'Sisa Limit Anda',
-                    value: isAdmin ? '∞' : Math.max(0, Number(sessionUser.limitBalance ?? 0)).toLocaleString('id-ID'),
+                    label: isAdmin ? 'Sisa Limit Server' : 'Sisa Limit Anda',
+                    value: isAdmin
+                      ? adminLimit
+                        ? adminLimit.remaining.toLocaleString('id-ID')
+                        : '—'
+                      : Math.max(0, Number(sessionUser.limitBalance ?? 0)).toLocaleString('id-ID'),
                     accent: 'text-[#0F7B53]',
                   },
-                ].map((stat) => (
-                  <div key={stat.label} className="manga-panel p-5 flex flex-col justify-between gap-2">
+                ].map((stat, idx) => (
+                  <motion.div
+                    key={stat.label}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.08 + idx * 0.05, duration: 0.26 }}
+                    whileHover={{ y: -3, transition: { duration: 0.14 } }}
+                    className="manga-panel p-5 flex flex-col justify-between gap-2"
+                  >
                     <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#52504A]">
                       <span>{stat.label}</span>
                       <span>{stat.num}</span>
@@ -1196,7 +1262,7 @@ export default function App() {
                     <div className={`font-mono text-3xl sm:text-4xl font-bold tabular-nums ${stat.accent}`}>
                       {stat.value}
                     </div>
-                  </div>
+                  </motion.div>
                 ))}
               </section>
 
@@ -1372,6 +1438,8 @@ export default function App() {
                 isAdmin={isAdmin}
                 globalKeyReady={globalKeyReady}
                 limitBalance={Number(sessionUser.limitBalance ?? 0)}
+                upstreamLimitRemaining={adminLimit?.remaining ?? null}
+                upstreamLimitTotal={adminLimit?.total ?? null}
                 onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
                 onSaveCustomKey={handleSaveCustomKey}
                 onOpenTool={setActiveTool}
@@ -1393,6 +1461,8 @@ export default function App() {
                 isAdmin={isAdmin}
                 limitBalance={Math.max(0, Number(sessionUser.limitBalance ?? 0))}
                 totalLimitUsed={Math.max(0, Number(sessionUser.totalLimitUsed ?? 0))}
+                upstreamLimitTotal={adminLimit?.total}
+                upstreamLimitUsed={adminLimit?.used}
                 onOpenChat={() => setChatOpen(true)}
                 onOpenAbout={() => setView('about')}
               />
@@ -1520,6 +1590,7 @@ export default function App() {
                   setAdminOnline24h(nextOn);
                   setAiAutoReplyEnabled(nextAi);
                 }}
+                onAdminLimitChanged={(nextLimit) => setAdminLimit(nextLimit)}
                 onNotificationsChanged={fetchNotifications}
               />
             </motion.div>
@@ -1553,7 +1624,7 @@ export default function App() {
         type="button"
         onClick={() => setChatOpen(true)}
         aria-label="Buka Live Chat"
-        className="fixed bottom-5 right-5 z-30 manga-btn-ink px-4 py-3 text-xs inline-flex items-center gap-2 cursor-pointer"
+        className="fixed bottom-5 right-5 z-30 manga-btn-ink manga-float px-4 py-3 text-xs inline-flex items-center gap-2 cursor-pointer"
       >
         <MessageSquare className="w-4 h-4 text-[#19C37D]" />
         <span className="hidden sm:inline">{isAdmin ? 'Inbox Chat' : 'Live Chat'}</span>
@@ -1569,20 +1640,36 @@ export default function App() {
         apiKey={sessionUser.apiKey}
         authHeader={authHeader}
         isAdmin={isAdmin}
-        limitBalance={Math.max(0, Number(sessionUser.limitBalance ?? 0))}
+        limitBalance={
+          isAdmin
+            ? Math.max(0, Number(adminLimit?.remaining ?? 0))
+            : Math.max(0, Number(sessionUser.limitBalance ?? 0))
+        }
         isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
         onToggleFavorite={handleToggleFavorite}
         onClose={() => setActiveTool(null)}
         onLimitUpdated={(remaining) => {
-          setSessionUser((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  limitBalance: remaining,
-                  totalLimitUsed: (prev.totalLimitUsed ?? 0) + 1,
-                }
-              : prev
-          );
+          if (isAdmin) {
+            setAdminLimit((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    remaining,
+                    used: Math.max(0, prev.total - remaining),
+                  }
+                : { total: remaining, used: 0, remaining }
+            );
+          } else {
+            setSessionUser((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    limitBalance: remaining,
+                    totalLimitUsed: (prev.totalLimitUsed ?? 0) + 1,
+                  }
+                : prev
+            );
+          }
         }}
         onOpenTopUp={() => {
           setActiveTool(null);
@@ -1630,7 +1717,12 @@ function ToolCard({
   const numStr = String(index).padStart(2, '0');
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.1 }}
+      transition={{ duration: 0.22, delay: Math.min(index - 1, 8) * 0.025 }}
+      whileTap={{ scale: 0.985 }}
       onClick={() => onOpen(tool)}
       role="button"
       tabIndex={0}
@@ -1686,6 +1778,6 @@ function ToolCard({
           <ArrowUpRight className="w-3.5 h-3.5 text-[#D61F26]" />
         </span>
       </div>
-    </div>
+    </motion.div>
   );
 }

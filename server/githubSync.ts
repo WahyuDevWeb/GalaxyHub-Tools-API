@@ -61,7 +61,7 @@ function serializeSnippetsTs(snippets: NexaSnippetItem[], syncedAt: string): str
 export interface NexaSnippetItem {
   id: string;
   source: 'nexa';
-  sourceLabel: 'Nexa Code';
+  sourceLabel: string;
   slug: string;
   title: string;
   category: string;

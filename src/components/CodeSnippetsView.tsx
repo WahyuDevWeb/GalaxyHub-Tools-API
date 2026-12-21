@@ -57,7 +57,7 @@ export function CodeSnippetsView({
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.ok === false) {
-        setError(data.error || 'Gagal memuat Snippet Library NexaDev.');
+        setError(data.error || 'Gagal memuat Snippet Library GalaxyHub.');
         return;
       }
       if (Array.isArray(data.items)) {
@@ -149,7 +149,7 @@ export function CodeSnippetsView({
       {embedded ? (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs sm:text-sm text-[#52504A] font-medium">
-            {items.length} snippet dari <span className="font-mono font-bold text-[#0A0A0A]">code.nexadev.my.id/?view=snippets</span> siap salin &amp; unduh.
+            {items.length} snippet siap salin &amp; unduh untuk kebutuhan bot dan otomasi Anda.
           </p>
           <div className="flex items-center gap-2.5 w-full sm:w-auto">
             <div className="relative flex-1 sm:w-72">
@@ -177,13 +177,13 @@ export function CodeSnippetsView({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
           <div className="space-y-1.5">
             <div className="inline-block manga-stamp px-2.5 py-0.5 text-[10px] mb-1">
-              SNIPPET LIBRARY · NEXA CODE
+              SNIPPET LIBRARY · GALAXYHUB
             </div>
             <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A] leading-tight">
               Pustaka Snippet ({items.length})
             </h1>
             <p className="text-sm text-[#52504A] max-w-2xl font-medium">
-              Seluruh koleksi snippet dari <span className="font-mono font-bold text-[#0A0A0A]">code.nexadev.my.id/?view=snippets</span> — siap pakai untuk Downloader, Canvas, Search, Komik, AI, Stalker, dan Tools.
+              Seluruh koleksi kode &amp; scraper siap pakai untuk Downloader, Canvas, Search, Komik, AI, Stalker, dan Tools.
             </p>
           </div>
 
@@ -374,7 +374,7 @@ export function CodeSnippetsView({
                 {codeLoading ? (
                   <div className="py-16 flex items-center justify-center gap-2 text-xs font-mono text-[#DCDAD2]">
                     <Loader2 className="w-4 h-4 animate-spin text-[#D61F26]" />
-                    <span>Mengambil isi kode dari Nexa Code Library...</span>
+                    <span>Mengambil isi kode dari Snippet Library...</span>
                   </div>
                 ) : codeError ? (
                   <div className="p-4 bg-[#D61F26] text-white text-xs font-bold border-2 border-white">

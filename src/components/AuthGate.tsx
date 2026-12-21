@@ -521,7 +521,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           <div className="bg-[#FAF8F3] text-[#0A0A0A] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-5 space-y-2">
             <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[#D61F26]">
               <span className="bg-[#0A0A0A] text-white px-2 py-0.5">CH. 01</span>
-              <span>NEXADEV API HUB · SNIPPET LIBRARY</span>
+              <span>GALAXYHUB API HUB · SNIPPET LIBRARY</span>
             </div>
             <p className="font-display text-2xl xl:text-3xl leading-[1.1] text-[#0A0A0A]">
               {epCount} Endpoint Aktif &amp; Koleksi Snippet dalam Satu Markas Komik.
@@ -595,7 +595,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     Markas Developer Tema Manga.
                   </h1>
                   <p className="text-xs sm:text-sm text-[#35332E] leading-[1.65] font-medium">
-                    Akses seluruh {epCount} endpoint <span className="font-bold">api.nexadev.my.id</span> &amp; {snipCount} koleksi snippet dari <span className="font-bold">code.nexadev.my.id</span> lengkap dengan Cek Update otomatis.
+                    Akses seluruh {epCount} endpoint <span className="font-bold">REST API aktif</span> &amp; {snipCount} koleksi snippet siap pakai dalam satu markas developer bertema Manga.
                   </p>
                 </div>
 
@@ -850,7 +850,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     Login Admin / Pemilik
                   </h2>
                   <p className="text-xs text-[#52504A] font-medium leading-relaxed">
-                    Akses terbatas khusus pemilik website GalaxyHub untuk kelola user, limit, notifikasi, API Key NexaDev, dan update.
+                    Akses terbatas khusus pemilik website GalaxyHub untuk kelola user, limit, notifikasi, API Key server, dan update sistem.
                   </p>
                 </div>
 

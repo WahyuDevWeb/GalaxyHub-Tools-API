@@ -121,34 +121,47 @@ function humanizeParamLabel(name: string): string {
   return map[name] || name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+export function sanitizePublicText(input: string): string {
+  if (!input) return '';
+  return input
+    .replace(/https?:\/\/(?:[a-z0-9-]+\.)*nexadev\.my\.id[^\s)'"]*/gi, '')
+    .replace(/\b(?:[a-z0-9-]+\.)*nexadev\.my\.id(?:\/[^\s)'"]*)?\b/gi, 'server')
+    .replace(/\bnexadev\b/gi, 'GalaxyHub')
+    .replace(/\bnexa\s*(?:code|api)\b/gi, 'GalaxyHub')
+    .replace(/\bnexa\b/gi, 'server')
+    .replace(/\(\s*\/home\s*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function mapNexaEndpointToTool(ep: NexaEndpointDef): ToolDef {
   return {
     id: ep.id,
-    name: ep.name,
-    description: ep.description,
+    name: sanitizePublicText(ep.name) || ep.name,
+    description: sanitizePublicText(ep.description) || `Endpoint ${ep.folder} GalaxyHub.`,
     category: folderToCategoryId(ep.folder),
     folder: ep.folder,
     subfolder: ep.subfolder || '',
     mode: 'nexa',
     method: ep.method,
-    endpoint: `/api/nexa/proxy?id=${encodeURIComponent(ep.id)}`,
+    endpoint: `/api/gateway/proxy?id=${encodeURIComponent(ep.id)}`,
     upstreamPath: ep.path,
-    upstreamUrl: `${NEXA_API_BASE}${ep.path}`,
+    upstreamUrl: '',
     outputType: ep.outputType || '',
     needKey: Boolean(ep.needKey),
     keyParam: ep.keyParam || 'key',
     keyDesc: ep.needKey
-      ? ep.keyDesc || 'Menggunakan 1 jalur API Key NexaDev (/home)'
+      ? 'Menggunakan 1 jalur API Key server GalaxyHub'
       : 'Gratis 100% publik tanpa API key',
     params: (ep.params || []).map((p) => ({
       name: p.name,
       label: humanizeParamLabel(p.name),
       type: paramInputType(p.name, p.type),
       required: Boolean(p.required),
-      placeholder: p.placeholder || '',
+      placeholder: sanitizePublicText(p.placeholder || ''),
       defaultValue: p.defaultValue || '',
     })),
-    unlimitedLabel: ep.needKey ? 'Key Nexa · 1 Jalur' : 'Gratis · Publik',
+    unlimitedLabel: ep.needKey ? 'API Key Server' : 'Gratis · Publik',
   };
 }
 

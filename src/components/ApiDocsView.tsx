@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   AlertTriangle,
@@ -23,6 +24,8 @@ interface ApiDocsViewProps {
   isAdmin?: boolean;
   globalKeyReady?: boolean;
   limitBalance?: number;
+  upstreamLimitRemaining?: number | null;
+  upstreamLimitTotal?: number | null;
   onRegenerateKey: () => void;
   onSaveCustomKey?: (customKey: string) => Promise<void>;
   onOpenTool: (tool: ToolDef) => void;
@@ -35,7 +38,41 @@ interface EndpointCheckResult {
   state: CheckState;
   latencyMs?: number;
   httpStatus?: number;
+  category?: string;
   message?: string;
+}
+
+function classifyError(httpStatus?: number, rawMessage?: string): string {
+  const msg = (rawMessage || '').toLowerCase();
+  if (httpStatus === 429 || msg.includes('rate limit') || msg.includes('terlalu banyak')) {
+    return 'Rate Limit (429)';
+  }
+  if (
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    msg.includes('api key') ||
+    msg.includes('apikey') ||
+    msg.includes('belum dihubungkan') ||
+    msg.includes('unauthorized')
+  ) {
+    return 'API Key Server';
+  }
+  if (
+    msg.includes('timeout') ||
+    msg.includes('aborted') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network') ||
+    msg.includes('econn')
+  ) {
+    return 'Timeout / Koneksi';
+  }
+  if (httpStatus && httpStatus >= 500) {
+    return `Server Upstream (${httpStatus})`;
+  }
+  if (httpStatus && httpStatus >= 400) {
+    return `Parameter / Rute (${httpStatus})`;
+  }
+  return 'Gangguan Endpoint';
 }
 
 export function ApiDocsView({
@@ -45,6 +82,8 @@ export function ApiDocsView({
   isAdmin = false,
   globalKeyReady = false,
   limitBalance = 0,
+  upstreamLimitRemaining = null,
+  upstreamLimitTotal = null,
   onRegenerateKey,
   onSaveCustomKey,
   onOpenTool,
@@ -65,6 +104,8 @@ export function ApiDocsView({
     ok: number;
     limit: number;
     error: number;
+    elapsedSec: string;
+    aborted: boolean;
   } | null>(null);
   const abortRef = useRef(false);
 
@@ -78,6 +119,21 @@ export function ApiDocsView({
     if (filterMode === 'key') return t.needKey;
     return true;
   });
+
+  const failedEndpoints = useMemo(() => {
+    return tools
+      .map((ep) => ({ ep, res: results[ep.id] }))
+      .filter(({ res }) => res && (res.state === 'error' || res.state === 'limit'));
+  }, [tools, results]);
+
+  const errorBreakdown = useMemo(() => {
+    const counts = new Map<string, number>();
+    failedEndpoints.forEach(({ res }) => {
+      const cat = res.category || classifyError(res.httpStatus, res.message);
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    });
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  }, [failedEndpoints]);
 
   const handleCopyKey = () => {
     navigator.clipboard?.writeText(apiKey).catch(() => {});
@@ -121,86 +177,81 @@ export function ApiDocsView({
     return h;
   };
 
-  const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
-
-  const probeEndpoint = async (ep: ToolDef, retryCount = 0): Promise<EndpointCheckResult> => {
+  const probeEndpoint = async (ep: ToolDef, cachedHeaders?: Record<string, string>): Promise<EndpointCheckResult> => {
     const qs = new URLSearchParams();
     qs.set('id', ep.id);
+    // probe=1 guarantees ZERO API key quota & ZERO user limit consumed on server
     qs.set('probe', '1');
-    ep.params.forEach((p) => {
-      if (p.defaultValue !== undefined && p.defaultValue !== '') {
-        qs.set(p.name, p.defaultValue);
-      }
-    });
+    if (!ep.needKey) {
+      ep.params.forEach((p) => {
+        if (p.defaultValue !== undefined && p.defaultValue !== '') {
+          qs.set(p.name, p.defaultValue);
+        }
+      });
+    }
 
     const t0 = performance.now();
     try {
-      const headers = await buildHeaders();
-      const resp = await fetch(`/api/nexa/proxy?${qs.toString()}`, {
+      const headers = cachedHeaders || (await buildHeaders());
+      const resp = await fetch(`/api/gateway/proxy?${qs.toString()}`, {
         credentials: 'same-origin',
         headers,
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(14_000),
       });
       const elapsed = Math.round(performance.now() - t0);
       const payload = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
 
-      if (
-        (resp.status === 429 || payload?.code === 'RATE_LIMIT') &&
-        retryCount < 1 &&
-        !abortRef.current
-      ) {
-        await sleep(1500);
-        return probeEndpoint(ep, retryCount + 1);
-      }
-
       if (resp.status === 429 || payload?.code === 'RATE_LIMIT') {
+        const msg = String(payload?.error || 'Rate-limit sementara server.');
         return {
           state: 'limit',
           httpStatus: 429,
           latencyMs: elapsed,
-          message: String(payload?.error || 'Rate-limit sementara server.'),
+          category: classifyError(429, msg),
+          message: msg.slice(0, 180),
         };
       }
       if (!resp.ok || payload?.ok === false) {
+        const msg = String(payload?.error || `HTTP ${resp.status}`).slice(0, 180);
         return {
           state: 'error',
           httpStatus: resp.status,
           latencyMs: elapsed,
-          message: String(payload?.error || `HTTP ${resp.status}`).slice(0, 140),
+          category: classifyError(resp.status, msg),
+          message: msg,
         };
       }
       return {
         state: 'ok',
         httpStatus: resp.status,
         latencyMs: Number(payload?.latencyMs ?? elapsed),
-        message: 'Normal & aktif',
+        message: 'Normal & aktif (0 kuota terpakai)',
       };
     } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.name === 'TimeoutError'
+            ? 'Timeout melebihi 14 detik'
+            : err.message
+          : 'Gagal terhubung ke server.';
       return {
         state: 'error',
         latencyMs: Math.round(performance.now() - t0),
-        message: err instanceof Error ? err.message : 'Gagal terhubung.',
+        category: classifyError(undefined, msg),
+        message: msg.slice(0, 180),
       };
     }
   };
 
-  const handleCheckSingle = async (ep: ToolDef) => {
-    setResults((prev) => ({ ...prev, [ep.id]: { state: 'checking' } }));
-    const res = await probeEndpoint(ep);
-    setResults((prev) => ({ ...prev, [ep.id]: res }));
-  };
-
-  const handleCheckAll = async () => {
-    if (isCheckingAll) {
-      abortRef.current = true;
-      return;
-    }
-
+  const runBatchProbe = async (targets: ToolDef[]) => {
+    if (targets.length === 0) return;
     abortRef.current = false;
     setIsCheckingAll(true);
     setSummaryBanner(null);
 
-    const targets = [...visibleTools];
+    const startAll = performance.now();
+    const sharedHeaders = await buildHeaders();
+
     setProgress({ done: 0, total: targets.length });
     setResults((prev) => {
       const next = { ...prev };
@@ -211,18 +262,23 @@ export function ApiDocsView({
     });
 
     const collected = new Map<string, EndpointCheckResult>();
+    const CONCURRENCY = 5;
+    let cursor = 0;
 
-    for (let i = 0; i < targets.length; i += 1) {
-      if (abortRef.current) break;
-      const ep = targets[i];
-      const res = await probeEndpoint(ep);
-      collected.set(ep.id, res);
-      setResults((prev) => ({ ...prev, [ep.id]: res }));
-      setProgress({ done: collected.size, total: targets.length });
-      if (i < targets.length - 1 && !abortRef.current) {
-        await sleep(300);
+    const worker = async () => {
+      while (cursor < targets.length && !abortRef.current) {
+        const idx = cursor;
+        cursor += 1;
+        const ep = targets[idx];
+        const res = await probeEndpoint(ep, sharedHeaders);
+        collected.set(ep.id, res);
+        setResults((prev) => ({ ...prev, [ep.id]: res }));
+        setProgress({ done: collected.size, total: targets.length });
       }
-    }
+    };
+
+    const workers = Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker());
+    await Promise.all(workers);
 
     let ok = 0;
     let limit = 0;
@@ -239,8 +295,29 @@ export function ApiDocsView({
       ok,
       limit,
       error,
+      elapsedSec: ((performance.now() - startAll) / 1000).toFixed(1),
+      aborted: abortRef.current,
     });
     setIsCheckingAll(false);
+  };
+
+  const handleCheckSingle = async (ep: ToolDef) => {
+    setResults((prev) => ({ ...prev, [ep.id]: { state: 'checking' } }));
+    const res = await probeEndpoint(ep);
+    setResults((prev) => ({ ...prev, [ep.id]: res }));
+  };
+
+  const handleCheckAll = async () => {
+    if (isCheckingAll) {
+      abortRef.current = true;
+      return;
+    }
+    await runBatchProbe([...visibleTools]);
+  };
+
+  const handleRetryErrors = async () => {
+    if (isCheckingAll || failedEndpoints.length === 0) return;
+    await runBatchProbe(failedEndpoints.map((x) => x.ep));
   };
 
   const renderBadge = (ep: ToolDef) => {
@@ -283,10 +360,20 @@ export function ApiDocsView({
         className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#D61F26] text-white border border-[#0A0A0A] font-mono text-[11px] font-bold"
       >
         <ShieldAlert className="w-3 h-3" />
-        <span>ERROR</span>
+        <span>ERROR {r.httpStatus ? `(${r.httpStatus})` : ''}</span>
       </span>
     );
   };
+
+  const limitDisplayText = isAdmin
+    ? typeof upstreamLimitRemaining === 'number'
+      ? `Limit Server: ${upstreamLimitRemaining.toLocaleString('id-ID')}${
+          typeof upstreamLimitTotal === 'number'
+            ? ` / ${upstreamLimitTotal.toLocaleString('id-ID')}`
+            : ''
+        }`
+      : 'Limit Server: Sync Admin'
+    : `Sisa Limit: ${limitBalance.toLocaleString('id-ID')}`;
 
   return (
     <div className="space-y-8">
@@ -295,24 +382,29 @@ export function ApiDocsView({
           DOKUMENTASI REST API · {tools.length} ENDPOINT
         </div>
         <h2 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-          Katalog Lengkap api.nexadev.my.id
+          Katalog Lengkap REST API GalaxyHub
         </h2>
         <p className="text-sm text-[#52504A] max-w-2xl leading-relaxed font-medium">
-          Seluruh {tools.length} endpoint aktif ({freeCount} gratis publik &amp; {keyCount} terhubung satu jalur API Key NexaDev <span className="font-mono font-bold text-[#0A0A0A]">/home</span>).
+          Seluruh {tools.length} endpoint aktif ({freeCount} gratis publik &amp; {keyCount} terhubung satu jalur API Key server GalaxyHub). Cek kesehatan endpoint tidak memakan kuota API Key maupun limit user.
         </p>
       </div>
 
-      {/* Bot API Key (Freely Customizable) + One-Path Nexa Status */}
+      {/* Bot API Key (Freely Customizable) + One-Path Server Key Status */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24 }}
+          className="lg:col-span-7 manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4"
+        >
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
                 <Bot className="w-4 h-4" />
                 <span>API Key Bot Pribadi (Bebas Ubah)</span>
               </div>
-              <span className="font-mono text-[11px] text-[#0F7B53] font-bold">
-                {isAdmin ? 'Unlimited' : `Sisa Limit: ${limitBalance.toLocaleString('id-ID')}`}
+              <span className="font-mono text-[11px] text-[#0F7B53] font-bold tabular-nums">
+                {limitDisplayText}
               </span>
             </div>
             <p className="text-xs text-[#52504A] leading-relaxed">
@@ -328,7 +420,9 @@ export function ApiDocsView({
             {keyFeedback && (
               <div
                 className={`text-xs font-bold px-3 py-2 border-2 border-[#0A0A0A] ${
-                  keyFeedback.type === 'ok' ? 'bg-[#E9F7F1] text-[#0F7B53]' : 'bg-[#D61F26] text-white'
+                  keyFeedback.type === 'ok'
+                    ? 'bg-[#E9F7F1] text-[#0F7B53]'
+                    : 'bg-[#D61F26] text-white'
                 }`}
               >
                 {keyFeedback.text}
@@ -387,19 +481,25 @@ export function ApiDocsView({
               <span>Acak Key</span>
             </button>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="lg:col-span-5 manga-panel-ink p-5 flex flex-col justify-between gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.06 }}
+          className="lg:col-span-5 manga-panel-ink p-5 flex flex-col justify-between gap-3"
+        >
           <div className="space-y-2">
             <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[#FF6B6B]">
               <KeyRound className="w-4 h-4" />
-              <span>JALUR API KEY NEXADEV</span>
+              <span>JALUR API KEY SERVER</span>
             </div>
             <div className="font-display text-lg text-[#FAF8F3]">
               {globalKeyReady ? 'Satu Jalur Terhubung (Admin)' : 'Menunggu Admin'}
             </div>
             <p className="text-xs text-[#DCDAD2] leading-relaxed">
-              Anda <strong>tidak perlu</strong> daftar atau mengambil API Key di <span className="font-mono">api.nexadev.my.id/home</span>. Seluruh {keyCount} endpoint ber-key otomatis memakai 1 API Key yang disediakan Admin.
+              Anda <strong>tidak perlu</strong> daftar atau mengambil API Key tambahan. Seluruh{' '}
+              {keyCount} endpoint ber-key otomatis memakai 1 API Key server yang disediakan Admin.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -416,34 +516,33 @@ export function ApiDocsView({
               </button>
             )}
           </div>
-        </div>
+        </motion.div>
       </div>
 
-      {/* Filter & Check All */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          {[
-            { id: 'all', label: `Semua (${tools.length})` },
-            { id: 'free', label: `Gratis (${freeCount})` },
-            { id: 'key', label: `Key Nexa (${keyCount})` },
-          ].map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilterMode(f.id as 'all' | 'free' | 'key')}
-              className={`px-4 py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${
-                filterMode === f.id ? 'manga-btn-ink' : 'manga-btn-paper'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+      {/* Compact Filter Row + Cek Semua DIRECTLY next to Key Server with identical compact sizing */}
+      <div className="flex items-center gap-2 flex-wrap">
+        {[
+          { id: 'all', label: `Semua (${tools.length})` },
+          { id: 'free', label: `Gratis (${freeCount})` },
+          { id: 'key', label: `Key Server (${keyCount})` },
+        ].map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilterMode(f.id as 'all' | 'free' | 'key')}
+            className={`px-4 py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${
+              filterMode === f.id ? 'manga-btn-ink' : 'manga-btn-paper'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
 
         <button
           type="button"
           onClick={handleCheckAll}
-          className={`px-5 py-2 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
+          title="Cek cepat seluruh endpoint tanpa memakan API Key"
+          className={`px-4 py-2 text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
             isCheckingAll
               ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]'
               : 'manga-btn-crimson'
@@ -452,7 +551,7 @@ export function ApiDocsView({
           {isCheckingAll ? (
             <>
               <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Hentikan ({progress.done}/{progress.total})</span>
+              <span>Stop ({progress.done}/{progress.total})</span>
             </>
           ) : (
             <>
@@ -461,34 +560,139 @@ export function ApiDocsView({
             </>
           )}
         </button>
+
+        {!isCheckingAll && failedEndpoints.length > 0 && (
+          <button
+            type="button"
+            onClick={handleRetryErrors}
+            className="manga-btn-paper px-4 py-2 text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer text-[#D61F26]"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Cek Ulang Error ({failedEndpoints.length})</span>
+          </button>
+        )}
       </div>
 
-      {summaryBanner && (
-        <div
-          role="alert"
-          className="border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] bg-[#FFFFFF] p-5 space-y-3"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="font-display text-base sm:text-lg text-[#0A0A0A]">
-              Hasil Pemeriksaan {summaryBanner.total} Endpoint
+      {/* Progress Bar when checking */}
+      <AnimatePresence>
+        {isCheckingAll && progress.total > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="manga-panel bg-[#FFFFFF] p-3.5 space-y-2 overflow-hidden"
+          >
+            <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#0A0A0A]">
+              <span>Memeriksa cepat (5 paralel · 0 kuota API Key)...</span>
+              <span className="tabular-nums">
+                {progress.done}/{progress.total} (
+                {Math.round((progress.done / progress.total) * 100)}%)
+              </span>
             </div>
-            <span className="font-mono text-[11px] text-[#52504A]">
-              Dicek pukul {summaryBanner.checkedAt}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs font-bold">
-            <span className="px-2.5 py-1 bg-[#0F7B53] text-white border border-[#0A0A0A]">
-              OK: {summaryBanner.ok}
-            </span>
-            <span className="px-2.5 py-1 bg-[#F2EFE8] text-[#0A0A0A] border border-[#D61F26]">
-              Limit: {summaryBanner.limit}
-            </span>
-            <span className="px-2.5 py-1 bg-[#D61F26] text-white border border-[#0A0A0A]">
-              Error: {summaryBanner.error}
-            </span>
-          </div>
-        </div>
-      )}
+            <div className="w-full h-3 bg-[#ECEAE3] border-2 border-[#0A0A0A] overflow-hidden">
+              <motion.div
+                className="h-full bg-[#D61F26]"
+                initial={{ width: 0 }}
+                animate={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+                transition={{ duration: 0.15 }}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Complete Summary & Categorized Error Diagnosis */}
+      <AnimatePresence>
+        {summaryBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            role="alert"
+            className="border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] bg-[#FFFFFF] p-5 space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="font-display text-base sm:text-lg text-[#0A0A0A]">
+                  Kesimpulan Pemeriksaan {summaryBanner.total} Endpoint
+                  {summaryBanner.aborted ? ' (Dihentikan)' : ''}
+                </div>
+                <div className="font-mono text-[11px] text-[#52504A]">
+                  Selesai dalam {summaryBanner.elapsedSec} detik · Pukul {summaryBanner.checkedAt} · 0 kuota API Key terpakai
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold">
+                <span className="px-2.5 py-1 bg-[#0F7B53] text-white border border-[#0A0A0A]">
+                  OK: {summaryBanner.ok}
+                </span>
+                <span className="px-2.5 py-1 bg-[#FFF9E6] text-[#0A0A0A] border border-[#D61F26]">
+                  Limit: {summaryBanner.limit}
+                </span>
+                <span className="px-2.5 py-1 bg-[#D61F26] text-white border border-[#0A0A0A]">
+                  Error: {summaryBanner.error}
+                </span>
+              </div>
+            </div>
+
+            {failedEndpoints.length === 0 ? (
+              <div className="bg-[#E9F7F1] border-2 border-[#0F7B53] px-4 py-3 text-xs font-bold text-[#0F7B53] flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  Semua endpoint yang dicek berjalan normal dan aktif tanpa kendala!
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-3 border-t-2 border-[#0A0A0A] pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11px] font-bold text-[#0A0A0A] uppercase">
+                    Ringkasan Lokasi Error:
+                  </span>
+                  {errorBreakdown.map(([cat, count]) => (
+                    <span
+                      key={cat}
+                      className="px-2 py-0.5 bg-[#ECEAE3] border border-[#0A0A0A] font-mono text-[10px] font-bold text-[#D61F26]"
+                    >
+                      {cat}: {count}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="max-h-72 overflow-y-auto border-2 border-[#0A0A0A] divide-y divide-[#0A0A0A]/15 bg-[#FAF8F3]">
+                  {failedEndpoints.map(({ ep, res }) => (
+                    <div
+                      key={ep.id}
+                      className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-[#0A0A0A]">{ep.name}</span>
+                          <code className="font-mono text-[10px] px-1.5 py-0.5 bg-[#FFFFFF] border border-[#0A0A0A]/30 text-[#52504A]">
+                            {ep.upstreamPath}
+                          </code>
+                          <span className="px-1.5 py-0.5 bg-[#D61F26] text-white font-mono text-[9px] font-bold">
+                            {res.category || classifyError(res.httpStatus, res.message)}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] text-[#D61F26] break-words">
+                          {res.message || 'Gagal merespons'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenTool(ep)}
+                        className="manga-btn-ink px-3 py-1 text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0 self-start sm:self-center"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Tes</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Endpoint Ledger Table */}
       <div className="manga-panel overflow-hidden">
@@ -521,14 +725,14 @@ export function ApiDocsView({
                         (rowResult.state === 'error' || rowResult.state === 'limit') &&
                         rowResult.message && (
                           <div className="font-mono text-[10px] font-normal text-[#D61F26] max-w-[260px] truncate mt-0.5">
-                            {rowResult.message}
+                            [{rowResult.category || 'Error'}] {rowResult.message}
                           </div>
                         )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       {ep.needKey ? (
                         <span className="px-2 py-0.5 bg-[#D61F26] text-white border border-[#0A0A0A] font-mono text-[10px] font-bold">
-                          KEY NEXA
+                          KEY SERVER
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 bg-[#E9F7F1] text-[#0F7B53] border border-[#0F7B53] font-mono text-[10px] font-bold">

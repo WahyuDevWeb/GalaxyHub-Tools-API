@@ -51,7 +51,7 @@ function buildSnippets(tool: ToolDef, params: Record<string, string>, apiKey: st
     if (val) qs.set(p.name, val);
   });
   qs.set('apikey', safeKey);
-  const proxyUrl = `${origin}/api/nexa/proxy?${qs.toString()}`;
+  const proxyUrl = `${origin}/api/gateway/proxy?${qs.toString()}`;
 
   return {
     curl: `curl "${proxyUrl}"`,
@@ -136,7 +136,7 @@ export function ToolRunnerModal({
       if (authHeader) headers.Authorization = authHeader;
       if (apiKey && apiKey.startsWith('glx_')) headers['x-api-key'] = apiKey;
 
-      const resp = await fetch(`/api/nexa/proxy?${qs.toString()}`, {
+      const resp = await fetch(`/api/gateway/proxy?${qs.toString()}`, {
         credentials: 'same-origin',
         headers,
       });
@@ -144,7 +144,7 @@ export function ToolRunnerModal({
       const elapsed = Math.round(performance.now() - t0);
       setLatencyMs(json.latencyMs ?? elapsed);
 
-      if (typeof json.remainingLimit === 'number' && !isAdmin) {
+      if (typeof json.remainingLimit === 'number') {
         onLimitUpdated?.(json.remainingLimit);
       }
 
@@ -284,8 +284,10 @@ export function ToolRunnerModal({
                 </button>
               </div>
 
-              <span className="font-mono text-[11px] font-bold text-[#0F7B53] whitespace-nowrap">
-                {isAdmin ? 'Unlimited' : `Sisa Limit: ${limitBalance.toLocaleString('id-ID')}`}
+              <span className="font-mono text-[11px] font-bold text-[#0F7B53] whitespace-nowrap tabular-nums">
+                {isAdmin
+                  ? `Limit Server: ${limitBalance.toLocaleString('id-ID')}`
+                  : `Sisa Limit: ${limitBalance.toLocaleString('id-ID')}`}
               </span>
             </div>
 

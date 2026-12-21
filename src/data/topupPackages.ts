@@ -19,7 +19,7 @@ export const TOPUP_PACKAGES: TopUpPackage[] = [
     priceLabel: 'Rp 10.800',
     perks: [
       '3.000 Limit Request API',
-      'Pakai 1 Jalur API Key Admin (/home)',
+      'Pakai 1 Jalur API Key Server Admin',
       'Bebas Ubah API Key Bot Pribadi',
       'Support Live Chat & AI 24 Jam',
     ],
@@ -35,7 +35,7 @@ export const TOPUP_PACKAGES: TopUpPackage[] = [
     perks: [
       '5.000 Limit Request API',
       'Hemat Lebih Banyak per Request',
-      'Pakai 1 Jalur API Key Admin (/home)',
+      'Pakai 1 Jalur API Key Server Admin',
       'Prioritas Proses Konfirmasi Admin',
     ],
   },
@@ -49,7 +49,7 @@ export const TOPUP_PACKAGES: TopUpPackage[] = [
     perks: [
       '10.000 Limit Request API',
       'Paling Hemat untuk Bot WA Skala Besar',
-      'Pakai 1 Jalur API Key Admin (/home)',
+      'Pakai 1 Jalur API Key Server Admin',
       'Akses Penuh 145+ Endpoint & Update',
     ],
   },

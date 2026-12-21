@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
   Bot,
@@ -8,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Gauge,
   KeyRound,
   Loader2,
   MessageSquare,
@@ -23,6 +25,7 @@ import {
   Trash2,
   Users,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { NEXA_DASHBOARD_URL } from '../data/toolsCatalog';
 import { UpdateCheckerBar } from './UpdateCheckerBar';
@@ -33,6 +36,11 @@ interface AdminStats {
   activeTabUsers?: number;
   adminOnline24h?: boolean;
   aiAutoReplyEnabled?: boolean;
+  upstreamLimitTotal?: number;
+  upstreamLimitUsed?: number;
+  upstreamLimitRemaining?: number;
+  upstreamLimitSyncedAt?: string | null;
+  nexaCookieConfigured?: boolean;
   totalUserLimitsDistributed?: number;
   totalUserLimitsUsed?: number;
   unreadAdminChats: number;
@@ -63,9 +71,10 @@ interface AdminTopUpOrder {
   packageName: string;
   limitAmount: number;
   priceIdr: number;
-  paymentMethod: 'seabank';
+  paymentMethod: 'seabank' | 'qris';
   senderName: string;
   note: string;
+  proofImage?: string;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
   processedAt?: string;
@@ -96,6 +105,7 @@ interface AdminDashboardViewProps {
   onOpenChatWithUser: (email: string) => void;
   onCatalogUpdated?: () => void;
   onLiveStatusChanged?: (status: { adminOnline24h: boolean; aiAutoReplyEnabled: boolean }) => void;
+  onAdminLimitChanged?: (limit: { total: number; used: number; remaining: number }) => void;
   onNotificationsChanged?: () => void;
 }
 
@@ -104,6 +114,7 @@ export function AdminDashboardView({
   onOpenChatWithUser,
   onCatalogUpdated,
   onLiveStatusChanged,
+  onAdminLimitChanged,
   onNotificationsChanged,
 }: AdminDashboardViewProps) {
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -124,8 +135,18 @@ export function AdminDashboardView({
   const [showNexaKey, setShowNexaKey] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
 
-  // TopUp Order processing
+  // TopUp Order processing & Proof Lightbox
   const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
+  const [proofLightbox, setProofLightbox] = useState<string | null>(null);
+
+  // Real-time Upstream Limit Tracker (api.nexadev.my.id/home)
+  const [limitTotalInput, setLimitTotalInput] = useState('');
+  const [limitRemainingInput, setLimitRemainingInput] = useState('');
+  const [nexaCookieInput, setNexaCookieInput] = useState('');
+  const [showCookie, setShowCookie] = useState(false);
+  const [savingUpstreamLimit, setSavingUpstreamLimit] = useState(false);
+  const [syncingUpstreamLimit, setSyncingUpstreamLimit] = useState(false);
+  const [limitTrackerMsg, setLimitTrackerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Notification Modal
   const [notifTarget, setNotifTarget] = useState<string>('all');
@@ -198,13 +219,26 @@ export function AdminDashboardView({
             aiAutoReplyEnabled: nextStats.aiAutoReplyEnabled,
           });
         }
+        if (
+          typeof nextStats?.upstreamLimitTotal === 'number' &&
+          typeof nextStats?.upstreamLimitUsed === 'number'
+        ) {
+          const remaining = Math.max(0, nextStats.upstreamLimitTotal - nextStats.upstreamLimitUsed);
+          onAdminLimitChanged?.({
+            total: nextStats.upstreamLimitTotal,
+            used: nextStats.upstreamLimitUsed,
+            remaining,
+          });
+          setLimitTotalInput((prev) => prev || String(nextStats.upstreamLimitTotal));
+          setLimitRemainingInput((prev) => prev || String(remaining));
+        }
       } catch {
         setError('Gagal terhubung ke server Admin.');
       } finally {
         if (!silent) setLoading(false);
       }
     },
-    [buildHeaders, onLiveStatusChanged]
+    [buildHeaders, onLiveStatusChanged, onAdminLimitChanged]
   );
 
   useEffect(() => {
@@ -292,6 +326,87 @@ export function AdminDashboardView({
       setBanner({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan API Key.' });
     } finally {
       setSavingKey(false);
+    }
+  };
+
+  const handleSaveUpstreamLimit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingUpstreamLimit(true);
+    setLimitTrackerMsg(null);
+    try {
+      const payload: Record<string, unknown> = {};
+      if (limitTotalInput.trim() !== '') payload.total = Number(limitTotalInput);
+      if (limitRemainingInput.trim() !== '') payload.remaining = Number(limitRemainingInput);
+      if (nexaCookieInput.trim() !== '') payload.sessionCookie = nexaCookieInput.trim();
+      const resp = await fetch('/api/admin/nexa-limit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setLimitTrackerMsg({ type: 'err', text: data.error || 'Gagal menyimpan limit server.' });
+        return;
+      }
+      setLimitTotalInput(String(data.total));
+      setLimitRemainingInput(String(data.remaining));
+      setNexaCookieInput('');
+      setLimitTrackerMsg({
+        type: 'ok',
+        text: `Limit diperbarui: Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
+      });
+      onAdminLimitChanged?.({
+        total: Number(data.total),
+        used: Number(data.used),
+        remaining: Number(data.remaining),
+      });
+      await loadOverview(true);
+    } catch {
+      setLimitTrackerMsg({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan limit.' });
+    } finally {
+      setSavingUpstreamLimit(false);
+    }
+  };
+
+  const handleSyncUpstreamLimit = async () => {
+    setSyncingUpstreamLimit(true);
+    setLimitTrackerMsg(null);
+    try {
+      const resp = await fetch('/api/admin/nexa-limit/sync', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setLimitTrackerMsg({
+          type: 'err',
+          text:
+            data.error ||
+            'Dashboard /home membutuhkan login PHPSESSID. Tempel cookie PHPSESSID di bawah atau kalibrasi angka manual sekali.',
+        });
+        return;
+      }
+      setLimitTotalInput(String(data.total));
+      setLimitRemainingInput(String(data.remaining));
+      setLimitTrackerMsg({
+        type: 'ok',
+        text: `Sinkron berhasil dari /home! Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
+      });
+      onAdminLimitChanged?.({
+        total: Number(data.total),
+        used: Number(data.used),
+        remaining: Number(data.remaining),
+      });
+      await loadOverview(true);
+    } catch {
+      setLimitTrackerMsg({ type: 'err', text: 'Gagal menghubungi endpoint sinkronisasi.' });
+    } finally {
+      setSyncingUpstreamLimit(false);
     }
   };
 
@@ -738,6 +853,140 @@ export function AdminDashboardView({
         </form>
       </section>
 
+      {/* Real-Time Limit Sync Card from api.nexadev.my.id/home (ADMIN ONLY) */}
+      <section className="manga-panel bg-[#FFFFFF] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-[#0A0A0A] pb-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-[#D61F26] uppercase">
+              <Gauge className="w-3.5 h-3.5" />
+              <span>Limit Real-Time · api.nexadev.my.id/home</span>
+            </div>
+            <h2 className="font-display text-xl text-[#0A0A0A]">
+              Sinkron &amp; Pantau Kuota API Key Admin
+            </h2>
+            <p className="text-xs text-[#52504A] font-medium max-w-2xl">
+              Tampilan Admin tidak memakai label Unlimited. Setiap request endpoint ber-key yang berhasil otomatis mengurangi <strong>1 Limit</strong> secara real-time, atau sinkron langsung dengan cookie <code>PHPSESSID</code> dari dashboard.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={syncingUpstreamLimit}
+            onClick={handleSyncUpstreamLimit}
+            className="manga-btn-crimson px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 self-start sm:self-center"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingUpstreamLimit ? 'animate-spin' : ''}`} />
+            <span>{syncingUpstreamLimit ? 'Menyinkronkan...' : 'Sinkron dari /home'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-[#0A0A0A] text-[#FAF8F3] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#D61F26] p-3.5">
+            <div className="font-mono text-[10px] text-[#FF6B6B] font-bold">SISA LIMIT SERVER</div>
+            <div className="font-mono text-2xl font-bold tabular-nums text-white mt-0.5">
+              {Number(stats?.upstreamLimitRemaining ?? 0).toLocaleString('id-ID')}
+            </div>
+          </div>
+          <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-3.5">
+            <div className="font-mono text-[10px] text-[#52504A] font-bold">TOTAL KUOTA</div>
+            <div className="font-mono text-2xl font-bold tabular-nums text-[#0A0A0A] mt-0.5">
+              {Number(stats?.upstreamLimitTotal ?? 0).toLocaleString('id-ID')}
+            </div>
+          </div>
+          <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-3.5">
+            <div className="font-mono text-[10px] text-[#52504A] font-bold">SUDAH TERPAKAI</div>
+            <div className="font-mono text-2xl font-bold tabular-nums text-[#D61F26] mt-0.5">
+              {Number(stats?.upstreamLimitUsed ?? 0).toLocaleString('id-ID')}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[#52504A]">
+          <span
+            className={`px-2 py-0.5 border border-[#0A0A0A] font-bold ${
+              stats?.nexaCookieConfigured ? 'bg-[#E9F7F1] text-[#0F7B53]' : 'bg-[#FFF9E6] text-[#0A0A0A]'
+            }`}
+          >
+            {stats?.nexaCookieConfigured ? 'PHPSESSID: TERPASANG' : 'PHPSESSID: OPSIONAL'}
+          </span>
+          {stats?.upstreamLimitSyncedAt && (
+            <span>
+              Terakhir diperbarui: {new Date(stats.upstreamLimitSyncedAt).toLocaleString('id-ID')}
+            </span>
+          )}
+        </div>
+
+        {limitTrackerMsg && (
+          <div
+            className={`border-2 border-[#0A0A0A] px-3.5 py-2.5 text-xs font-bold ${
+              limitTrackerMsg.type === 'ok' ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
+            }`}
+          >
+            {limitTrackerMsg.text}
+          </div>
+        )}
+
+        <form onSubmit={handleSaveUpstreamLimit} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+          <div className="sm:col-span-3 space-y-1">
+            <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+              SISA LIMIT REAL
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={limitRemainingInput}
+              onChange={(e) => setLimitRemainingInput(e.target.value)}
+              placeholder="Contoh: 9850"
+              className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
+            />
+          </div>
+          <div className="sm:col-span-3 space-y-1">
+            <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+              TOTAL KUOTA
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={limitTotalInput}
+              onChange={(e) => setLimitTotalInput(e.target.value)}
+              placeholder="Contoh: 10000"
+              className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
+            />
+          </div>
+          <div className="sm:col-span-4 space-y-1">
+            <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+              COOKIE PHPSESSID (OPSIONAL)
+            </label>
+            <div className="relative">
+              <input
+                type={showCookie ? 'text' : 'password'}
+                value={nexaCookieInput}
+                onChange={(e) => setNexaCookieInput(e.target.value)}
+                placeholder={stats?.nexaCookieConfigured ? 'Biarkan kosong untuk tetap...' : 'PHPSESSID=...'}
+                className="manga-input w-full pl-3 pr-9 py-2 font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCookie((s) => !s)}
+                aria-label="Tampilkan cookie"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#52504A] cursor-pointer"
+              >
+                {showCookie ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={savingUpstreamLimit}
+              className="w-full manga-btn-ink py-2 px-3 text-xs inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {savingUpstreamLimit ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>Simpan</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
       {/* Clean KPI Strip */}
       {stats && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -799,6 +1048,7 @@ export function AdminDashboardView({
                   <tr>
                     <th className="py-3 px-4 text-left font-bold">USER &amp; PENGIRIM</th>
                     <th className="py-3 px-4 text-left font-bold">PAKET</th>
+                    <th className="py-3 px-4 text-left font-bold">BUKTI FOTO</th>
                     <th className="py-3 px-4 text-left font-bold">HARGA</th>
                     <th className="py-3 px-4 text-left font-bold">STATUS</th>
                     <th className="py-3 px-4 text-right font-bold">AKSI</th>
@@ -813,7 +1063,7 @@ export function AdminDashboardView({
                           <div className="font-bold text-[#0A0A0A]">{order.name}</div>
                           <div className="font-mono text-[11px] text-[#52504A]">{order.email}</div>
                           <div className="font-mono text-[10px] text-[#0F7B53] font-bold">
-                            Pengirim: {order.senderName || '—'}
+                            Pengirim: {order.senderName || '—'} · {order.paymentMethod === 'qris' ? 'QRIS' : 'SeaBank'}
                             {order.note ? ` · ${order.note}` : ''}
                           </div>
                         </td>
@@ -822,6 +1072,27 @@ export function AdminDashboardView({
                           <div className="font-mono text-[11px] font-bold text-[#D61F26]">
                             +{order.limitAmount.toLocaleString('id-ID')} Limit
                           </div>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {order.proofImage ? (
+                            <button
+                              type="button"
+                              onClick={() => setProofLightbox(order.proofImage || null)}
+                              className="group relative w-12 h-12 border-2 border-[#0A0A0A] overflow-hidden cursor-pointer bg-[#FAF8F3] block"
+                              title="Klik untuk memperbesar bukti transfer"
+                            >
+                              <img
+                                src={order.proofImage}
+                                alt="Bukti transfer user"
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                                <ZoomIn className="w-4 h-4" />
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="font-mono text-[10px] text-[#9E9B93]">Tidak ada</span>
+                          )}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-[#0A0A0A]">
                           Rp {order.priceIdr.toLocaleString('id-ID')}
@@ -935,7 +1206,10 @@ export function AdminDashboardView({
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap font-mono font-bold tabular-nums">
                       {u.isAdmin ? (
-                        <span className="text-[#0F7B53]">∞ UNLIMITED</span>
+                        <span className="text-[#0F7B53]">
+                          {Number(stats?.upstreamLimitRemaining ?? 0).toLocaleString('id-ID')} /{' '}
+                          {Number(stats?.upstreamLimitTotal ?? 0).toLocaleString('id-ID')}
+                        </span>
                       ) : (
                         <span className={u.limitBalance > 0 ? 'text-[#0A0A0A]' : 'text-[#D61F26]'}>
                           {u.limitBalance.toLocaleString('id-ID')}
@@ -1278,6 +1552,43 @@ export function AdminDashboardView({
           </div>
         </div>
       )}
+      {/* Proof Image Lightbox Modal */}
+      <AnimatePresence>
+        {proofLightbox && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setProofLightbox(null)}
+            className="fixed inset-0 z-50 bg-[#0A0A0A]/90 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Bukti Transfer User"
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-2xl max-h-[88vh] bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-2"
+            >
+              <button
+                type="button"
+                onClick={() => setProofLightbox(null)}
+                aria-label="Tutup preview"
+                className="absolute -top-3 -right-3 w-9 h-9 bg-[#D61F26] text-white border-2 border-[#0A0A0A] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <img
+                src={proofLightbox}
+                alt="Bukti Transfer User"
+                className="max-h-[82vh] w-auto object-contain border border-[#0A0A0A]"
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

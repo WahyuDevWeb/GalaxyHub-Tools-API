@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Loader2, MessageSquare, Power, Send, User as UserIcon, X } from 'lucide-react';
+import {
+  Bot,
+  ImagePlus,
+  Loader2,
+  MessageSquare,
+  Power,
+  Send,
+  User as UserIcon,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import { compressImageFileToDataUrl } from '../utils/imageUpload';
 
 export interface ChatMessageItem {
   id: string;
@@ -9,6 +20,7 @@ export interface ChatMessageItem {
   senderEmail: string;
   senderName: string;
   text: string;
+  imageUrl?: string;
   createdAt: string;
   readByAdmin?: boolean;
   readByUser?: boolean;
@@ -51,11 +63,16 @@ export function LiveChatDrawer({
   const [activeEmail, setActiveEmail] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [draft, setDraft] = useState('');
+  const [pendingImage, setPendingImage] = useState<string>('');
+  const [pendingImageName, setPendingImageName] = useState<string>('');
+  const [compressingImg, setCompressingImg] = useState(false);
+  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [togglingOnline, setTogglingOnline] = useState(false);
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -146,9 +163,27 @@ export function LiveChatDrawer({
     };
   }, [open]);
 
+  const handlePickImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setCompressingImg(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setPendingImage(dataUrl);
+      setPendingImageName(file.name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memproses gambar.');
+    } finally {
+      setCompressingImg(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
   const handleSend = async (textToSend?: string, askAi = false) => {
     const clean = (textToSend ?? draft).trim();
-    if (!clean) return;
+    const imgToSend = textToSend ? '' : pendingImage;
+    if (!clean && !imgToSend) return;
     if (isAdmin && !activeEmail) {
       setError('Pilih user terlebih dahulu untuk membalas chat.');
       return;
@@ -165,6 +200,7 @@ export function LiveChatDrawer({
         },
         body: JSON.stringify({
           text: clean,
+          imageUrl: imgToSend || undefined,
           targetEmail: isAdmin ? activeEmail : undefined,
           askAi,
         }),
@@ -174,7 +210,11 @@ export function LiveChatDrawer({
         setError(data.error || 'Gagal mengirim pesan.');
         return;
       }
-      if (!textToSend) setDraft('');
+      if (!textToSend) {
+        setDraft('');
+        setPendingImage('');
+        setPendingImageName('');
+      }
       const appended: ChatMessageItem[] = [];
       if (data.message) appended.push(data.message as ChatMessageItem);
       if (data.aiReply) appended.push(data.aiReply as ChatMessageItem);
@@ -242,13 +282,21 @@ export function LiveChatDrawer({
                   <div className="font-display text-sm sm:text-base leading-tight truncate">
                     {isAdmin ? 'Inbox Live Chat' : 'Live Chat Admin'}
                   </div>
-                  <div className={`font-mono text-[10px] truncate flex items-center gap-1.5 ${adminOnline24h ? 'text-[#19C37D]' : 'text-[#FFD166]'}`}>
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${adminOnline24h ? 'bg-[#19C37D] animate-pulse' : 'bg-[#FFD166]'}`} />
+                  <div
+                    className={`font-mono text-[10px] truncate flex items-center gap-1.5 ${
+                      adminOnline24h ? 'text-[#19C37D]' : 'text-[#FFD166]'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        adminOnline24h ? 'bg-[#19C37D] manga-pulse-dot' : 'bg-[#FFD166]'
+                      }`}
+                    />
                     <span className="truncate">
                       {isAdmin
                         ? activeEmail || 'Pilih user (termasuk log AI)'
                         : adminOnline24h
-                        ? 'Admin Online 24 Jam'
+                        ? 'Admin Online 24 Jam · Bisa Kirim Foto'
                         : aiAutoReplyEnabled
                         ? 'Admin Offline · AI Auto-Reply Aktif'
                         : 'Admin Offline'}
@@ -381,8 +429,8 @@ export function LiveChatDrawer({
                       </p>
                       <p className="text-xs text-[#52504A] max-w-xs leading-relaxed font-medium">
                         {isAdmin
-                          ? 'Pilih user di daftar chat untuk mulai membalas.'
-                          : 'Tanya bantuan endpoint, request fitur baru, atau laporkan kendala teknis di sini.'}
+                          ? 'Pilih user di daftar chat untuk mulai membalas atau melihat bukti transfer.'
+                          : 'Kirim pertanyaan, laporkan kendala, atau unggah foto bukti transfer berhasil langsung di sini.'}
                       </p>
                     </div>
                   ) : (
@@ -390,8 +438,11 @@ export function LiveChatDrawer({
                       const isAi = m.senderRole === 'ai';
                       const isMine = isAdmin ? m.senderRole === 'admin' : m.senderRole === 'user';
                       return (
-                        <div
+                        <motion.div
                           key={m.id}
+                          initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          transition={{ duration: 0.16 }}
                           className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                         >
                           <div
@@ -421,12 +472,31 @@ export function LiveChatDrawer({
                                   : m.senderName}
                               </span>
                             </div>
-                            {m.text.replace(/\*\*/g, '')}
+
+                            {m.imageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxImg(m.imageUrl || null)}
+                                className="group relative block mb-2 border-2 border-[#0A0A0A] overflow-hidden bg-[#FAF8F3] cursor-pointer max-w-[240px]"
+                                title="Klik untuk memperbesar gambar"
+                              >
+                                <img
+                                  src={m.imageUrl}
+                                  alt="Lampiran chat"
+                                  className="max-h-56 w-auto object-cover"
+                                />
+                                <span className="absolute bottom-1.5 right-1.5 p-1 bg-black/70 text-white opacity-90 group-hover:opacity-100">
+                                  <ZoomIn className="w-3.5 h-3.5" />
+                                </span>
+                              </button>
+                            )}
+
+                            {m.text && m.text.replace(/\*\*/g, '')}
                           </div>
                           <span className="font-mono text-[9px] font-bold text-[#52504A] mt-1">
                             {formatClock(m.createdAt)}
                           </span>
-                        </div>
+                        </motion.div>
                       );
                     })
                   )}
@@ -440,7 +510,12 @@ export function LiveChatDrawer({
                       <button
                         type="button"
                         disabled={sending}
-                        onClick={() => handleSend('Halo AI, bagaimana cara menggunakan website GalaxyHub & TopUp Limit?', true)}
+                        onClick={() =>
+                          handleSend(
+                            'Halo AI, bagaimana cara menggunakan website GalaxyHub & TopUp Limit?',
+                            true
+                          )
+                        }
                         className="px-3 py-1 bg-[#1D9BF0] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-white whitespace-nowrap cursor-pointer inline-flex items-center gap-1 shrink-0"
                       >
                         <Bot className="w-3 h-3" />
@@ -458,10 +533,11 @@ export function LiveChatDrawer({
                     <button
                       type="button"
                       disabled={sending}
-                      onClick={() => handleSend('Halo Admin, mohon bantu cek endpoint yang sedang error.')}
-                      className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#D61F26] hover:text-white whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3 py-1 bg-[#FFF9E6] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#D61F26] hover:text-white whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 shrink-0"
                     >
-                      Lapor Error
+                      <ImagePlus className="w-3 h-3" />
+                      <span>Kirim Bukti Foto</span>
                     </button>
                   </div>
                 )}
@@ -472,7 +548,46 @@ export function LiveChatDrawer({
                   </div>
                 )}
 
-                {/* Always-visible Safe-Area Composer */}
+                {/* Pending Image Preview Bar */}
+                <AnimatePresence>
+                  {pendingImage && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="px-3 py-2 bg-[#FFF9E6] border-t-2 border-[#0A0A0A] flex items-center justify-between gap-3 shrink-0 overflow-hidden"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={pendingImage}
+                          alt="Preview gambar"
+                          className="w-11 h-11 object-cover border-2 border-[#0A0A0A] shrink-0 bg-white"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-mono text-[10px] font-bold text-[#0F7B53]">
+                            FOTO SIAP DIKIRIM
+                          </div>
+                          <div className="font-mono text-[10px] text-[#52504A] truncate">
+                            {pendingImageName || 'lampiran.jpg'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingImage('');
+                          setPendingImageName('');
+                        }}
+                        aria-label="Hapus gambar"
+                        className="p-1.5 bg-[#D61F26] text-white border-2 border-[#0A0A0A] cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Always-visible Safe-Area Composer with Image Upload */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -481,22 +596,50 @@ export function LiveChatDrawer({
                   className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#FFFFFF] border-t-[3px] border-[#0A0A0A] flex items-center gap-2 shrink-0"
                 >
                   <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handlePickImage}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={sending || compressingImg || (isAdmin && !activeEmail)}
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Lampirkan gambar"
+                    title="Kirim foto / bukti transfer"
+                    className="manga-btn-paper p-2.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {compressingImg ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#D61F26]" />
+                    ) : (
+                      <ImagePlus className="w-4 h-4 text-[#0A0A0A]" />
+                    )}
+                  </button>
+                  <input
                     type="text"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={
-                      isAdmin
+                      pendingImage
+                        ? 'Tambahkan keterangan foto (opsional)...'
+                        : isAdmin
                         ? activeEmail
                           ? 'Ketik balasan untuk user...'
                           : 'Pilih user di atas...'
-                        : 'Ketik pesan ke Admin...'
+                        : 'Ketik pesan atau kirim foto bukti...'
                     }
                     disabled={sending || (isAdmin && !activeEmail)}
                     className="manga-input flex-1 min-w-0 px-3 py-2.5 text-sm font-medium disabled:opacity-60"
                   />
                   <button
                     type="submit"
-                    disabled={sending || !draft.trim() || (isAdmin && !activeEmail)}
+                    disabled={
+                      sending ||
+                      compressingImg ||
+                      (!draft.trim() && !pendingImage) ||
+                      (isAdmin && !activeEmail)
+                    }
                     aria-label="Kirim pesan"
                     className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                   >
@@ -505,12 +648,47 @@ export function LiveChatDrawer({
                     ) : (
                       <Send className="w-4 h-4" />
                     )}
-                    <span>Kirim</span>
+                    <span className="hidden sm:inline">Kirim</span>
                   </button>
                 </form>
               </div>
             </div>
           </motion.div>
+
+          {/* Fullscreen Image Lightbox */}
+          <AnimatePresence>
+            {lightboxImg && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxImg(null);
+                }}
+                className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative max-w-2xl max-h-[88vh] bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImg(null)}
+                    aria-label="Tutup gambar"
+                    className="absolute -top-3 -right-3 w-9 h-9 bg-[#D61F26] text-white border-2 border-[#0A0A0A] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                  <img
+                    src={lightboxImg}
+                    alt="Gambar diperbesar"
+                    className="max-h-[82vh] w-auto object-contain border border-[#0A0A0A]"
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
     </AnimatePresence>

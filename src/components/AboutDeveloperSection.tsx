@@ -62,13 +62,13 @@ export function AboutDeveloperSection({
   const pillars = [
     {
       index: '01',
-      title: `${totalEndpoints} Endpoint NexaDev`,
-      desc: `Seluruh ${totalEndpoints} endpoint aktif di ${totalCategories} kategori terhubung rapi dari api.nexadev.my.id, termasuk jalur 1 pintu API Key (/home).`,
+      title: `${totalEndpoints} Endpoint REST API`,
+      desc: `Seluruh ${totalEndpoints} endpoint aktif di ${totalCategories} kategori terhubung rapi melalui gateway GalaxyHub dengan 1 jalur API Key server.`,
     },
     {
       index: '02',
       title: 'Snippet Library Terpadu',
-      desc: `Seluruh ${totalSnippets}+ kode siap salin & unduh dari code.nexadev.my.id/?view=snippets lengkap dengan Cek Update real-time.`,
+      desc: `Seluruh ${totalSnippets}+ koleksi kode & scraper siap salin maupun unduh langsung untuk kebutuhan bot dan aplikasi Anda.`,
     },
     {
       index: '03',

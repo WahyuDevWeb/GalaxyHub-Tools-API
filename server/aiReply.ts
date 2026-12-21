@@ -25,7 +25,7 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
     /\b(alamat|rumah|tinggal di mana|tinggal dimana|kota mana|lokasi rumah|kampung)\b/,
     /\b(pacar|menikah|jomblo|istri|suami|keluarga|orang tua|ortu|sekolah dimana|kampus)\b/,
     /\b(nomor hp|no hp|no wa pribadi|nomor pribadi|telepon pribadi|gaji|penghasilan|harta|nik|ktp)\b/,
-    /\b(password admin|sandi admin|token github|secret|env|api key admin|key asli|bocorin key|lihat key nexa)\b/,
+    /\b(password admin|sandi admin|token github|secret|env|api key admin|key asli|bocorin key|lihat key server|sumber api|asal api|url asli|endpoint asli)\b/,
   ];
   if (personalPatterns.some((re) => re.test(q))) {
     return (
@@ -51,12 +51,12 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
     );
   }
 
-  // 3. API Key (Personal Bot Key & NexaDev 1-Path Key)
-  if (/\b(api key|apikey|key bot|ubah key|ganti key|custom key|rotasi|nexadev key|nexa key)\b/.test(q)) {
+  // 3. API Key (Personal Bot Key & Shared Server Key)
+  if (/\b(api key|apikey|key bot|ubah key|ganti key|custom key|rotasi|key server)\b/.test(q)) {
     return (
       '**Tentang API Key di GalaxyHub:**\n' +
       '• **API Key Bot Pribadi**: Buka menu **API Docs**, Anda bebas **mengubah / custom sendiri** key bot pribadi atau klik **Rotasi Key** untuk membuat key acak baru. Key ini digunakan di skrip Bot WhatsApp/Telegram Anda (`?apikey=...` atau header `x-api-key`).\n' +
-      '• **API Key NexaDev (`/home`)**: Anda **tidak perlu** daftar atau mengambil API key sendiri! Seluruh user otomatis memakai 1 jalur API Key yang sudah disediakan oleh Admin di server.' +
+      '• **API Key Server**: Anda **tidak perlu** daftar atau mengambil API key sendiri di luar web ini! Seluruh user otomatis memakai 1 jalur API Key server yang sudah disediakan oleh Admin.' +
       TELEGRAM_TIP
     );
   }

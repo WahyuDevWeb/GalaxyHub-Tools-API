@@ -396,8 +396,51 @@
 .markdown-prose th, .markdown-prose td { border: 1.5px solid #3a3a3a; padding: 0.45rem 0.65rem; text-align: left; }
 .markdown-prose th { background: #1f1f1f; color: #faf8f3; }
 
+/* GPU-Accelerated Manga Keyframes & Live Micro-Motion */
+@keyframes manga-pop {
+  0% { transform: scale(0.96) translateY(8px); opacity: 0; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+@keyframes manga-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes manga-pulse-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.38); opacity: 0.65; }
+}
+
+@keyframes halftone-drift {
+  0% { background-position: 0 0; }
+  100% { background-position: 28px 28px; }
+}
+
+.manga-pop-in {
+  animation: manga-pop 280ms cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
+}
+
+.manga-float {
+  animation: manga-float 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.manga-pulse-dot {
+  animation: manga-pulse-dot 1.8s ease-in-out infinite;
+}
+
+.screentone-animated {
+  background-image: radial-gradient(rgba(10, 10, 10, 0.12) 1px, transparent 1px);
+  background-size: 7px 7px;
+  animation: halftone-drift 18s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manga-card, .manga-btn-ink, .manga-btn-paper, .manga-btn-crimson, .comic-card, .comic-btn-gold, .comic-btn-cobalt, .comic-btn-dark, .neon-cta {
     transition: none;
+  }
+  .manga-pop-in, .manga-float, .manga-pulse-dot, .screentone-animated {
+    animation: none;
   }
 }

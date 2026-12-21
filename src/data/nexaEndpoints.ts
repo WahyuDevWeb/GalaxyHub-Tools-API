@@ -50,44 +50,44 @@ export const NEXA_FOLDERS: string[] = [
 export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   {
     "id": "ai2",
-    "name": "Suno AI Music",
+ "name": "Suno AI Music",
     "method": "GET",
     "path": "/api/suno/",
     "folder": "AI",
     "subfolder": "",
-    "description": "Membuat lagu/musik secara otomatis menggunakan Suno AI berdasarkan prompt, judul, dan style.",
+ "description": "Membuat lagu/musik secara otomatis menggunakan Suno AI berdasarkan prompt, judul, dan style.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari api.nexadev.my.id/home.",
-    "example": "https://api.nexadev.my.id/api/suno/?prompt=karnadia%2C%20patah%20hati%2C%20kenangan%2C%20malam%20sepi&title=sad&style=rock&instrument=true",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "prompt",
+ "name": "prompt",
         "type": "text",
         "required": true,
-        "placeholder": "Deskripsi atau lirik lagu.",
+ "placeholder": "Deskripsi atau lirik lagu.",
         "defaultValue": ""
       },
       {
-        "name": "title",
+ "name": "title",
         "type": "text",
         "required": false,
-        "placeholder": "Judul lagu.",
+ "placeholder": "Judul lagu.",
         "defaultValue": ""
       },
       {
-        "name": "style",
+ "name": "style",
         "type": "text",
         "required": false,
-        "placeholder": "Genre/gaya musik (contoh: rock, pop, acoustic).",
+ "placeholder": "Genre/gaya musik (contoh: rock, pop, acoustic).",
         "defaultValue": ""
       },
       {
-        "name": "instrument",
+ "name": "instrument",
         "type": "boolean",
         "required": false,
-        "placeholder": "Set true jika ingin musik tanpa vokal.",
+ "placeholder": "Set true jika ingin musik tanpa vokal.",
         "defaultValue": ""
       }
     ],
@@ -95,23 +95,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "ai3",
-    "name": "Suno Task Status",
+ "name": "Suno Task Status",
     "method": "GET",
     "path": "/api/sunotask/",
     "folder": "AI",
     "subfolder": "",
-    "description": "Cek status dan ambil hasil pembuatan musik dari task ID Suno AI.",
+ "description": "Cek status dan ambil hasil pembuatan musik dari task ID Suno AI.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor.",
-    "example": "https://api.nexadev.my.id/api/sunotask/?task_id=YOUR_TASK_ID",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "task_id",
+ "name": "task_id",
         "type": "text",
         "required": true,
-        "placeholder": "Task ID hasil respon pembuatan musik Suno.",
+ "placeholder": "Task ID hasil respon pembuatan musik Suno.",
         "defaultValue": ""
       }
     ],
@@ -119,30 +119,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "ai4",
-    "name": "Text2Music",
+ "name": "Text2Music",
     "method": "GET",
     "path": "/api/text2music/",
     "folder": "AI",
     "subfolder": "",
-    "description": "Mengubah deskripsi teks menjadi musik AI dengan durasi yang disesuaikan.",
+ "description": "Mengubah deskripsi teks menjadi musik AI dengan durasi yang disesuaikan.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor.",
-    "example": "https://api.nexadev.my.id/api/text2music/?prompt=karnadia%2C%20cinta%20yang%20hilang%2C%20malam%20sepi%2C%20sulit%20melupakan&duration=60",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "prompt",
+ "name": "prompt",
         "type": "text",
         "required": true,
-        "placeholder": "Deskripsi teks musik yang ingin dibuat.",
+ "placeholder": "Deskripsi teks musik yang ingin dibuat.",
         "defaultValue": ""
       },
       {
-        "name": "duration",
+ "name": "duration",
         "type": "number",
         "required": false,
-        "placeholder": "Durasi musik dalam detik (default: 60).",
+ "placeholder": "Durasi musik dalam detik (default: 60).",
         "defaultValue": ""
       }
     ],
@@ -150,23 +150,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "ai5",
-    "name": "Text2Music Get",
+ "name": "Text2Music Get",
     "method": "GET",
     "path": "/api/text2musicget/",
     "folder": "AI",
     "subfolder": "",
-    "description": "Mengambil hasil file audio dari task ID proses Text2Music.",
+ "description": "Mengambil hasil file audio dari task ID proses Text2Music.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor.",
-    "example": "https://api.nexadev.my.id/api/text2musicget/?task_id=01bf52bb-27e6-4896-bddf-6adca95ddfb5",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "task_id",
+ "name": "task_id",
         "type": "text",
         "required": true,
-        "placeholder": "Task ID hasil dari pembuatan Text2Music.",
+ "placeholder": "Task ID hasil dari pembuatan Text2Music.",
         "defaultValue": ""
       }
     ],
@@ -174,23 +174,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl1",
-    "name": "Remove Background",
+ "name": "Remove Background",
     "method": "GET",
     "path": "/tools/remove/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Hapus background gambar secara otomatis dengan deteksi AI tingkat tinggi.",
+ "description": "Hapus background gambar secara otomatis dengan deteksi AI tingkat tinggi.",
     "outputType": "binary-png",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/tools/remove/?url=https://clooud.my.id/uploder/uploads/iTOxYD.jpg",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL gambar JPG/PNG/WEBP yang ingin dihapus latarnya.",
+ "placeholder": "URL gambar JPG/PNG/WEBP yang ingin dihapus latarnya.",
         "defaultValue": ""
       }
     ],
@@ -198,37 +198,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl3",
-    "name": "NGL Spam",
+ "name": "NGL Spam",
     "method": "GET",
     "path": "/tools/nglspam/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Kirim pesan bertubi-tubi (spam) ke akun NGL berdasarkan link profil.",
+ "description": "Kirim pesan bertubi-tubi (spam) ke akun NGL berdasarkan link profil.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/tools/nglspam/?url=https://ngl.link/username&pesan=hallo&jumlah=2",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "Link URL profil NGL tujuan.",
+ "placeholder": "Link URL profil NGL tujuan.",
         "defaultValue": ""
       },
       {
-        "name": "pesan",
+ "name": "pesan",
         "type": "text",
         "required": true,
-        "placeholder": "Isi pesan yang dikirim.",
+ "placeholder": "Isi pesan yang dikirim.",
         "defaultValue": ""
       },
       {
-        "name": "jumlah",
+ "name": "jumlah",
         "type": "number",
         "required": true,
-        "placeholder": "Jumlah pesan yang dikirim.",
+ "placeholder": "Jumlah pesan yang dikirim.",
         "defaultValue": ""
       }
     ],
@@ -236,23 +236,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl4",
-    "name": "HD Gambar",
+ "name": "HD Gambar",
     "method": "GET",
     "path": "/tools/hd/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Tingkatkan resolusi dan kualitas gambar secara otomatis menggunakan AI upscaling.",
+ "description": "Tingkatkan resolusi dan kualitas gambar secara otomatis menggunakan AI upscaling.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/tools/hd/?image=https://images.unsplash.com/photo-1541963463532-d68292c34b19",
+    "example": "",
     "params": [
       {
-        "name": "image",
+ "name": "image",
         "type": "text",
         "required": true,
-        "placeholder": "URL gambar yang ingin ditingkatkan kualitasnya.",
+ "placeholder": "URL gambar yang ingin ditingkatkan kualitasnya.",
         "defaultValue": ""
       }
     ],
@@ -260,23 +260,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl5",
-    "name": "Linkvertise Bypass",
+ "name": "Linkvertise Bypass",
     "method": "GET",
     "path": "/api/bypass",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Lewati link pendek otomatis seperti Linkvertise, Safelink, dll.",
+ "description": "Lewati link pendek otomatis seperti Linkvertise, Safelink, dll.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/bypass?url=https://linkvertise.com/519136/resource-pack-hd?o=sharing",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL link pendek yang ingin di-bypass.",
+ "placeholder": "URL link pendek yang ingin di-bypass.",
         "defaultValue": ""
       }
     ],
@@ -284,23 +284,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl6",
-    "name": "Cek Prime",
+ "name": "Cek Prime",
     "method": "GET",
     "path": "/api/cekprime/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Cek kalkulasi atau status point prime Nexa API.",
+ "description": "Cek kalkulasi atau status point prime GalaxyHub API.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/cekprime/?points=1000",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "points",
+ "name": "points",
         "type": "number",
         "required": true,
-        "placeholder": "Jumlah point yang ingin dicek.",
+ "placeholder": "Jumlah point yang ingin dicek.",
         "defaultValue": ""
       }
     ],
@@ -308,30 +308,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl7",
-    "name": "Vote / Polling Channel",
+ "name": "Vote / Polling Channel",
     "method": "GET",
     "path": "/api/vote/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Kirim vote atau polling otomatis ke saluran/channel berdasarkan link polling dan nomor pilihan yang ditentukan.",
+ "description": "Kirim vote atau polling otomatis ke saluran/channel berdasarkan link polling dan nomor pilihan yang ditentukan.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/vote/?url=https://contoh.com/polling/123&number=1&key=YOUR_API_KEY",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "Link URL polling/vote di saluran tujuan.",
+ "placeholder": "Link URL polling/vote di saluran tujuan.",
         "defaultValue": ""
       },
       {
-        "name": "number",
+ "name": "number",
         "type": "text",
         "required": true,
-        "placeholder": "Nomor opsi pilihan polling yang ingin dipilih/dikirim.",
+ "placeholder": "Nomor opsi pilihan polling yang ingin dipilih/dikirim.",
         "defaultValue": ""
       }
     ],
@@ -339,23 +339,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl8",
-    "name": "Autotrace",
+ "name": "Autotrace",
     "method": "GET",
     "path": "/api/autotrace/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Ubah gambar raster/logo menjadi vektor secara otomatis.",
+ "description": "Ubah gambar raster/logo menjadi vektor secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/autotrace/?url=https%3A%2F%2Fcontoh.com%2Flogo.png",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL gambar atau logo yang ingin di-trace.",
+ "placeholder": "URL gambar atau logo yang ingin di-trace.",
         "defaultValue": ""
       }
     ],
@@ -363,23 +363,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl9",
-    "name": "PNG to JPG",
+ "name": "PNG to JPG",
     "method": "GET",
     "path": "/api/pngtojpg/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Konversi gambar format PNG menjadi JPG.",
+ "description": "Konversi gambar format PNG menjadi JPG.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/pngtojpg/?url=https://contoh.com/gambar.png",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL gambar PNG yang ingin dikonversi ke JPG.",
+ "placeholder": "URL gambar PNG yang ingin dikonversi ke JPG.",
         "defaultValue": ""
       }
     ],
@@ -387,23 +387,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl10",
-    "name": "Bypass V2",
+ "name": "Bypass V2",
     "method": "GET",
     "path": "/api/bypassv2/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Lewati link pendek atau halaman unlock seperti link2unlock (versi 2).",
+ "description": "Lewati link pendek atau halaman unlock seperti link2unlock (versi 2).",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/bypassv2/?url=https://link2unlock.com/18219&key=",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL link pendek atau unlock yang ingin di-bypass.",
+ "placeholder": "URL link pendek atau unlock yang ingin di-bypass.",
         "defaultValue": ""
       }
     ],
@@ -411,37 +411,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "am3",
-    "name": "AM Verif Custom",
+ "name": "AM Verif Custom",
     "method": "GET",
     "path": "/am/verif-custom/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Verifikasi AM Premium dengan orderId kustom.",
+ "description": "Verifikasi AM Premium dengan orderId kustom.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/am/verif-custom/?key=&email=&link=&orderId=Caca-Dejavu",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "email",
+ "name": "email",
         "type": "text",
         "required": true,
-        "placeholder": "Email akun AM.",
+ "placeholder": "Email akun AM.",
         "defaultValue": ""
       },
       {
-        "name": "link",
+ "name": "link",
         "type": "text",
         "required": true,
-        "placeholder": "Link verifikasi yang diterima lewat email.",
+ "placeholder": "Link verifikasi yang diterima lewat email.",
         "defaultValue": ""
       },
       {
-        "name": "orderId",
+ "name": "orderId",
         "type": "text",
         "required": true,
-        "placeholder": "Order ID kustom (contoh: Caca-Dejavu).",
+ "placeholder": "Order ID kustom (contoh: Caca-Dejavu).",
         "defaultValue": ""
       }
     ],
@@ -449,23 +449,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "tl11",
-    "name": "MP4 to Foto Live",
+ "name": "MP4 to Foto Live",
     "method": "GET",
     "path": "/api/fotolive/",
     "folder": "Tools",
     "subfolder": "",
-    "description": "Ubah video MP4 menjadi foto live (gambar bergerak).",
+ "description": "Ubah video MP4 menjadi foto live (gambar bergerak).",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/fotolive/?url=https://c.termai.cc/v111/rlNTnHF.mp4",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL video MP4 yang ingin diubah menjadi foto live.",
+ "placeholder": "URL video MP4 yang ingin diubah menjadi foto live.",
         "defaultValue": ""
       }
     ],
@@ -473,23 +473,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "dl1",
-    "name": "AIO Downloader",
+ "name": "AIO Downloader",
     "method": "GET",
     "path": "/api/aio",
     "folder": "Downloader",
     "subfolder": "",
-    "description": "Unduh video, audio, atau reels dari TikTok, Instagram, YouTube, Facebook, Twitter, dll.",
+ "description": "Unduh video, audio, atau reels dari TikTok, Instagram, YouTube, Facebook, Twitter, dll.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/aio?url=https://vt.tiktok.com/ZS2x9a9d",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL media video/reels dari platform sosial media.",
+ "placeholder": "URL media video/reels dari platform sosial media.",
         "defaultValue": ""
       }
     ],
@@ -497,23 +497,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "dl2",
-    "name": "SoundCloud Downloader",
+ "name": "SoundCloud Downloader",
     "method": "GET",
     "path": "/api/soundcloud/",
     "folder": "Downloader",
     "subfolder": "",
-    "description": "Unduh trek audio dari tautan SoundCloud.",
+ "description": "Unduh trek audio dari tautan SoundCloud.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/soundcloud/?url=https://soundcloud.com/jahseh-onfroy/criminal?utm_source=clipboard&utm_medium=text&utm_campaign=social_sharing",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL trek atau lagu SoundCloud.",
+ "placeholder": "URL trek atau lagu SoundCloud.",
         "defaultValue": ""
       }
     ],
@@ -521,23 +521,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "a1",
-    "name": "Animekuindo Search",
+ "name": "Animekuindo Search",
     "method": "GET",
     "path": "/anime",
     "folder": "Anime",
     "subfolder": "Animekuindo",
-    "description": "Mencari judul anime subtitle Indonesia melalui database Animekuindo.",
+ "description": "Mencari judul anime subtitle Indonesia melalui database Animekuindo.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://apii.nexadev.my.id/anime?search=one+piece",
+    "example": "",
     "params": [
       {
-        "name": "search",
+ "name": "search",
         "type": "text",
         "required": true,
-        "placeholder": "Kata kunci judul anime.",
+ "placeholder": "Kata kunci judul anime.",
         "defaultValue": ""
       }
     ],
@@ -545,23 +545,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "a2",
-    "name": "Animekuindo Details",
+ "name": "Animekuindo Details",
     "method": "GET",
     "path": "/anime",
     "folder": "Anime",
     "subfolder": "Animekuindo",
-    "description": "Dapatkan informasi lengkap, synopsis, genre, dan daftar episode dari Animekuindo.",
+ "description": "Dapatkan informasi lengkap, synopsis, genre, dan daftar episode dari Animekuindo.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://apii.nexadev.my.id/anime?details=https://s2.animekuindo.life/anime/oshi-no-ko-season-3-subtitle-indonesia/",
+    "example": "",
     "params": [
       {
-        "name": "details",
+ "name": "details",
         "type": "text",
         "required": true,
-        "placeholder": "URL detail anime dari hasil pencarian.",
+ "placeholder": "URL detail anime dari hasil pencarian.",
         "defaultValue": ""
       }
     ],
@@ -569,23 +569,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "a3",
-    "name": "Animekuindo Stream",
+ "name": "Animekuindo Stream",
     "method": "GET",
     "path": "/anime",
     "folder": "Anime",
     "subfolder": "Animekuindo",
-    "description": "Dapatkan link streaming server video untuk episode tertentu.",
+ "description": "Dapatkan link streaming server video untuk episode tertentu.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://apii.nexadev.my.id/anime?stream=https://s2.animekuindo.life/oshi-no-ko-season-3-episode-7-subtitle-indonesia/",
+    "example": "",
     "params": [
       {
-        "name": "stream",
+ "name": "stream",
         "type": "text",
         "required": true,
-        "placeholder": "URL streaming episode anime.",
+ "placeholder": "URL streaming episode anime.",
         "defaultValue": ""
       }
     ],
@@ -593,30 +593,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "a4",
-    "name": "Animekuindo Recent",
+ "name": "Animekuindo Recent",
     "method": "GET",
     "path": "/anime",
     "folder": "Anime",
     "subfolder": "Animekuindo",
-    "description": "Menampilkan daftar update episode anime subtitle Indonesia terbaru.",
+ "description": "Menampilkan daftar update episode anime subtitle Indonesia terbaru.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://apii.nexadev.my.id/anime?recent=1&page=1",
+    "example": "",
     "params": [
       {
-        "name": "recent",
+ "name": "recent",
         "type": "number",
         "required": true,
-        "placeholder": "Selalu diisi nilai 1.",
+ "placeholder": "Selalu diisi nilai 1.",
         "defaultValue": ""
       },
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": true,
-        "placeholder": "Nomor halaman pencarian.",
+ "placeholder": "Nomor halaman pencarian.",
         "defaultValue": ""
       }
     ],
@@ -624,30 +624,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "a5",
-    "name": "Animekuindo Completed",
+ "name": "Animekuindo Completed",
     "method": "GET",
     "path": "/anime",
     "folder": "Anime",
     "subfolder": "Animekuindo",
-    "description": "Menampilkan daftar anime tamat terbaru.",
+ "description": "Menampilkan daftar anime tamat terbaru.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://apii.nexadev.my.id/anime?completed=1&page=1",
+    "example": "",
     "params": [
       {
-        "name": "completed",
+ "name": "completed",
         "type": "number",
         "required": true,
-        "placeholder": "Selalu diisi nilai 1.",
+ "placeholder": "Selalu diisi nilai 1.",
         "defaultValue": ""
       },
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": true,
-        "placeholder": "Nomor halaman.",
+ "placeholder": "Nomor halaman.",
         "defaultValue": ""
       }
     ],
@@ -655,23 +655,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "as1",
-    "name": "Animasu Search",
+ "name": "Animasu Search",
     "method": "GET",
     "path": "/animasu",
     "folder": "Anime",
     "subfolder": "Animasu",
-    "description": "Mencari list anime sub-indo melalaui database Animasu.",
+ "description": "Mencari list anime sub-indo melalaui database Animasu.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/animasu?search=jujutsu+kaisen",
+    "example": "",
     "params": [
       {
-        "name": "search",
+ "name": "search",
         "type": "text",
         "required": true,
-        "placeholder": "Judul anime.",
+ "placeholder": "Judul anime.",
         "defaultValue": ""
       }
     ],
@@ -679,23 +679,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "as2",
-    "name": "Animasu Details",
+ "name": "Animasu Details",
     "method": "GET",
     "path": "/animasu",
     "folder": "Anime",
     "subfolder": "Animasu",
-    "description": "Dapatkan info detail genre, skor, episode dan sinopsis anime Animasu.",
+ "description": "Dapatkan info detail genre, skor, episode dan sinopsis anime Animasu.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/animasu?details=https://v1.animasu.work/anime/jujutsu-kaisen-subtitle-indo/",
+    "example": "",
     "params": [
       {
-        "name": "details",
+ "name": "details",
         "type": "text",
         "required": true,
-        "placeholder": "URL detail anime.",
+ "placeholder": "URL detail anime.",
         "defaultValue": ""
       }
     ],
@@ -703,23 +703,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "as3",
-    "name": "Animasu Stream",
+ "name": "Animasu Stream",
     "method": "GET",
     "path": "/animasu",
     "folder": "Anime",
     "subfolder": "Animasu",
-    "description": "Ambil link sreaming video Animasu resolusi 360p-720p.",
+ "description": "Ambil link sreaming video Animasu resolusi 360p-720p.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/animasu?stream=https://v1.animasu.work/nonton-jujutsu-kaisen-tv-episode-10-indo/",
+    "example": "",
     "params": [
       {
-        "name": "stream",
+ "name": "stream",
         "type": "text",
         "required": true,
-        "placeholder": "URL episode streaming.",
+ "placeholder": "URL episode streaming.",
         "defaultValue": ""
       }
     ],
@@ -727,30 +727,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "as4",
-    "name": "Animasu Ongoing",
+ "name": "Animasu Ongoing",
     "method": "GET",
     "path": "/animasu",
     "folder": "Anime",
     "subfolder": "Animasu",
-    "description": "Lihat anime-anime ongoing yang sedang rilis setiap minggunya.",
+ "description": "Lihat anime-anime ongoing yang sedang rilis setiap minggunya.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/animasu?ongoing=1&page=1",
+    "example": "",
     "params": [
       {
-        "name": "ongoing",
+ "name": "ongoing",
         "type": "number",
         "required": true,
-        "placeholder": "Nilai 1.",
+ "placeholder": "Nilai 1.",
         "defaultValue": ""
       },
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": true,
-        "placeholder": "Halaman list.",
+ "placeholder": "Halaman list.",
         "defaultValue": ""
       }
     ],
@@ -758,30 +758,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "as5",
-    "name": "Animasu Completed",
+ "name": "Animasu Completed",
     "method": "GET",
     "path": "/animasu",
     "folder": "Anime",
     "subfolder": "Animasu",
-    "description": "Lihat daftar anime yang sudah tamat/selesai tayang dari Animasu.",
+ "description": "Lihat daftar anime yang sudah tamat/selesai tayang dari Animasu.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/animasu?completed=1&page=1",
+    "example": "",
     "params": [
       {
-        "name": "completed",
+ "name": "completed",
         "type": "number",
         "required": true,
-        "placeholder": "Nilai 1.",
+ "placeholder": "Nilai 1.",
         "defaultValue": ""
       },
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": true,
-        "placeholder": "Nomor halaman.",
+ "placeholder": "Nomor halaman.",
         "defaultValue": ""
       }
     ],
@@ -789,30 +789,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "as6",
-    "name": "Animasu Popular",
+ "name": "Animasu Popular",
     "method": "GET",
     "path": "/animasu",
     "folder": "Anime",
     "subfolder": "Animasu",
-    "description": "Lihat daftar anime terpopuler versi Animasu.",
+ "description": "Lihat daftar anime terpopuler versi Animasu.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/animasu?popular=1&page=1",
+    "example": "",
     "params": [
       {
-        "name": "popular",
+ "name": "popular",
         "type": "number",
         "required": true,
-        "placeholder": "Nilai 1.",
+ "placeholder": "Nilai 1.",
         "defaultValue": ""
       },
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": true,
-        "placeholder": "Nomor halaman.",
+ "placeholder": "Nomor halaman.",
         "defaultValue": ""
       }
     ],
@@ -820,23 +820,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "as7",
-    "name": "Animasu Schedule",
+ "name": "Animasu Schedule",
     "method": "GET",
     "path": "/animasu",
     "folder": "Anime",
     "subfolder": "Animasu",
-    "description": "Lihat jadwal tayang mingguan anime dari Animasu.",
+ "description": "Lihat jadwal tayang mingguan anime dari Animasu.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/animasu?schedule=1",
+    "example": "",
     "params": [
       {
-        "name": "schedule",
+ "name": "schedule",
         "type": "number",
         "required": true,
-        "placeholder": "Nilai 1.",
+ "placeholder": "Nilai 1.",
         "defaultValue": ""
       }
     ],
@@ -844,23 +844,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "km1",
-    "name": "Komiku Home",
+ "name": "Komiku Home",
     "method": "GET",
     "path": "/komiku/home",
     "folder": "Anime",
     "subfolder": "Komiku",
-    "description": "Menampilkan halaman beranda komik/manga dari Komiku.",
+ "description": "Menampilkan halaman beranda komik/manga dari Komiku.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komiku/home?page=1",
+    "example": "",
     "params": [
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": false,
-        "placeholder": "Nomor halaman (default: 1).",
+ "placeholder": "Nomor halaman (default: 1).",
         "defaultValue": ""
       }
     ],
@@ -868,23 +868,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "km2",
-    "name": "Komiku Latest",
+ "name": "Komiku Latest",
     "method": "GET",
     "path": "/komiku/latest",
     "folder": "Anime",
     "subfolder": "Komiku",
-    "description": "Menampilkan daftar update chapter terbaru dari Komiku.",
+ "description": "Menampilkan daftar update chapter terbaru dari Komiku.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komiku/latest?page=1",
+    "example": "",
     "params": [
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": false,
-        "placeholder": "Nomor halaman (default: 1).",
+ "placeholder": "Nomor halaman (default: 1).",
         "defaultValue": ""
       }
     ],
@@ -892,23 +892,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "km3",
-    "name": "Komiku Details",
+ "name": "Komiku Details",
     "method": "GET",
     "path": "/komiku/details",
     "folder": "Anime",
     "subfolder": "Komiku",
-    "description": "Mengambil detail informasi dan daftar chapter komik berdasarkan slug.",
+ "description": "Mengambil detail informasi dan daftar chapter komik berdasarkan slug.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komiku/details?slug=yu-gi-oh-ocg-structures",
+    "example": "",
     "params": [
       {
-        "name": "slug",
+ "name": "slug",
         "type": "text",
         "required": true,
-        "placeholder": "Slug judul komik.",
+ "placeholder": "Slug judul komik.",
         "defaultValue": ""
       }
     ],
@@ -916,30 +916,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "km4",
-    "name": "Komiku Search",
+ "name": "Komiku Search",
     "method": "GET",
     "path": "/komiku/search",
     "folder": "Anime",
     "subfolder": "Komiku",
-    "description": "Mencari judul komik di Komiku berdasarkan kata kunci.",
+ "description": "Mencari judul komik di Komiku berdasarkan kata kunci.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komiku/search?q=one+piece&page=1",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": true,
-        "placeholder": "Kata kunci pencarian.",
+ "placeholder": "Kata kunci pencarian.",
         "defaultValue": ""
       },
       {
-        "name": "page",
+ "name": "page",
         "type": "number",
         "required": false,
-        "placeholder": "Nomor halaman (default: 1).",
+ "placeholder": "Nomor halaman (default: 1).",
         "defaultValue": ""
       }
     ],
@@ -947,23 +947,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "km5",
-    "name": "Komiku Chapter",
+ "name": "Komiku Chapter",
     "method": "GET",
     "path": "/komiku/chapter",
     "folder": "Anime",
     "subfolder": "Komiku",
-    "description": "Mengambil gambar/halaman chapter komik berdasarkan slug.",
+ "description": "Mengambil gambar/halaman chapter komik berdasarkan slug.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komiku/chapter?slug=...",
+    "example": "",
     "params": [
       {
-        "name": "slug",
+ "name": "slug",
         "type": "text",
         "required": true,
-        "placeholder": "Slug chapter komik.",
+ "placeholder": "Slug chapter komik.",
         "defaultValue": ""
       }
     ],
@@ -971,23 +971,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv1",
-    "name": "Brat Canvas",
+ "name": "Brat Canvas",
     "method": "GET",
     "path": "/api/canvas/brat",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Ubah teks menjadi format stiker/gambar bergaya tren minimalis Brat.",
+ "description": "Ubah teks menjadi format stiker/gambar bergaya tren minimalis Brat.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/canvas/brat?text=halo%20nexa",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Kata-kata atau kalimat teks.",
+ "placeholder": "Kata-kata atau kalimat teks.",
         "defaultValue": ""
       }
     ],
@@ -995,23 +995,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv2",
-    "name": "Bratvid Canvas",
+ "name": "Bratvid Canvas",
     "method": "GET",
     "path": "/api/canvas/bratvid",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Ubah teks menjadi video klip animasi minimalis berlatar belakang neon hijau Brat.",
+ "description": "Ubah teks menjadi video klip animasi minimalis berlatar belakang neon hijau Brat.",
     "outputType": "video",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/canvas/bratvid?text=halo%20nexa",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Isi teks sticker.",
+ "placeholder": "Isi teks sticker.",
         "defaultValue": ""
       }
     ],
@@ -1019,23 +1019,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv3",
-    "name": "WMP1 Canvas",
+ "name": "WMP1 Canvas",
     "method": "GET",
     "path": "/wmp1",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Render teks dalam visualisasi retro bergaya pemutar musik Windows Media Player v1.",
+ "description": "Render teks dalam visualisasi retro bergaya pemutar musik Windows Media Player v1.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/wmp1?text=ngapain+cemburu|kan|cuman+sebatas|teman",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Teks lirik, gunakan pembatas \"|\" untuk baris baru.",
+ "placeholder": "Teks lirik, gunakan pembatas \"|\" untuk baris baru.",
         "defaultValue": ""
       }
     ],
@@ -1043,23 +1043,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv4",
-    "name": "WMP2 Canvas",
+ "name": "WMP2 Canvas",
     "method": "GET",
     "path": "/wmp2",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Render teks visualisasi audio bergaya Windows Media Player v2 retro.",
+ "description": "Render teks visualisasi audio bergaya Windows Media Player v2 retro.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/wmp2?text=ngapain+cemburu|kan|cuman+sebatas|teman",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Lirik teks dipisah dengan karakter \"|\".",
+ "placeholder": "Lirik teks dipisah dengan karakter \"|\".",
         "defaultValue": ""
       }
     ],
@@ -1067,51 +1067,51 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv5",
-    "name": "Nokia Canvas",
+ "name": "Nokia Canvas",
     "method": "GET",
     "path": "/nokia",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Mockup layar ponsel legendaris Nokia jadul berisikan sms kustom.",
+ "description": "Mockup layar ponsel legendaris Nokia jadul berisikan sms kustom.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/nokia?text=kata-kata+hari+ini&from=nexa&date=08/06/2026&time=12:00&title=nexa",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Isi SMS teks yang masuk.",
+ "placeholder": "Isi SMS teks yang masuk.",
         "defaultValue": ""
       },
       {
-        "name": "from",
+ "name": "from",
         "type": "text",
         "required": true,
-        "placeholder": "Pengirim pesan SMS.",
+ "placeholder": "Pengirim pesan SMS.",
         "defaultValue": ""
       },
       {
-        "name": "date",
+ "name": "date",
         "type": "text",
         "required": false,
-        "placeholder": "Tanggal opsional (Format: DD/MM/YYYY).",
+ "placeholder": "Tanggal opsional (Format: DD/MM/YYYY).",
         "defaultValue": ""
       },
       {
-        "name": "time",
+ "name": "time",
         "type": "text",
         "required": false,
-        "placeholder": "Waktu opsional (Format: HH:MM).",
+ "placeholder": "Waktu opsional (Format: HH:MM).",
         "defaultValue": ""
       },
       {
-        "name": "title",
+ "name": "title",
         "type": "text",
         "required": false,
-        "placeholder": "Judul header layar.",
+ "placeholder": "Judul header layar.",
         "defaultValue": ""
       }
     ],
@@ -1119,23 +1119,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv8",
-    "name": "IQC",
+ "name": "IQC",
     "method": "GET",
     "path": "/api/canvas/iqc",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Buat quote card seperti iphone.",
+ "description": "Buat quote card seperti iphone.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/canvas/iqc?text=hasbunallah+wa+nikmal+wakil",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Isi teks quote.",
+ "placeholder": "Isi teks quote.",
         "defaultValue": ""
       }
     ],
@@ -1143,37 +1143,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv9",
-    "name": "TTQC (TikTok Quote Card)",
+ "name": "TTQC (TikTok Quote Card)",
     "method": "GET",
     "path": "/ttqc",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Buat quote card bergaya tangkapan layar komentar/chat TikTok.",
+ "description": "Buat quote card bergaya tangkapan layar komentar/chat TikTok.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ttqc?url=https://clooud.my.id/uploder/uploads/fRkHHO.jpeg&name=NexaDev&text=halo+gua+nexa",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL foto profil pengguna.",
+ "placeholder": "URL foto profil pengguna.",
         "defaultValue": ""
       },
       {
-        "name": "name",
+ "name": "name",
         "type": "text",
         "required": true,
-        "placeholder": "Nama pengguna yang ditampilkan.",
+ "placeholder": "Nama pengguna yang ditampilkan.",
         "defaultValue": ""
       },
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Isi teks quote/komentar.",
+ "placeholder": "Isi teks quote/komentar.",
         "defaultValue": ""
       }
     ],
@@ -1181,23 +1181,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv10",
-    "name": "Fake FF solo",
+ "name": "Fake FF solo",
     "method": "GET",
     "path": "/fakeff",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Mockup profil game Free Fire versi 2 dengan dukungan karakter unicode pada nickname.",
+ "description": "Mockup profil game Free Fire versi 2 dengan dukungan karakter unicode pada nickname.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/fakeff?usn=NexaDev",
+    "example": "",
     "params": [
       {
-        "name": "usn",
+ "name": "usn",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname/username yang ditampilkan pada profil.",
+ "placeholder": "Nickname/username yang ditampilkan pada profil.",
         "defaultValue": ""
       }
     ],
@@ -1205,44 +1205,44 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv17",
-    "name": "Fake FF Squad",
+ "name": "Fake FF Squad",
     "method": "GET",
     "path": "/api/fakeff4/",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Mockup Free Fire mode Squad dengan 4 nickname pemain kustom.",
+ "description": "Mockup Free Fire mode Squad dengan 4 nickname pemain kustom.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/fakeff4/?nickname1=Satu&nickname2=Dua&nickname3=Tiga&nickname4=Empat",
+    "example": "",
     "params": [
       {
-        "name": "nickname1",
+ "name": "nickname1",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 1.",
+ "placeholder": "Nickname pemain 1.",
         "defaultValue": ""
       },
       {
-        "name": "nickname2",
+ "name": "nickname2",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 2.",
+ "placeholder": "Nickname pemain 2.",
         "defaultValue": ""
       },
       {
-        "name": "nickname3",
+ "name": "nickname3",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 3.",
+ "placeholder": "Nickname pemain 3.",
         "defaultValue": ""
       },
       {
-        "name": "nickname4",
+ "name": "nickname4",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 4.",
+ "placeholder": "Nickname pemain 4.",
         "defaultValue": ""
       }
     ],
@@ -1250,51 +1250,51 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv18",
-    "name": "Fake FF Quintet",
+ "name": "Fake FF Quintet",
     "method": "GET",
     "path": "/api/fakeff5/",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Mockup Free Fire mode Quintet dengan 5 nickname pemain kustom.",
+ "description": "Mockup Free Fire mode Quintet dengan 5 nickname pemain kustom.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/fakeff5/?nickname1=A&nickname2=B&nickname3=C&nickname4=D&nickname5=E",
+    "example": "",
     "params": [
       {
-        "name": "nickname1",
+ "name": "nickname1",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 1.",
+ "placeholder": "Nickname pemain 1.",
         "defaultValue": ""
       },
       {
-        "name": "nickname2",
+ "name": "nickname2",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 2.",
+ "placeholder": "Nickname pemain 2.",
         "defaultValue": ""
       },
       {
-        "name": "nickname3",
+ "name": "nickname3",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 3.",
+ "placeholder": "Nickname pemain 3.",
         "defaultValue": ""
       },
       {
-        "name": "nickname4",
+ "name": "nickname4",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 4.",
+ "placeholder": "Nickname pemain 4.",
         "defaultValue": ""
       },
       {
-        "name": "nickname5",
+ "name": "nickname5",
         "type": "text",
         "required": true,
-        "placeholder": "Nickname pemain 5.",
+ "placeholder": "Nickname pemain 5.",
         "defaultValue": ""
       }
     ],
@@ -1302,37 +1302,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv11",
-    "name": "IQC Dark",
+ "name": "IQC Dark",
     "method": "GET",
     "path": "/iqc-dark",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Quote card bergaya chat pertanyaan dengan tema gelap (dark mode), lengkap dengan gambar dan waktu.",
+ "description": "Quote card bergaya chat pertanyaan dengan tema gelap (dark mode), lengkap dengan gambar dan waktu.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/iqc-dark?text=aku+lucu+gak%3F&time=01.27&url=https://clooud.my.id/uploder/uploads/fRkHHO.jpeg",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Isi teks pertanyaan/quote.",
+ "placeholder": "Isi teks pertanyaan/quote.",
         "defaultValue": ""
       },
       {
-        "name": "time",
+ "name": "time",
         "type": "text",
         "required": false,
-        "placeholder": "Waktu yang ditampilkan (Format: HH.MM).",
+ "placeholder": "Waktu yang ditampilkan (Format: HH.MM).",
         "defaultValue": ""
       },
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL gambar pendukung yang ditampilkan pada card.",
+ "placeholder": "URL gambar pendukung yang ditampilkan pada card.",
         "defaultValue": ""
       }
     ],
@@ -1340,44 +1340,44 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv12",
-    "name": "Instagram Story Image",
+ "name": "Instagram Story Image",
     "method": "GET",
     "path": "/igstory-img",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Mockup tampilan Instagram Story lengkap dengan foto, avatar, dan nama pengguna.",
+ "description": "Mockup tampilan Instagram Story lengkap dengan foto, avatar, dan nama pengguna.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/igstory-img?photo=https://clooud.my.id/uploder/uploads/jaoCqc.jpeg&avatar=https://clooud.my.id/uploder/uploads/Mbasnl.jpeg&usn=nexadev&name=Nexa",
+    "example": "",
     "params": [
       {
-        "name": "photo",
+ "name": "photo",
         "type": "text",
         "required": true,
-        "placeholder": "URL foto utama story.",
+ "placeholder": "URL foto utama story.",
         "defaultValue": ""
       },
       {
-        "name": "avatar",
+ "name": "avatar",
         "type": "text",
         "required": true,
-        "placeholder": "URL foto profil/avatar pengguna.",
+ "placeholder": "URL foto profil/avatar pengguna.",
         "defaultValue": ""
       },
       {
-        "name": "usn",
+ "name": "usn",
         "type": "text",
         "required": true,
-        "placeholder": "Username pengguna.",
+ "placeholder": "Username pengguna.",
         "defaultValue": ""
       },
       {
-        "name": "name",
+ "name": "name",
         "type": "text",
         "required": true,
-        "placeholder": "Nama tampilan (display name) pengguna.",
+ "placeholder": "Nama tampilan (display name) pengguna.",
         "defaultValue": ""
       }
     ],
@@ -1385,37 +1385,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv13",
-    "name": "Fake Call",
+ "name": "Fake Call",
     "method": "GET",
     "path": "/fakecall",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Mockup tampilan layar panggilan masuk (fake incoming call) dengan foto profil dan durasi kustom.",
+ "description": "Mockup tampilan layar panggilan masuk (fake incoming call) dengan foto profil dan durasi kustom.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/fakecall?ppurl=https://clooud.my.id/uploder/uploads/SggiMA.jpeg&name=NexaDev&duration=19.45",
+    "example": "",
     "params": [
       {
-        "name": "ppurl",
+ "name": "ppurl",
         "type": "text",
         "required": true,
-        "placeholder": "URL foto profil penelepon.",
+ "placeholder": "URL foto profil penelepon.",
         "defaultValue": ""
       },
       {
-        "name": "name",
+ "name": "name",
         "type": "text",
         "required": true,
-        "placeholder": "Nama penelepon yang ditampilkan.",
+ "placeholder": "Nama penelepon yang ditampilkan.",
         "defaultValue": ""
       },
       {
-        "name": "duration",
+ "name": "duration",
         "type": "text",
         "required": true,
-        "placeholder": "Durasi panggilan (Format: MM.SS).",
+ "placeholder": "Durasi panggilan (Format: MM.SS).",
         "defaultValue": ""
       }
     ],
@@ -1423,65 +1423,65 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv14",
-    "name": "QCWA (Quote Card WhatsApp) + Gambar",
+ "name": "QCWA (Quote Card WhatsApp) + Gambar",
     "method": "GET",
     "path": "/qcwa",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Quote card bergaya chat WhatsApp lengkap dengan lampiran gambar, mendukung mode terang/gelap.",
+ "description": "Quote card bergaya chat WhatsApp lengkap dengan lampiran gambar, mendukung mode terang/gelap.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/qcwa?usn=raja+iblis&phone=6287876034799&pp=https://clooud.my.id/uploder/uploads/BJLnsy.png&text=btw+ini+my+bini+gw&mode=light&tag=ara-ara&img=https://clooud.my.id/uploder/uploads/MRzOni.jpg",
+    "example": "",
     "params": [
       {
-        "name": "usn",
+ "name": "usn",
         "type": "text",
         "required": true,
-        "placeholder": "Nama kontak pengirim pesan.",
+ "placeholder": "Nama kontak pengirim pesan.",
         "defaultValue": ""
       },
       {
-        "name": "phone",
+ "name": "phone",
         "type": "text",
         "required": true,
-        "placeholder": "Nomor telepon kontak (format internasional).",
+ "placeholder": "Nomor telepon kontak (format internasional).",
         "defaultValue": ""
       },
       {
-        "name": "pp",
+ "name": "pp",
         "type": "text",
         "required": true,
-        "placeholder": "URL foto profil kontak.",
+ "placeholder": "URL foto profil kontak.",
         "defaultValue": ""
       },
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Isi teks pesan chat.",
+ "placeholder": "Isi teks pesan chat.",
         "defaultValue": ""
       },
       {
-        "name": "mode",
+ "name": "mode",
         "type": "text",
         "required": false,
-        "placeholder": "Tema tampilan: light atau dark (default: light).",
+ "placeholder": "Tema tampilan: light atau dark (default: light).",
         "defaultValue": ""
       },
       {
-        "name": "tag",
+ "name": "tag",
         "type": "text",
         "required": false,
-        "placeholder": "Label/tag tambahan pada gambar.",
+ "placeholder": "Label/tag tambahan pada gambar.",
         "defaultValue": ""
       },
       {
-        "name": "img",
+ "name": "img",
         "type": "text",
         "required": true,
-        "placeholder": "URL gambar lampiran yang disertakan dalam chat.",
+ "placeholder": "URL gambar lampiran yang disertakan dalam chat.",
         "defaultValue": ""
       }
     ],
@@ -1489,58 +1489,58 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv15",
-    "name": "QCWA (Quote Card WhatsApp)",
+ "name": "QCWA (Quote Card WhatsApp)",
     "method": "GET",
     "path": "/qcwa",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Quote card bergaya chat WhatsApp tanpa lampiran gambar, mendukung mode terang/gelap.",
+ "description": "Quote card bergaya chat WhatsApp tanpa lampiran gambar, mendukung mode terang/gelap.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/qcwa?usn=raja+iblis&phone=6287876034799&pp=https://clooud.my.id/uploder/uploads/BJLnsy.png&text=btw+ini+my+bini+gw&mode=light&tag=ara-ara",
+    "example": "",
     "params": [
       {
-        "name": "usn",
+ "name": "usn",
         "type": "text",
         "required": true,
-        "placeholder": "Nama kontak pengirim pesan.",
+ "placeholder": "Nama kontak pengirim pesan.",
         "defaultValue": ""
       },
       {
-        "name": "phone",
+ "name": "phone",
         "type": "text",
         "required": true,
-        "placeholder": "Nomor telepon kontak (format internasional).",
+ "placeholder": "Nomor telepon kontak (format internasional).",
         "defaultValue": ""
       },
       {
-        "name": "pp",
+ "name": "pp",
         "type": "text",
         "required": true,
-        "placeholder": "URL foto profil kontak.",
+ "placeholder": "URL foto profil kontak.",
         "defaultValue": ""
       },
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": true,
-        "placeholder": "Isi teks pesan chat.",
+ "placeholder": "Isi teks pesan chat.",
         "defaultValue": ""
       },
       {
-        "name": "mode",
+ "name": "mode",
         "type": "text",
         "required": false,
-        "placeholder": "Tema tampilan: light atau dark (default: light).",
+ "placeholder": "Tema tampilan: light atau dark (default: light).",
         "defaultValue": ""
       },
       {
-        "name": "tag",
+ "name": "tag",
         "type": "text",
         "required": false,
-        "placeholder": "Label/tag tambahan pada gambar.",
+ "placeholder": "Label/tag tambahan pada gambar.",
         "defaultValue": ""
       }
     ],
@@ -1548,30 +1548,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv16",
-    "name": "Drake Meme",
+ "name": "Drake Meme",
     "method": "GET",
     "path": "/drakmeme",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Buat meme perbandingan klasik Drake dengan dua teks pilihan.",
+ "description": "Buat meme perbandingan klasik Drake dengan dua teks pilihan.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/drakmeme?text1=baso&text2=mieayam",
+    "example": "",
     "params": [
       {
-        "name": "text1",
+ "name": "text1",
         "type": "text",
         "required": true,
-        "placeholder": "Teks atas (pilihan yang ditolak).",
+ "placeholder": "Teks atas (pilihan yang ditolak).",
         "defaultValue": ""
       },
       {
-        "name": "text2",
+ "name": "text2",
         "type": "text",
         "required": true,
-        "placeholder": "Teks bawah (pilihan yang disukai).",
+ "placeholder": "Teks bawah (pilihan yang disukai).",
         "defaultValue": ""
       }
     ],
@@ -1579,23 +1579,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv19",
-    "name": "MP4 to ASCII Art",
+ "name": "MP4 to ASCII Art",
     "method": "GET",
     "path": "/api/toascli/",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Ubah video MP4 menjadi video ASCII art full color.",
+ "description": "Ubah video MP4 menjadi video ASCII art full color.",
     "outputType": "video",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/toascli/?url=https://c.termai.cc/v130/lUwyo.mp4",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL video MP4 yang ingin diubah ke ASCII art.",
+ "placeholder": "URL video MP4 yang ingin diubah ke ASCII art.",
         "defaultValue": ""
       }
     ],
@@ -1603,30 +1603,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv20",
-    "name": "Music Card",
+ "name": "Music Card",
     "method": "GET",
     "path": "/api/musiccard/",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Buat video MP4 kartu music player dari judul lagu dan nama artis.",
+ "description": "Buat video MP4 kartu music player dari judul lagu dan nama artis.",
     "outputType": "video",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/musiccard/?lagu=amnesia&artis=Al-Ghazali",
+    "example": "",
     "params": [
       {
-        "name": "lagu",
+ "name": "lagu",
         "type": "text",
         "required": true,
-        "placeholder": "Judul lagu.",
+ "placeholder": "Judul lagu.",
         "defaultValue": ""
       },
       {
-        "name": "artis",
+ "name": "artis",
         "type": "text",
         "required": true,
-        "placeholder": "Nama artis atau penyanyi.",
+ "placeholder": "Nama artis atau penyanyi.",
         "defaultValue": ""
       }
     ],
@@ -1634,23 +1634,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv21",
-    "name": "Foto to ASCII Art",
+ "name": "Foto to ASCII Art",
     "method": "GET",
     "path": "/api/pngtoascli/",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Ubah foto menjadi gambar ASCII art.",
+ "description": "Ubah foto menjadi gambar ASCII art.",
     "outputType": "binary-png",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/pngtoascli/?url=https://clooud.my.id/uploder/uploads/qifebjnteq.jpg",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL foto yang ingin diubah ke ASCII art.",
+ "placeholder": "URL foto yang ingin diubah ke ASCII art.",
         "defaultValue": ""
       }
     ],
@@ -1658,37 +1658,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "cv22",
-    "name": "Smeme",
+ "name": "Smeme",
     "method": "GET",
     "path": "/smeme",
     "folder": "Canvas",
     "subfolder": "",
-    "description": "Buat meme dari gambar dengan teks atas dan bawah.",
+ "description": "Buat meme dari gambar dengan teks atas dan bawah.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexaadev.my.id/smeme?url=https://picsum.photos/id/237/800/600.jpg&top=Halo%20bree&bottom=Ini%20smeme",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL gambar yang ingin dijadikan meme.",
+ "placeholder": "URL gambar yang ingin dijadikan meme.",
         "defaultValue": ""
       },
       {
-        "name": "top",
+ "name": "top",
         "type": "text",
         "required": true,
-        "placeholder": "Teks bagian atas.",
+ "placeholder": "Teks bagian atas.",
         "defaultValue": ""
       },
       {
-        "name": "bottom",
+ "name": "bottom",
         "type": "text",
         "required": true,
-        "placeholder": "Teks bagian bawah.",
+ "placeholder": "Teks bagian bawah.",
         "defaultValue": ""
       }
     ],
@@ -1696,55 +1696,55 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "r1",
-    "name": "Random PAP",
+ "name": "Random PAP",
     "method": "GET",
     "path": "/api/random/pap",
     "folder": "Random",
     "subfolder": "",
-    "description": "Mengambil gambar PAP / foto kasual acak estetis dari server.",
+ "description": "Mengambil gambar PAP / foto kasual acak estetis dari server.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/random/pap",
+    "example": "",
     "params": [],
     "updatedAt": ""
   },
   {
     "id": "r2",
-    "name": "Random Anime",
+ "name": "Random Anime",
     "method": "GET",
     "path": "/api/random/anime",
     "folder": "Random",
     "subfolder": "",
-    "description": "Mengambil gambar wallpaper / fanart anime acak kualitas HD.",
+ "description": "Mengambil gambar wallpaper / fanart anime acak kualitas HD.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/random/anime",
+    "example": "",
     "params": [],
     "updatedAt": ""
   },
   {
     "id": "src1",
-    "name": "MCPDL Search",
+ "name": "MCPDL Search",
     "method": "GET",
     "path": "/api/mcpdl/",
     "folder": "Search",
     "subfolder": "",
-    "description": "Mencari add-on, mod, skin, texture, atau map Minecraft PE/Bedrock dari MCPDL.",
+ "description": "Mencari add-on, mod, skin, texture, atau map Minecraft PE/Bedrock dari MCPDL.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/mcpdl/?q=lucky+block",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": true,
-        "placeholder": "Kata kunci pencarian Minecraft.",
+ "placeholder": "Kata kunci pencarian Minecraft.",
         "defaultValue": ""
       }
     ],
@@ -1752,62 +1752,62 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "nw1",
-    "name": "FF News Feed",
+ "name": "FF News Feed",
     "method": "GET",
     "path": "/berita/ffnews/",
     "folder": "Berita",
     "subfolder": "",
-    "description": "Mengambil berita, event, dan update terbaru seputar game Free Fire secara langsung.",
+ "description": "Mengambil berita, event, dan update terbaru seputar game Free Fire secara langsung.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/berita/ffnews/",
+    "example": "",
     "params": [],
     "updatedAt": ""
   },
   {
     "id": "in1",
-    "name": "Info Gempa BMKG",
+ "name": "Info Gempa BMKG",
     "method": "GET",
     "path": "/tools/infogempa/",
     "folder": "Info",
     "subfolder": "",
-    "description": "Menampilkan data seismik gempa bumi terbaru berskala di atas 5.0 SR langsung dari BMKG.",
+ "description": "Menampilkan data seismik gempa bumi terbaru berskala di atas 5.0 SR langsung dari BMKG.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/tools/infogempa/",
+    "example": "",
     "params": [],
     "updatedAt": ""
   },
   {
     "id": "in2",
-    "name": "Info Cuaca",
+ "name": "Info Cuaca",
     "method": "GET",
     "path": "/api/cuaca",
     "folder": "Info",
     "subfolder": "",
-    "description": "Cek informasi perkiraan cuaca kota tertentu secara real-time.",
+ "description": "Cek informasi perkiraan cuaca kota tertentu secara real-time.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/cuaca?q=bandung&index=1",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": true,
-        "placeholder": "Nama kota atau wilayah.",
+ "placeholder": "Nama kota atau wilayah.",
         "defaultValue": ""
       },
       {
-        "name": "index",
+ "name": "index",
         "type": "number",
         "required": false,
-        "placeholder": "Indeks hari/sesi cuaca.",
+ "placeholder": "Indeks hari/sesi cuaca.",
         "defaultValue": ""
       }
     ],
@@ -1815,23 +1815,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "in3",
-    "name": "Metadata Channel",
+ "name": "Metadata Channel",
     "method": "GET",
     "path": "/api/channel/",
     "folder": "Info",
     "subfolder": "",
-    "description": "Mengambil informasi metadata dan detail dari saluran (channel) WhatsApp.",
+ "description": "Mengambil informasi metadata dan detail dari saluran (channel) WhatsApp.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/channel/?url=https://whatsapp.com/channel/0029Vb7TkCcD38CStrAMMb3N",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": true,
-        "placeholder": "URL channel WhatsApp.",
+ "placeholder": "URL channel WhatsApp.",
         "defaultValue": ""
       }
     ],
@@ -1839,71 +1839,71 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "is1",
-    "name": "Doa Harian",
+ "name": "Doa Harian",
     "method": "GET",
     "path": "/api/doa",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Kumpulan doa harian lengkap beserta transliterasi arab, latin, dan terjemahan bahasa Indonesia.",
+ "description": "Kumpulan doa harian lengkap beserta transliterasi arab, latin, dan terjemahan bahasa Indonesia.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/doa",
+    "example": "",
     "params": [],
     "updatedAt": ""
   },
   {
     "id": "is2",
-    "name": "Jadwal Sholat Docs",
+ "name": "Jadwal Sholat Docs",
     "method": "GET",
     "path": "/jadwalsholat/docs",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Dokumentasi endpoint, parameter apatch, dan string patch Jadwal Shalat API.",
+ "description": "Dokumentasi endpoint, parameter apatch, dan string patch Jadwal Shalat API.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/docs",
+    "example": "",
     "params": [],
     "updatedAt": ""
   },
   {
     "id": "is3",
-    "name": "Jadwal Sholat Provinsi",
+ "name": "Jadwal Sholat Provinsi",
     "method": "GET",
     "path": "/jadwalsholat/provinsi",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Ambil daftar seluruh provinsi untuk jadwal shalat.",
+ "description": "Ambil daftar seluruh provinsi untuk jadwal shalat.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/provinsi",
+    "example": "",
     "params": [],
     "updatedAt": ""
   },
   {
     "id": "is4",
-    "name": "Jadwal Sholat Kab/Kota",
+ "name": "Jadwal Sholat Kab/Kota",
     "method": "GET",
     "path": "/jadwalsholat/kabkota",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Ambil daftar kabupaten/kota berdasarkan provinsi.",
+ "description": "Ambil daftar kabupaten/kota berdasarkan provinsi.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/kabkota?provinsi=Jawa%20Barat",
+    "example": "",
     "params": [
       {
-        "name": "provinsi",
+ "name": "provinsi",
         "type": "text",
         "required": true,
-        "placeholder": "Nama provinsi.",
+ "placeholder": "Nama provinsi.",
         "defaultValue": ""
       }
     ],
@@ -1911,44 +1911,44 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "is5",
-    "name": "Jadwal Sholat Bulanan",
+ "name": "Jadwal Sholat Bulanan",
     "method": "GET",
     "path": "/jadwalsholat/jadwal",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Ambil jadwal shalat bulanan berdasarkan provinsi, kabupaten/kota, bulan, dan tahun.",
+ "description": "Ambil jadwal shalat bulanan berdasarkan provinsi, kabupaten/kota, bulan, dan tahun.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/jadwal?provinsi=Jawa%20Barat&kabkota=Kab.%20Kuningan&bulan=12&tahun=2026",
+    "example": "",
     "params": [
       {
-        "name": "provinsi",
+ "name": "provinsi",
         "type": "text",
         "required": true,
-        "placeholder": "Nama provinsi.",
+ "placeholder": "Nama provinsi.",
         "defaultValue": ""
       },
       {
-        "name": "kabkota",
+ "name": "kabkota",
         "type": "text",
         "required": true,
-        "placeholder": "Nama kabupaten/kota.",
+ "placeholder": "Nama kabupaten/kota.",
         "defaultValue": ""
       },
       {
-        "name": "bulan",
+ "name": "bulan",
         "type": "number",
         "required": true,
-        "placeholder": "Nomor bulan (1-12).",
+ "placeholder": "Nomor bulan (1-12).",
         "defaultValue": ""
       },
       {
-        "name": "tahun",
+ "name": "tahun",
         "type": "number",
         "required": true,
-        "placeholder": "Tahun (contoh: 2026).",
+ "placeholder": "Tahun (contoh: 2026).",
         "defaultValue": ""
       }
     ],
@@ -1956,51 +1956,51 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "is6",
-    "name": "Jadwal Sholat Update Meta",
+ "name": "Jadwal Sholat Update Meta",
     "method": "GET",
     "path": "/jadwalsholat/meta",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Mengubah metadata provinsi, kabkota, bulan, tahun, dan bulan_nama pada cache jadwal.",
+ "description": "Mengubah metadata provinsi, kabkota, bulan, tahun, dan bulan_nama pada cache jadwal.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/meta?provinsi=Jawa%20Barat&kabkota=Kab.%20Kuningan&bulan=12&tahun=2026&bulan_nama=Desember",
+    "example": "",
     "params": [
       {
-        "name": "provinsi",
+ "name": "provinsi",
         "type": "text",
         "required": false,
-        "placeholder": "Nama provinsi.",
+ "placeholder": "Nama provinsi.",
         "defaultValue": ""
       },
       {
-        "name": "kabkota",
+ "name": "kabkota",
         "type": "text",
         "required": false,
-        "placeholder": "Nama kabupaten/kota.",
+ "placeholder": "Nama kabupaten/kota.",
         "defaultValue": ""
       },
       {
-        "name": "bulan",
+ "name": "bulan",
         "type": "number",
         "required": false,
-        "placeholder": "Nomor bulan.",
+ "placeholder": "Nomor bulan.",
         "defaultValue": ""
       },
       {
-        "name": "tahun",
+ "name": "tahun",
         "type": "number",
         "required": false,
-        "placeholder": "Tahun.",
+ "placeholder": "Tahun.",
         "defaultValue": ""
       },
       {
-        "name": "bulan_nama",
+ "name": "bulan_nama",
         "type": "text",
         "required": false,
-        "placeholder": "Nama bulan.",
+ "placeholder": "Nama bulan.",
         "defaultValue": ""
       }
     ],
@@ -2008,44 +2008,44 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "is7",
-    "name": "Jadwal Sholat Single Patch",
+ "name": "Jadwal Sholat Single Patch",
     "method": "GET",
     "path": "/jadwalsholat/patch",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Patch satu waktu shalat dan/atau metadata wilayah & periode.",
+ "description": "Patch satu waktu shalat dan/atau metadata wilayah & periode.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/patch?tanggal=2026-12-04&waktu=maghrib&jam=18:05&bulan_nama=Desember",
+    "example": "",
     "params": [
       {
-        "name": "tanggal",
+ "name": "tanggal",
         "type": "text",
         "required": true,
-        "placeholder": "Tanggal format YYYY-MM-DD.",
+ "placeholder": "Tanggal format YYYY-MM-DD.",
         "defaultValue": ""
       },
       {
-        "name": "waktu",
+ "name": "waktu",
         "type": "text",
         "required": true,
-        "placeholder": "Waktu shalat (imsak, subuh, terbit, dhuha, dzuhur, ashar, maghrib, isya).",
+ "placeholder": "Waktu shalat (imsak, subuh, terbit, dhuha, dzuhur, ashar, maghrib, isya).",
         "defaultValue": ""
       },
       {
-        "name": "jam",
+ "name": "jam",
         "type": "text",
         "required": true,
-        "placeholder": "Jam format HH:MM.",
+ "placeholder": "Jam format HH:MM.",
         "defaultValue": ""
       },
       {
-        "name": "bulan_nama",
+ "name": "bulan_nama",
         "type": "text",
         "required": false,
-        "placeholder": "Nama bulan opsional.",
+ "placeholder": "Nama bulan opsional.",
         "defaultValue": ""
       }
     ],
@@ -2053,23 +2053,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "is8",
-    "name": "Jadwal Sholat Array Patch",
+ "name": "Jadwal Sholat Array Patch",
     "method": "GET",
     "path": "/jadwalsholat/apatch",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Patch banyak jadwal sekaligus memakai JSON array pada parameter apatch (atau patch[]).",
+ "description": "Patch banyak jadwal sekaligus memakai JSON array pada parameter apatch (atau patch[]).",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/apatch?apatch=%5B%7B%22tanggal%22%3A%222026-12-04%22%2C%22waktu%22%3A%22maghrib%22%2C%22jam%22%3A%2218%3A05%22%7D%2C%7B%22tanggal%22%3A%222026-12-05%22%2C%22waktu%22%3A%22subuh%22%2C%22jam%22%3A%2204%3A20%22%7D%5D",
+    "example": "",
     "params": [
       {
-        "name": "apatch",
+ "name": "apatch",
         "type": "text",
         "required": true,
-        "placeholder": "JSON array jadwal yang ingin di-patch.",
+ "placeholder": "JSON array jadwal yang ingin di-patch.",
         "defaultValue": ""
       }
     ],
@@ -2077,23 +2077,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "is9",
-    "name": "Jadwal Sholat String Patch",
+ "name": "Jadwal Sholat String Patch",
     "method": "GET",
     "path": "/jadwalsholat/spatch",
     "folder": "Islami",
     "subfolder": "",
-    "description": "Patch jadwal memakai format string dipisah titik koma (;) dan pipe (|): YYYY-MM-DD|waktu|HH:MM.",
+ "description": "Patch jadwal memakai format string dipisah titik koma (;) dan pipe (|): YYYY-MM-DD|waktu|HH:MM.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/jadwalsholat/spatch?spatch=2026-12-04%7Cmaghrib%7C18%3A05%3B2026-12-05%7Csubuh%7C04%3A20",
+    "example": "",
     "params": [
       {
-        "name": "spatch",
+ "name": "spatch",
         "type": "text",
         "required": true,
-        "placeholder": "String patch format YYYY-MM-DD|waktu|HH:MM.",
+ "placeholder": "String patch format YYYY-MM-DD|waktu|HH:MM.",
         "defaultValue": ""
       }
     ],
@@ -2101,23 +2101,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "ml1",
-    "name": "Build ML",
+ "name": "Build ML",
     "method": "GET",
     "path": "/api/buildml/",
     "folder": "MLBB",
     "subfolder": "",
-    "description": "Mengambil rekomendasi build item, emblem, dan spell hero Mobile Legends.",
+ "description": "Mengambil rekomendasi build item, emblem, dan spell hero Mobile Legends.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/buildml/?hero=fanny&key=",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "hero",
+ "name": "hero",
         "type": "text",
         "required": true,
-        "placeholder": "Nama hero Mobile Legends (contoh: fanny).",
+ "placeholder": "Nama hero Mobile Legends (contoh: fanny).",
         "defaultValue": ""
       }
     ],
@@ -2125,30 +2125,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "ml2",
-    "name": "Stalker ML",
+ "name": "Stalker ML",
     "method": "GET",
     "path": "/api/stalkml/",
     "folder": "MLBB",
     "subfolder": "",
-    "description": "Mengecek informasi profil dan nickname akun Mobile Legends berdasarkan User ID dan Zone ID.",
+ "description": "Mengecek informasi profil dan nickname akun Mobile Legends berdasarkan User ID dan Zone ID.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/stalkml/?id=12345678&zone=1234&key=",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "id",
+ "name": "id",
         "type": "text",
         "required": true,
-        "placeholder": "User ID akun Mobile Legends.",
+ "placeholder": "User ID akun Mobile Legends.",
         "defaultValue": ""
       },
       {
-        "name": "zone",
+ "name": "zone",
         "type": "text",
         "required": true,
-        "placeholder": "Zone ID / Server ID akun Mobile Legends.",
+ "placeholder": "Zone ID / Server ID akun Mobile Legends.",
         "defaultValue": ""
       }
     ],
@@ -2156,23 +2156,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "up1",
-    "name": "File Uploader",
+ "name": "File Uploader",
     "method": "POST",
     "path": "/uploder/",
     "folder": "Uploader",
     "subfolder": "",
-    "description": "Unggah file multimedia (JPG, PNG, WEBP, MP3, MP4, dll) via form-data. Mengembalikan response JSON dengan data URL file, tipe, ukuran, dan masa kedaluwarsa.",
+ "description": "Unggah file multimedia (JPG, PNG, WEBP, MP3, MP4, dll) via form-data. Mengembalikan response JSON dengan data URL file, tipe, ukuran, dan masa kedaluwarsa.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://clooud.my.id/uploder/",
+    "example": "",
     "params": [
       {
-        "name": "files[]",
+ "name": "files[]",
         "type": "text",
         "required": true,
-        "placeholder": "Berkas biner file unggahan (multipart/form-data).",
+ "placeholder": "Berkas biner file unggahan (multipart/form-data).",
         "defaultValue": ""
       }
     ],
@@ -2180,23 +2180,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784239677_7529",
-    "name": "Komik indo search",
+ "name": "Komik indo search",
     "method": "GET",
     "path": "/komik",
     "folder": "Anime",
     "subfolder": "komikindo",
-    "description": "Mencari judul komik subtitle Indonesia melalui database komik indo",
+ "description": "Mencari judul komik subtitle Indonesia melalui database komik indo",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komik?q=nano",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "nano machine",
+ "placeholder": "nano machine",
         "defaultValue": ""
       }
     ],
@@ -2204,23 +2204,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784239874_7804",
-    "name": "komik indo stream",
+ "name": "komik indo stream",
     "method": "GET",
     "path": "/komik",
     "folder": "Anime",
     "subfolder": "komikindo",
-    "description": "Dapatkan link streaming server gambar untuk episode tertentu",
+ "description": "Dapatkan link streaming server gambar untuk episode tertentu",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komik?slug=the-great-ruler-chapter-304",
+    "example": "",
     "params": [
       {
-        "name": "slug",
+ "name": "slug",
         "type": "text",
         "required": false,
-        "placeholder": "the-great-ruler-chapter-304",
+ "placeholder": "the-great-ruler-chapter-304",
         "defaultValue": ""
       }
     ],
@@ -2228,23 +2228,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784239968_5596",
-    "name": "komik indo update",
+ "name": "komik indo update",
     "method": "GET",
     "path": "/komik",
     "folder": "Anime",
     "subfolder": "komikindo",
-    "description": "dapatkan update komik indo",
+ "description": "dapatkan update komik indo",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komik?page=1",
+    "example": "",
     "params": [
       {
-        "name": "page",
+ "name": "page",
         "type": "text",
         "required": false,
-        "placeholder": "1",
+ "placeholder": "1",
         "defaultValue": ""
       }
     ],
@@ -2252,23 +2252,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784240037_6387",
-    "name": "komik indo daftar",
+ "name": "komik indo daftar",
     "method": "GET",
     "path": "/komik/daftar",
     "folder": "Anime",
     "subfolder": "komikindo",
-    "description": "ambil daftar komik indo",
+ "description": "ambil daftar komik indo",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komik/daftar?page=1",
+    "example": "",
     "params": [
       {
-        "name": "page",
+ "name": "page",
         "type": "text",
         "required": false,
-        "placeholder": "1",
+ "placeholder": "1",
         "defaultValue": ""
       }
     ],
@@ -2276,23 +2276,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784240149_8544",
-    "name": "komik indo details",
+ "name": "komik indo details",
     "method": "GET",
     "path": "/komik",
     "folder": "Anime",
     "subfolder": "komik indo",
-    "description": "Dapatkan info detail genre, skor, episode dan sinopsis komik indo.",
+ "description": "Dapatkan info detail genre, skor, episode dan sinopsis komik indo.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komik?slug=the-great-ruler",
+    "example": "",
     "params": [
       {
-        "name": "slug",
+ "name": "slug",
         "type": "text",
         "required": false,
-        "placeholder": "the-great-ruler",
+ "placeholder": "the-great-ruler",
         "defaultValue": ""
       }
     ],
@@ -2300,23 +2300,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784240212_3024",
-    "name": "komik indo page",
+ "name": "komik indo page",
     "method": "GET",
     "path": "/komik",
     "folder": "Anime",
     "subfolder": "komikindo",
-    "description": "ambil page dari komik indo",
+ "description": "ambil page dari komik indo",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/komik?page=2",
+    "example": "",
     "params": [
       {
-        "name": "page",
+ "name": "page",
         "type": "text",
         "required": false,
-        "placeholder": "2",
+ "placeholder": "2",
         "defaultValue": ""
       }
     ],
@@ -2324,30 +2324,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784280649_2399",
-    "name": "Reaction Channel",
+ "name": "Reaction Channel",
     "method": "GET",
     "path": "/api/rch",
     "folder": "Tools",
     "subfolder": "reaction",
-    "description": "gunakan reaction untuk react emoji pada massage channel WhatsApp kalian",
+ "description": "gunakan reaction untuk react emoji pada massage channel WhatsApp kalian",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key api.nexadev.my.id/home",
-    "example": "https://api.nexadev.my.id/api/rch?url=&reaction=&key=",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "https://whatsapp.com/channel/0029Vb7TkCcD38CStrAMMb3N/4550",
+ "placeholder": "https://whatsapp.com/channel/0029Vb7TkCcD38CStrAMMb3N/4550",
         "defaultValue": ""
       },
       {
-        "name": "reaction",
+ "name": "reaction",
         "type": "text",
         "required": false,
-        "placeholder": "🔥",
+ "placeholder": "🔥",
         "defaultValue": ""
       }
     ],
@@ -2355,30 +2355,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784291589_6194",
-    "name": "Fake ff duo",
+ "name": "Fake ff duo",
     "method": "GET",
     "path": "/fakeffduo",
     "folder": "Canvas",
     "subfolder": "Fakeffduo",
-    "description": "buat Fake ff duo mu sekarang 🔥",
+ "description": "buat Fake ff duo mu sekarang 🔥",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/fakeffduo/?nickname1=nexa&nickname2=nexaa",
+    "example": "",
     "params": [
       {
-        "name": "nickname1",
+ "name": "nickname1",
         "type": "text",
         "required": false,
-        "placeholder": "NexaDev",
+ "placeholder": "GalaxyHub",
         "defaultValue": ""
       },
       {
-        "name": "nickname2",
+ "name": "nickname2",
         "type": "text",
         "required": false,
-        "placeholder": "Xy Pemula",
+ "placeholder": "Xy Pemula",
         "defaultValue": ""
       }
     ],
@@ -2386,23 +2386,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784539626_3839",
-    "name": "chat Gpt3",
+ "name": "chat Gpt3",
     "method": "GET",
     "path": "/ai/chatgptpro",
     "folder": "AI",
     "subfolder": "",
-    "description": "Ai Endpoint Chat Gpt3",
+ "description": "Ai Endpoint Chat Gpt3",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ai/chatgptpro/?q=apa%20itu%20axios",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "apa itu axios",
+ "placeholder": "apa itu axios",
         "defaultValue": ""
       }
     ],
@@ -2410,23 +2410,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784540073_8363",
-    "name": "chat gpt4",
+ "name": "chat gpt4",
     "method": "GET",
     "path": "/ai/gpt4",
     "folder": "AI",
     "subfolder": "gpt4",
-    "description": "Endpoint API untuk interaksi tanya-jawab dan pemrosesan teks menggunakan model AI GPT-4.",
+ "description": "Endpoint API untuk interaksi tanya-jawab dan pemrosesan teks menggunakan model AI GPT-4.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ai/gpt4/?q=apa%20itu%20php",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "apa itu php",
+ "placeholder": "apa itu php",
         "defaultValue": ""
       }
     ],
@@ -2434,23 +2434,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784541516_2391",
-    "name": "felo ai",
+ "name": "felo ai",
     "method": "GET",
     "path": "/ai/felo",
     "folder": "AI",
     "subfolder": "felo",
-    "description": "Endpoint pencarian cerdas berbasis Felo AI untuk memberikan jawaban terstruktur beserta referensi informasi dari internet.",
+ "description": "Endpoint pencarian cerdas berbasis Felo AI untuk memberikan jawaban terstruktur beserta referensi informasi dari internet.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ai/felo/?q=apa%20itu%20javascript",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "apa itu javascript",
+ "placeholder": "apa itu javascript",
         "defaultValue": ""
       }
     ],
@@ -2458,23 +2458,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784542772_1778",
-    "name": "Meta Llama 7.1",
+ "name": "Meta Llama 7.1",
     "method": "GET",
     "path": "/ai/llama",
     "folder": "AI",
     "subfolder": "Llama",
-    "description": "Endpoint kecerdasan buatan berbasis Llama untuk menjawab pertanyaan, pemrosesan teks, dan tugas percakapan umum.",
+ "description": "Endpoint kecerdasan buatan berbasis Llama untuk menjawab pertanyaan, pemrosesan teks, dan tugas percakapan umum.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ai/llama/?q=apa%20itu%20php",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "apa itu php",
+ "placeholder": "apa itu php",
         "defaultValue": ""
       }
     ],
@@ -2482,39 +2482,39 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784547223_8158",
-    "name": "quote bucin",
+ "name": "quote bucin",
     "method": "GET",
     "path": "/api/random/quotebucin",
     "folder": "Random",
     "subfolder": "quotebucin",
-    "description": "Endpoint untuk mendapatkan kata-kata romantis/bucin acak dalam format JSON.",
+ "description": "Endpoint untuk mendapatkan kata-kata romantis/bucin acak dalam format JSON.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/random/quotebucin/",
+    "example": "",
     "params": [],
     "updatedAt": "2026-07-20T11:34:41+00:00"
   },
   {
     "id": "custom_1784547842_6557",
-    "name": "deepsek ai",
+ "name": "deepsek ai",
     "method": "GET",
     "path": "/ai/deepsek",
     "folder": "AI",
     "subfolder": "deepsek",
-    "description": "AI berbasis DeepSeek dengan reasoning mendalam. Selalu menampilkan proses berpikir (think) dan jawaban akhir.",
+ "description": "AI berbasis DeepSeek dengan reasoning mendalam. Selalu menampilkan proses berpikir (think) dan jawaban akhir.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ai/deepsek/?text=apa+nodejs",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": false,
-        "placeholder": "apa itu node.js",
+ "placeholder": "apa itu node.js",
         "defaultValue": ""
       }
     ],
@@ -2522,23 +2522,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784548512_7396",
-    "name": "yt search",
+ "name": "yt search",
     "method": "GET",
     "path": "/tools/ytsearch",
     "folder": "Search",
     "subfolder": "ytsearch",
-    "description": "YouTube Search",
+ "description": "YouTube Search",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/tools/ytsearch/?q=karna+kamu",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "karna kamu",
+ "placeholder": "karna kamu",
         "defaultValue": ""
       }
     ],
@@ -2546,23 +2546,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784549869_3234",
-    "name": "spotify play",
+ "name": "spotify play",
     "method": "GET",
     "path": "/api/spotifyplay",
     "folder": "Downloader",
     "subfolder": "spotifyplay",
-    "description": "Endpoint pencarian dan pemutar lagu Spotify untuk mengunduh audio serta mengambil metadata musik secara instan.",
+ "description": "Endpoint pencarian dan pemutar lagu Spotify untuk mengunduh audio serta mengambil metadata musik secara instan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/spotifyplay/?q=karna+kamu",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "karna kamu",
+ "placeholder": "karna kamu",
         "defaultValue": ""
       }
     ],
@@ -2570,23 +2570,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784550694_2828",
-    "name": "yt play",
+ "name": "yt play",
     "method": "GET",
     "path": "/api/ytplay",
     "folder": "Downloader",
     "subfolder": "ytplay",
-    "description": "Endpoint pencarian dan pemutar media YouTube untuk mengunduh audio serta mengambil metadata secara instan.",
+ "description": "Endpoint pencarian dan pemutar media YouTube untuk mengunduh audio serta mengambil metadata secara instan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ytplay/?q=alone",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "cocomelon",
+ "placeholder": "cocomelon",
         "defaultValue": ""
       }
     ],
@@ -2594,23 +2594,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784551346_6446",
-    "name": "apple music",
+ "name": "apple music",
     "method": "GET",
     "path": "/api/applemusic",
     "folder": "Downloader",
     "subfolder": "apple music",
-    "description": "Endpoint pengunduh lagu Apple Music untuk mengunduh audio MP3 dan mengambil metadata lagu secara instan.",
+ "description": "Endpoint pengunduh lagu Apple Music untuk mengunduh audio MP3 dan mengambil metadata lagu secara instan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/applemusic/?url=https://music.apple.com/us/song/unholy-confessions/898356745",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "https://music.apple.com/us/song/unholy-confessions/898356745",
+ "placeholder": "https://music.apple.com/us/song/unholy-confessions/898356745",
         "defaultValue": ""
       }
     ],
@@ -2618,23 +2618,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784576901_1889",
-    "name": "Instagram download  (All post types)",
+ "name": "Instagram download (All post types)",
     "method": "GET",
     "path": "/api/ig",
     "folder": "Downloader",
     "subfolder": "Instagram",
-    "description": "Endpoint pengunduh konten Instagram untuk mengunduh foto, video, Reels, atau Carousel secara instan.",
+ "description": "Endpoint pengunduh konten Instagram untuk mengunduh foto, video, Reels, atau Carousel secara instan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ig/?url=https://www.instagram.com/reel/Da_eH4pva9C/?igsh=MWpzNXdhbjE1cjZmOA==",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "https://www.instagram.com/reel/Da_eH4pva9C/?igsh=MWpzNXdhbjE1cjZmOA==",
+ "placeholder": "https://www.instagram.com/reel/Da_eH4pva9C/?igsh=MWpzNXdhbjE1cjZmOA==",
         "defaultValue": ""
       }
     ],
@@ -2642,23 +2642,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784577180_6296",
-    "name": "Facebook downloader",
+ "name": "Facebook downloader",
     "method": "GET",
     "path": "/api/fb",
     "folder": "Downloader",
     "subfolder": "Facebook",
-    "description": "Endpoint pengunduh video Facebook untuk mengunduh video publik dalam kualitas SD/HD secara instan.",
+ "description": "Endpoint pengunduh video Facebook untuk mengunduh video publik dalam kualitas SD/HD secara instan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/fb/?url=https://www.facebook.com/share/r/176Gd2Y3F5/",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "https://api.nexadev.my.id/api/fb/?url=https://www.facebook.com/share/r/176Gd2Y3F5/",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -2666,23 +2666,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784577622_9870",
-    "name": "capcut downloader",
+ "name": "capcut downloader",
     "method": "GET",
     "path": "/api/capcut",
     "folder": "Downloader",
     "subfolder": "capcut",
-    "description": "Endpoint pengunduh video dan template CapCut tanpa watermark secara instan.",
+ "description": "Endpoint pengunduh video dan template CapCut tanpa watermark secara instan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/capcut/?url=https://www.capcut.com/tv2/ZSXXSAX2q/",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "https://www.capcut.com/tv2/ZSXXSAX2q/",
+ "placeholder": "https://www.capcut.com/tv2/ZSXXSAX2q/",
         "defaultValue": ""
       }
     ],
@@ -2690,23 +2690,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784578651_4610",
-    "name": "snaptik",
+ "name": "snaptik",
     "method": "GET",
     "path": "/api/snaptik/",
     "folder": "Downloader",
     "subfolder": "snaptik",
-    "description": "Endpoint pengunduh video TikTok tanpa watermark untuk mengunduh media dan audio secara instan.",
+ "description": "Endpoint pengunduh video TikTok tanpa watermark untuk mengunduh media dan audio secara instan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/snaptik/?url=https://vt.tiktok.com/ZSXXAnbkc/",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "url link vidio tiktok",
+ "placeholder": "url link vidio tiktok",
         "defaultValue": ""
       }
     ],
@@ -2714,30 +2714,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784579293_2423",
-    "name": "AL-Quran",
+ "name": "AL-Quran",
     "method": "GET",
     "path": "/api/quran/",
     "folder": "Islami",
     "subfolder": "quran",
-    "description": "Endpoint pencarian ayat Al-Qur'an untuk mengambil teks Arab, latin, dan terjemahan berdasarkan nomor surah dan ayat.",
+ "description": "Endpoint pencarian ayat Al-Qur'an untuk mengambil teks Arab, latin, dan terjemahan berdasarkan nomor surah dan ayat.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/quran/?surah=1&ayat=1",
+    "example": "",
     "params": [
       {
-        "name": "surah",
+ "name": "surah",
         "type": "text",
         "required": false,
-        "placeholder": "2",
+ "placeholder": "2",
         "defaultValue": ""
       },
       {
-        "name": "ayat",
+ "name": "ayat",
         "type": "text",
         "required": false,
-        "placeholder": "1",
+ "placeholder": "1",
         "defaultValue": ""
       }
     ],
@@ -2745,23 +2745,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784580105_8861",
-    "name": "AM Premium - Send",
+ "name": "AM Premium - Send",
     "method": "GET",
     "path": "/am/send/",
     "folder": "Tools",
     "subfolder": "amsend",
-    "description": "Kirim permintaan verifikasi/aktivasi akun Amazon Prime ke alamat email tujuan",
+ "description": "Kirim permintaan verifikasi/aktivasi akun Amazon Prime ke alamat email tujuan",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari api.nexadev.my.id/home",
-    "example": "https://api.nexadev.my.id/am/send/?email=&key=YOUR_KEY",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "email",
+ "name": "email",
         "type": "text",
         "required": false,
-        "placeholder": "isi dengan email kamu",
+ "placeholder": "isi dengan email kamu",
         "defaultValue": ""
       }
     ],
@@ -2769,30 +2769,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784580225_1833",
-    "name": "AM Premium - Verif",
+ "name": "AM Premium - Verif",
     "method": "GET",
     "path": "/am/verif/",
     "folder": "Tools",
     "subfolder": "amverif",
-    "description": "Verifikasi akun menggunakan link/kode konfirmasi yang diterima melalui email.",
+ "description": "Verifikasi akun menggunakan link/kode konfirmasi yang diterima melalui email.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari api.nexadev.my.id/home",
-    "example": "https://api.nexadev.my.id/am/verif/?email=user@email.com&link=https://alight-creative.firebaseapp.com/__/auth/links?link=https://alightcreative.com/auth_action/?apiKey%3DAIzaSyDrZ9jr_Y16lt&key=YOUR_KEY",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "email",
+ "name": "email",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       },
       {
-        "name": "link",
+ "name": "link",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -2800,37 +2800,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784687415_2512",
-    "name": "AL-Quran Full audio",
+ "name": "AL-Quran Full audio",
     "method": "GET",
     "path": "/api/quranaudio/",
     "folder": "Islami",
     "subfolder": "quranaudio",
-    "description": "Quran Audio API Wrapper adalah skrip/endpoint berbasis PHP yang mengambil data ayat Al-Qur'an beserta audio bacaannya secara otomatis, kemudian menyajikannya kembali dalam format JSON yang rapi",
+ "description": "Quran Audio API Wrapper adalah skrip/endpoint berbasis PHP yang mengambil data ayat Al-Qur'an beserta audio bacaannya secara otomatis, kemudian menyajikannya kembali dalam format JSON yang rapi",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/quranaudio/?surah=1&surat=1&mode=full",
+    "example": "",
     "params": [
       {
-        "name": "surah",
+ "name": "surah",
         "type": "text",
         "required": false,
-        "placeholder": "1",
+ "placeholder": "1",
         "defaultValue": ""
       },
       {
-        "name": "surat",
+ "name": "surat",
         "type": "text",
         "required": false,
-        "placeholder": "1",
+ "placeholder": "1",
         "defaultValue": ""
       },
       {
-        "name": "mode",
+ "name": "mode",
         "type": "text",
         "required": false,
-        "placeholder": "full",
+ "placeholder": "full",
         "defaultValue": ""
       }
     ],
@@ -2838,30 +2838,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784766765_1656",
-    "name": "Instagram view",
+ "name": "Instagram view",
     "method": "GET",
     "path": "/api/instagramview/",
     "folder": "SMM",
     "subfolder": "Instagramview",
-    "description": "api Untuk suntik Instagram Reals vidio",
+ "description": "api Untuk suntik Instagram Reals vidio",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari api.nexadev.my.id/home",
-    "example": "https://api.nexadev.my.id/api/instagramview/?url=&quantity=100",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "url reals vidio",
+ "placeholder": "url reals vidio",
         "defaultValue": ""
       },
       {
-        "name": "quantity",
+ "name": "quantity",
         "type": "text",
         "required": false,
-        "placeholder": "jumlah",
+ "placeholder": "jumlah",
         "defaultValue": ""
       }
     ],
@@ -2869,30 +2869,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784776312_3257",
-    "name": "WhatsApp Channel member",
+ "name": "WhatsApp Channel member",
     "method": "GET",
     "path": "/api/channelmem/",
     "folder": "SMM",
     "subfolder": "WhatsApp",
-    "description": "Api Endpoint untuk menambah Member saluran",
+ "description": "Api Endpoint untuk menambah Member saluran",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari api.nexadev.my.id/home",
-    "example": "https://api.nexadev.my.id/api/channelmem/?url=&quantity=",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan link channel kamu",
+ "placeholder": "masukan link channel kamu",
         "defaultValue": ""
       },
       {
-        "name": "quantity",
+ "name": "quantity",
         "type": "text",
         "required": false,
-        "placeholder": "jumlah",
+ "placeholder": "jumlah",
         "defaultValue": ""
       }
     ],
@@ -2900,23 +2900,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784788119_6741",
-    "name": "toqr",
+ "name": "toqr",
     "method": "GET",
     "path": "/tools/toqr",
     "folder": "Tools",
     "subfolder": "toqr",
-    "description": "buat url jadi QR",
+ "description": "buat url jadi QR",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/tools/toqr/?url=https://clooud.my.id/uploder/uploads/ISsVGW.jpg",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "url foto dll bebas",
+ "placeholder": "url foto dll bebas",
         "defaultValue": ""
       }
     ],
@@ -2924,23 +2924,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785072413_9881",
-    "name": "Spotify",
+ "name": "Spotify",
     "method": "GET",
     "path": "/api/spotify",
     "folder": "Downloader",
     "subfolder": "spotify",
-    "description": "Mengambil metadata lengkap lagu Spotify beserta direct link unduhan MP3 dalam format JSON.",
+ "description": "Mengambil metadata lengkap lagu Spotify beserta direct link unduhan MP3 dalam format JSON.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/spotify/?url=https://open.spotify.com/track/5vQSU3pxA9atqN6zMrcTU7?si=jEdF4DG3R2ShotykgqJE4A&utm_source=copy-link",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "https://open.spotify.com/track/5vQSU3pxA9atqN6zMrcTU7?si=jEdF4DG3R2ShotykgqJE4A&utm_source=copy-link",
+ "placeholder": "https://open.spotify.com/track/5vQSU3pxA9atqN6zMrcTU7?si=jEdF4DG3R2ShotykgqJE4A&utm_source=copy-link",
         "defaultValue": ""
       }
     ],
@@ -2948,23 +2948,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785073255_3082",
-    "name": "Instagram Stories",
+ "name": "Instagram Stories",
     "method": "GET",
     "path": "/api/igstories/",
     "folder": "Downloader",
     "subfolder": "igstories",
-    "description": "API untuk mengambil seluruh media Instagram Story aktif (foto/video) dari username tertentu dalam bentuk array media JSON.",
+ "description": "API untuk mengambil seluruh media Instagram Story aktif (foto/video) dari username tertentu dalam bentuk array media JSON.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/igstories/?username=",
+    "example": "",
     "params": [
       {
-        "name": "username",
+ "name": "username",
         "type": "text",
         "required": false,
-        "placeholder": "masukan username Ig nya",
+ "placeholder": "masukan username Ig nya",
         "defaultValue": ""
       }
     ],
@@ -2972,23 +2972,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785127663_2096",
-    "name": "mediafire",
+ "name": "mediafire",
     "method": "GET",
     "path": "/api/mediafire",
     "folder": "Downloader",
     "subfolder": "alok",
-    "description": "API untuk melakukan bypass dan meng-extrak direct download link dari URL Mediafire beserta informasi file nama file, ukuran, tipe MIME",
+ "description": "API untuk melakukan bypass dan meng-extrak direct download link dari URL Mediafire beserta informasi file nama file, ukuran, tipe MIME",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/mediafire/?url=https://www.mediafire.com/file/v7rlj8ngxj1621f/Nexa_Bot_v1.0.0.zip/file",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url nya",
+ "placeholder": "masukan url nya",
         "defaultValue": ""
       }
     ],
@@ -2996,23 +2996,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785129748_6180",
-    "name": "upscale",
+ "name": "upscale",
     "method": "GET",
     "path": "/api/upscale",
     "folder": "Tools",
     "subfolder": "upscale",
-    "description": "API untuk memperjelas, menjernihkan, dan meningkatkan resolusi gambar (HD Image Upscaling) secara otomatis dari URL gambar.",
+ "description": "API untuk memperjelas, menjernihkan, dan meningkatkan resolusi gambar (HD Image Upscaling) secara otomatis dari URL gambar.",
     "outputType": "image",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/upscale/?url=https://clooud.my.id/uploder/uploads/QdhzJe.jpg",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "kasih gambar nya pakai url uploder.nexadev.my.id",
+ "placeholder": "kasih gambar nya pakai url server",
         "defaultValue": ""
       }
     ],
@@ -3020,30 +3020,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785133957_8366",
-    "name": "upscale v1",
+ "name": "upscale v1",
     "method": "GET",
     "path": "/api/upscale1",
     "folder": "Tools",
     "subfolder": "upscalev1",
-    "description": "API generasi terbaru untuk meng-upscale dan memperjelas resolusi gambar secara instan dengan kustomisasi tingkat perbesaran (resolusi), langsung mengembalikan raw binary image.",
+ "description": "API generasi terbaru untuk meng-upscale dan memperjelas resolusi gambar secara instan dengan kustomisasi tingkat perbesaran (resolusi), langsung mengembalikan raw binary image.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/upscale1/?url=https://clooud.my.id/uploder/uploads/QdhzJe.jpg&resolusi=4",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "https://clooud.my.id/uploder/uploads/QdhzJe.jpg",
+ "placeholder": "https://clooud.my.id/uploder/uploads/QdhzJe.jpg",
         "defaultValue": ""
       },
       {
-        "name": "resolusi",
+ "name": "resolusi",
         "type": "text",
         "required": false,
-        "placeholder": "2/4",
+ "placeholder": "2/4",
         "defaultValue": ""
       }
     ],
@@ -3051,23 +3051,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785134286_4890",
-    "name": "pinterest",
+ "name": "pinterest",
     "method": "GET",
     "path": "/api/pin",
     "folder": "Downloader",
     "subfolder": "pinv2",
-    "description": "API untuk mengunduh media dari link Pinterest (berupa gambar kualitas tinggi atau video MP3/MP4) beserta detail metadata postingan.",
+ "description": "API untuk mengunduh media dari link Pinterest (berupa gambar kualitas tinggi atau video MP3/MP4) beserta detail metadata postingan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/pin/?url=https://pin.it/5TJ3CCrNF",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url kamu",
+ "placeholder": "masukan url kamu",
         "defaultValue": ""
       }
     ],
@@ -3075,23 +3075,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785291454_6894",
-    "name": "wink",
+ "name": "wink",
     "method": "GET",
     "path": "/api/wink",
     "folder": "Tools",
     "subfolder": "wink",
-    "description": "API berbasis AI untuk menganimasi foto wajah statis dengan (wink) dan memperjelas detail wajah secara otomatis dari URL gambar.",
+ "description": "API berbasis AI untuk menganimasi foto wajah statis dengan (wink) dan memperjelas detail wajah secara otomatis dari URL gambar.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/wink/?url=https://clooud.my.id/uploder/uploads/XIxbPP.jpg",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url gambar",
+ "placeholder": "masukan url gambar",
         "defaultValue": ""
       }
     ],
@@ -3099,37 +3099,37 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785292336_2504",
-    "name": "ytmp4",
+ "name": "ytmp4",
     "method": "GET",
     "path": "/api/ytmp4",
     "folder": "Downloader",
     "subfolder": "ytmp4",
-    "description": "API untuk mengunduh video atau audio dari YouTube dengan kustomisasi tipe media (video/audio) dan pilihan kualitas resolusi (360p, 720p, 1080p) beserta metadata lengkap video.",
+ "description": "API untuk mengunduh video atau audio dari YouTube dengan kustomisasi tipe media (video/audio) dan pilihan kualitas resolusi (360p, 720p, 1080p) beserta metadata lengkap video.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ytmp4/?url=https://youtu.be/gQmLrZw5Jlg?si=LZWsf2kY90HG9nEo&type=video&quality=720p",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan link yt",
+ "placeholder": "masukan link yt",
         "defaultValue": ""
       },
       {
-        "name": "type",
+ "name": "type",
         "type": "text",
         "required": false,
-        "placeholder": "video/audio",
+ "placeholder": "video/audio",
         "defaultValue": ""
       },
       {
-        "name": "quality",
+ "name": "quality",
         "type": "text",
         "required": false,
-        "placeholder": "720p",
+ "placeholder": "720p",
         "defaultValue": ""
       }
     ],
@@ -3137,23 +3137,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785292774_7205",
-    "name": "Spotify playlist",
+ "name": "Spotify playlist",
     "method": "GET",
     "path": "/api/spotifypl",
     "folder": "Downloader",
     "subfolder": "Spotifyplaylist",
-    "description": "API untuk mengambil detail metadata lagu Spotify (judul, artis, thumbnail, durasi, preview audio) beserta direct link unduhan MP3 secara otomatis.",
+ "description": "API untuk mengambil detail metadata lagu Spotify (judul, artis, thumbnail, durasi, preview audio) beserta direct link unduhan MP3 secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/spotifypl/?url=https://open.spotify.com/playlist/6Tp1XghEcLfAsZfwHZA6dK?si=FtE2Y1DsSKiy5csMSmrYXw&utm_source=copy-link&pi=TXUyK1-lRRKQC",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url playlist",
+ "placeholder": "masukan url playlist",
         "defaultValue": ""
       }
     ],
@@ -3161,23 +3161,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785293294_3057",
-    "name": "YouTube playlist",
+ "name": "YouTube playlist",
     "method": "GET",
     "path": "/api/ytplaylist",
     "folder": "Downloader",
     "subfolder": "YouTube playlist",
-    "description": "API untuk mengamankan daftar seluruh video dari playlist YouTube secara sekaligus, lengkap dengan informasi channel, total durasi, daftar item, serta link unduhan.",
+ "description": "API untuk mengamankan daftar seluruh video dari playlist YouTube secara sekaligus, lengkap dengan informasi channel, total durasi, daftar item, serta link unduhan.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ytplaylist/?url=https://youtube.com/playlist?list=PLnQvfeVegcJbjCnML6FdusK-rl-oDRMXJ&si=5Y98HQ_qMhovarVr",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url playlist",
+ "placeholder": "masukan url playlist",
         "defaultValue": ""
       }
     ],
@@ -3185,23 +3185,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785293718_6414",
-    "name": "yt video",
+ "name": "yt video",
     "method": "GET",
     "path": "/api/ytvideo",
     "folder": "Downloader",
     "subfolder": "ytvideo",
-    "description": "API untuk melakukan pencarian video berdasarkan kata kunci (query) beserta informasi detail video dan direct link unduhan secara otomatis",
+ "description": "API untuk melakukan pencarian video berdasarkan kata kunci (query) beserta informasi detail video dan direct link unduhan secara otomatis",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ytvideo/?q=cacamelon",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "masukan judul video",
+ "placeholder": "masukan judul video",
         "defaultValue": ""
       }
     ],
@@ -3209,23 +3209,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785294130_4213",
-    "name": "c.ai",
+ "name": "c.ai",
     "method": "GET",
     "path": "/ai/cai",
     "folder": "AI",
     "subfolder": "cai",
-    "description": "API untuk melakukan pencarian karakter AI di platform Character.AI berdasarkan kata kunci (query), mengembalikan daftar bot/karakter lengkap beserta Character ID, avatar, dan deskripsi profilnya.",
+ "description": "API untuk melakukan pencarian karakter AI di platform Character.AI berdasarkan kata kunci (query), mengembalikan daftar bot/karakter lengkap beserta Character ID, avatar, dan deskripsi profilnya.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ai/cai/?q=sukuna",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "sukuna",
+ "placeholder": "sukuna",
         "defaultValue": ""
       }
     ],
@@ -3233,23 +3233,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785329516_6185",
-    "name": "stalker ff",
+ "name": "stalker ff",
     "method": "GET",
     "path": "/api/ff",
     "folder": "Tools",
     "subfolder": "stalkerff",
-    "description": "API untuk memverifikasi dan mengambil Nickname/In-Game Name (IGN) akun Free Fire berdasarkan User ID secara otomatis.",
+ "description": "API untuk memverifikasi dan mengambil Nickname/In-Game Name (IGN) akun Free Fire berdasarkan User ID secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ff/?id=7606762852",
+    "example": "",
     "params": [
       {
-        "name": "id",
+ "name": "id",
         "type": "text",
         "required": false,
-        "placeholder": "masukan id ff",
+ "placeholder": "masukan id ff",
         "defaultValue": ""
       }
     ],
@@ -3257,30 +3257,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785330076_3438",
-    "name": "stalker ml",
+ "name": "stalker ml",
     "method": "GET",
     "path": "/api/ml",
     "folder": "Tools",
     "subfolder": "stalkerml",
-    "description": "API untuk memverifikasi serta mengekstrak Nickname/In-Game Name (IGN) akun Mobile Legends: Bang Bang berdasarkan User ID dan Server/Zone ID secara otomatis.",
+ "description": "API untuk memverifikasi serta mengekstrak Nickname/In-Game Name (IGN) akun Mobile Legends: Bang Bang berdasarkan User ID dan Server/Zone ID secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ml/?id=134972929&zone=2687",
+    "example": "",
     "params": [
       {
-        "name": "id",
+ "name": "id",
         "type": "text",
         "required": false,
-        "placeholder": "masukan id",
+ "placeholder": "masukan id",
         "defaultValue": ""
       },
       {
-        "name": "zone",
+ "name": "zone",
         "type": "text",
         "required": false,
-        "placeholder": "masukan zone",
+ "placeholder": "masukan zone",
         "defaultValue": ""
       }
     ],
@@ -3288,23 +3288,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785330594_5348",
-    "name": "stalker pubg",
+ "name": "stalker pubg",
     "method": "GET",
     "path": "/api/pubg",
     "folder": "Tools",
     "subfolder": "pubg",
-    "description": "API untuk memverifikasi serta mengambil Nickname/In-Game Name (IGN) akun PUBG Mobile berdasarkan Character ID/User ID secara otomatis.",
+ "description": "API untuk memverifikasi serta mengambil Nickname/In-Game Name (IGN) akun PUBG Mobile berdasarkan Character ID/User ID secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/pubg/?id=5119961143",
+    "example": "",
     "params": [
       {
-        "name": "id",
+ "name": "id",
         "type": "text",
         "required": false,
-        "placeholder": "masukan id PUBG mu wok",
+ "placeholder": "masukan id PUBG mu wok",
         "defaultValue": ""
       }
     ],
@@ -3312,23 +3312,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785330922_6030",
-    "name": "Roblox Stalker",
+ "name": "Roblox Stalker",
     "method": "GET",
     "path": "/api/roblox",
     "folder": "Tools",
     "subfolder": "roblox",
-    "description": "API untuk memverifikasi dan mengambil informasi lengkap profil pengguna Roblox (User ID, status, tanggal bergabung, avatar, bio, dll) berdasarkan username secara otomatis.",
+ "description": "API untuk memverifikasi dan mengambil informasi lengkap profil pengguna Roblox (User ID, status, tanggal bergabung, avatar, bio, dll) berdasarkan username secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/roblox/?username=Linkmon99",
+    "example": "",
     "params": [
       {
-        "name": "username",
+ "name": "username",
         "type": "text",
         "required": false,
-        "placeholder": "masukan username mu wok",
+ "placeholder": "masukan username mu wok",
         "defaultValue": ""
       }
     ],
@@ -3336,23 +3336,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785331388_5108",
-    "name": "IMG to promt",
+ "name": "IMG to promt",
     "method": "GET",
     "path": "/ai/imgtopromt",
     "folder": "AI",
     "subfolder": "imgtopromt",
-    "description": "API untuk menganalisis gambar dari URL dan mengonversinya secara otomatis menjadi kalimat deskripsi/prompt teks AI bergaya Midjourney/Stable Diffusion.",
+ "description": "API untuk menganalisis gambar dari URL dan mengonversinya secara otomatis menjadi kalimat deskripsi/prompt teks AI bergaya Midjourney/Stable Diffusion.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/ai/imgtopromt/?url=https://clooud.my.id/uploder/uploads/tpRbqq.jpg",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url foto",
+ "placeholder": "masukan url foto",
         "defaultValue": ""
       }
     ],
@@ -3360,23 +3360,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785331641_2320",
-    "name": "remini",
+ "name": "remini",
     "method": "GET",
     "path": "/api/remini",
     "folder": "Tools",
     "subfolder": "remini",
-    "description": "API untuk meningkatkan kualitas visual gambar (upscale/HD) dan memperjelas detail foto buram secara otomatis menggunakan teknologi AI Remini",
+ "description": "API untuk meningkatkan kualitas visual gambar (upscale/HD) dan memperjelas detail foto buram secara otomatis menggunakan teknologi AI Remini",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/remini?url=https://clooud.my.id/uploder/uploads/tpRbqq.jpg",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url foto",
+ "placeholder": "masukan url foto",
         "defaultValue": ""
       }
     ],
@@ -3384,30 +3384,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785332203_1108",
-    "name": "ss tablet",
+ "name": "ss tablet",
     "method": "GET",
     "path": "/api/ss",
     "folder": "Tools",
     "subfolder": "sstablet",
-    "description": "API untuk menangkap tampilan (screenshot) dari halaman situs web secara otomatis dalam bentuk gambar dengan opsi tampilan desktop maupun mobile.",
+ "description": "API untuk menangkap tampilan (screenshot) dari halaman situs web secara otomatis dalam bentuk gambar dengan opsi tampilan desktop maupun mobile.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ss/?url=https://api.nexadev.my.id&device=tablet",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "url website nya",
+ "placeholder": "url website nya",
         "defaultValue": ""
       },
       {
-        "name": "device",
+ "name": "device",
         "type": "text",
         "required": false,
-        "placeholder": "tablet",
+ "placeholder": "tablet",
         "defaultValue": ""
       }
     ],
@@ -3415,30 +3415,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785332339_6470",
-    "name": "ss phone",
+ "name": "ss phone",
     "method": "GET",
     "path": "/api/ss",
     "folder": "Tools",
     "subfolder": "ssphone",
-    "description": "API untuk menangkap tampilan (screenshot) dari halaman situs web secara otomatis dalam bentuk gambar dengan opsi tampilan desktop maupun mobile.",
+ "description": "API untuk menangkap tampilan (screenshot) dari halaman situs web secara otomatis dalam bentuk gambar dengan opsi tampilan desktop maupun mobile.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ss/?url=https://api.nexadev.my.id&device=phone",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "url website",
+ "placeholder": "url website",
         "defaultValue": ""
       },
       {
-        "name": "device",
+ "name": "device",
         "type": "text",
         "required": false,
-        "placeholder": "phone",
+ "placeholder": "phone",
         "defaultValue": ""
       }
     ],
@@ -3446,30 +3446,30 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785332443_8094",
-    "name": "ss desktop",
+ "name": "ss desktop",
     "method": "GET",
     "path": "/api/ss",
     "folder": "Tools",
     "subfolder": "ssdesktop",
-    "description": "API untuk menangkap tampilan (screenshot) dari halaman situs web secara otomatis dalam bentuk gambar dengan opsi tampilan desktop maupun mobile.",
+ "description": "API untuk menangkap tampilan (screenshot) dari halaman situs web secara otomatis dalam bentuk gambar dengan opsi tampilan desktop maupun mobile.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ss/?url=https://api.nexadev.my.id&device=desktop",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "url website",
+ "placeholder": "url website",
         "defaultValue": ""
       },
       {
-        "name": "device",
+ "name": "device",
         "type": "text",
         "required": false,
-        "placeholder": "desktop",
+ "placeholder": "desktop",
         "defaultValue": ""
       }
     ],
@@ -3477,23 +3477,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785425531_6123",
-    "name": "lyric get",
+ "name": "lyric get",
     "method": "GET",
     "path": "/api/lyric",
     "folder": "Search",
     "subfolder": "lyricget",
-    "description": "API untuk  mengekstrak teks lirik lagu secara utuh berdasarkan link direct URL penyedia lirik (seperti Genius).",
+ "description": "API untuk mengekstrak teks lirik lagu secara utuh berdasarkan link direct URL penyedia lirik (seperti Genius).",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/lyric/?q=https://genius.com/Drake-hate-sleeping-alone-lyrics",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url lyric",
+ "placeholder": "masukan url lyric",
         "defaultValue": ""
       }
     ],
@@ -3501,23 +3501,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1785425590_5832",
-    "name": "lyric",
+ "name": "lyric",
     "method": "GET",
     "path": "/api/lyric",
     "folder": "Search",
     "subfolder": "lyric",
-    "description": "API untuk melakukan pencarian daftar lirik lagu berdasarkan judul, nama penyanyi, atau potongan lirik. Mengembalikan daftar list hasil pencarian yang berisi judul lagu dan URL lirik terkait.",
+ "description": "API untuk melakukan pencarian daftar lirik lagu berdasarkan judul, nama penyanyi, atau potongan lirik. Mengembalikan daftar list hasil pencarian yang berisi judul lagu dan URL lirik terkait.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/lyric/?q=alone",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "search lyric",
+ "placeholder": "search lyric",
         "defaultValue": ""
       }
     ],
@@ -3525,23 +3525,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786268773_4934",
-    "name": "tiktok stalker",
+ "name": "tiktok stalker",
     "method": "GET",
     "path": "/api/tiktokstalker",
     "folder": "Tools",
     "subfolder": "tiktokstalker",
-    "description": "API untuk mengekstrak dan memverifikasi detail profil akun TikTok (User ID, foto profil, statistik followers, following, total suka, status verifikasi, hingga bio) berdasarkan username secara otomatis.",
+ "description": "API untuk mengekstrak dan memverifikasi detail profil akun TikTok (User ID, foto profil, statistik followers, following, total suka, status verifikasi, hingga bio) berdasarkan username secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/tiktokstalker/?username=nexadevv",
+    "example": "",
     "params": [
       {
-        "name": "username",
+ "name": "username",
         "type": "text",
         "required": false,
-        "placeholder": "masukan username tiktok",
+ "placeholder": "masukan username tiktok",
         "defaultValue": ""
       }
     ],
@@ -3549,23 +3549,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786270010_9211",
-    "name": "stalker Instagram",
+ "name": "stalker Instagram",
     "method": "GET",
     "path": "/api/instagramstalker",
     "folder": "Tools",
     "subfolder": "Instagramstalker",
-    "description": "API untuk memverifikasi dan mengekstrak informasi detail profil akun Instagram (User ID, foto profil HD, nama lengkap, jumlah postingan, followers, following, bio, status verifikasi, hingga status privat) secara otomatis berdasarkan username.",
+ "description": "API untuk memverifikasi dan mengekstrak informasi detail profil akun Instagram (User ID, foto profil HD, nama lengkap, jumlah postingan, followers, following, bio, status verifikasi, hingga status privat) secara otomatis berdasarkan username.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/instagramstalker/?username=Kyzeee48",
+    "example": "",
     "params": [
       {
-        "name": "username",
+ "name": "username",
         "type": "text",
         "required": false,
-        "placeholder": "masukan username Instagram",
+ "placeholder": "masukan username Instagram",
         "defaultValue": ""
       }
     ],
@@ -3573,23 +3573,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786272545_9597",
-    "name": "stalker Twitter",
+ "name": "stalker Twitter",
     "method": "GET",
     "path": "/api/stalkertwiter",
     "folder": "Tools",
     "subfolder": "stalkertwiter",
-    "description": "API untuk memverifikasi dan mengekstrak informasi profil pengguna Twitter/X (User ID, foto profil, header banner, nama lengkap, jumlah tweet, followers, following, lokasi, bio, hingga tanggal bergabung) berdasarkan username secara otomatis.",
+ "description": "API untuk memverifikasi dan mengekstrak informasi profil pengguna Twitter/X (User ID, foto profil, header banner, nama lengkap, jumlah tweet, followers, following, lokasi, bio, hingga tanggal bergabung) berdasarkan username secara otomatis.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/stalkertwiter/?username=",
+    "example": "",
     "params": [
       {
-        "name": "username",
+ "name": "username",
         "type": "text",
         "required": false,
-        "placeholder": "masukan username Twitter",
+ "placeholder": "masukan username Twitter",
         "defaultValue": ""
       }
     ],
@@ -3597,23 +3597,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786276860_3663",
-    "name": "github stalker",
+ "name": "github stalker",
     "method": "GET",
     "path": "/api/githubstalker",
     "folder": "Tools",
     "subfolder": "ghstalker",
-    "description": "API untuk memverifikasi dan mengekstrak informasi detail profil pengguna GitHub (User ID, avatar HD, nama lengkap, bio, jumlah repositori publik, gists, followers, following, lokasi, email, tautan blog, hingga tanggal akun dibuat) secara otomatis berdasarkan username.",
+ "description": "API untuk memverifikasi dan mengekstrak informasi detail profil pengguna GitHub (User ID, avatar HD, nama lengkap, bio, jumlah repositori publik, gists, followers, following, lokasi, email, tautan blog, hingga tanggal akun dibuat) secara otomatis berdasarkan username.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/githubstalker/?username=skayhayato-cmyk",
+    "example": "",
     "params": [
       {
-        "name": "username",
+ "name": "username",
         "type": "text",
         "required": false,
-        "placeholder": "masukan username github",
+ "placeholder": "masukan username github",
         "defaultValue": ""
       }
     ],
@@ -3621,23 +3621,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786539989_4261",
-    "name": "Lahelu search",
+ "name": "Lahelu search",
     "method": "GET",
     "path": "/api/lahelu",
     "folder": "Search",
     "subfolder": "lahelu",
-    "description": "Untuk mencari meme yg ada di lahelu",
+ "description": "Untuk mencari meme yg ada di lahelu",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/lahelu/?query=sad",
+    "example": "",
     "params": [
       {
-        "name": "query",
+ "name": "query",
         "type": "text",
         "required": false,
-        "placeholder": "meme",
+ "placeholder": "meme",
         "defaultValue": ""
       }
     ],
@@ -3645,23 +3645,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786581109_1167",
-    "name": "sound effect search",
+ "name": "sound effect search",
     "method": "GET",
     "path": "/api/soundeffect",
     "folder": "Search",
     "subfolder": "soundeffect",
-    "description": "Endpoint ini berfungsi untuk melakukan pencarian efek suara (sound effect) meme berdasarkan kata kunci (query).",
+ "description": "Endpoint ini berfungsi untuk melakukan pencarian efek suara (sound effect) meme berdasarkan kata kunci (query).",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/soundeffect/?q=sad",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "sad",
+ "placeholder": "sad",
         "defaultValue": ""
       }
     ],
@@ -3669,23 +3669,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786581235_4978",
-    "name": "sound effect detail",
+ "name": "sound effect detail",
     "method": "GET",
     "path": "/api/soundeffect/detail",
     "folder": "Search",
     "subfolder": "soundeffect1",
-    "description": "detail dari spesifik efek suara MyInstants. Dengan memberikan URL halaman MyInstants yang valid, sistem akan melakukan ekstraksi meta data untuk mengembalikan informasi lengkap, termasuk judul asli dan direct link file MP3 (audio) yang siap untuk diputar atau diunduh oleh client.",
+ "description": "detail dari spesifik efek suara MyInstants. Dengan memberikan URL halaman MyInstants yang valid, sistem akan melakukan ekstraksi meta data untuk mengembalikan informasi lengkap, termasuk judul asli dan direct link file MP3 (audio) yang siap untuk diputar atau diunduh oleh client.",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/soundeffect/detail/?url=https://www.myinstants.com/en/instant/sad-violin-the-meme-one/",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3693,23 +3693,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786697820_4799",
-    "name": "detik search",
+ "name": "detik search",
     "method": "GET",
     "path": "/api/detik",
     "folder": "Search",
     "subfolder": "detiksearch",
-    "description": "Endpoint ini berfungsi untuk melakukan pencarian artikel berita di seluruh ekosistem Detikcom berdasarkan kata kunci (query).",
+ "description": "Endpoint ini berfungsi untuk melakukan pencarian artikel berita di seluruh ekosistem Detikcom berdasarkan kata kunci (query).",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/detik/?query=gempa",
+    "example": "",
     "params": [
       {
-        "name": "query",
+ "name": "query",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3717,55 +3717,55 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1786698336_4077",
-    "name": "detik News",
+ "name": "detik News",
     "method": "GET",
     "path": "/api/detiknews",
     "folder": "Info",
     "subfolder": "detiknews",
-    "description": "Endpoint ini digunakan untuk melakukan scraping daftar berita terbaru dan headline utama langsung dari halaman beranda DetikNews",
+ "description": "Endpoint ini digunakan untuk melakukan scraping daftar berita terbaru dan headline utama langsung dari halaman beranda DetikNews",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/detiknews/",
+    "example": "",
     "params": [],
     "updatedAt": "2026-08-14T09:05:36+00:00"
   },
   {
     "id": "custom_1786736845_8221",
-    "name": "Kompas news",
+ "name": "Kompas news",
     "method": "GET",
     "path": "/api/kompasnews",
     "folder": "Berita",
     "subfolder": "kompas news",
-    "description": "untuk mendapatkan News berita di kompas.com",
+ "description": "untuk mendapatkan News berita di kompas.com",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/kompasnews/",
+    "example": "",
     "params": [],
     "updatedAt": "2026-08-14T19:47:25+00:00"
   },
   {
     "id": "custom_1787366506_6675",
-    "name": "Spotify download v2",
+ "name": "Spotify download v2",
     "method": "GET",
     "path": "/api/spotify",
     "folder": "Downloader",
     "subfolder": "Spotifydl",
-    "description": "Api ini untuk mendownload Atau untuk mengambil meta data mp3",
+ "description": "Api ini untuk mendownload Atau untuk mengambil meta data mp3",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/spotifyv2?url=https://open.spotify.com/track/5vQSU3pxA9atqN6zMrcTU7?si=XtbNv3PmQ4Gtbz8Ts1tIAQ&utm_source=copy-link&sci=spotify%3Acard-config%3A4RqxR7Vh1ZgcevwExir9GJ",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url spotify",
+ "placeholder": "masukan url spotify",
         "defaultValue": ""
       }
     ],
@@ -3773,23 +3773,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1787368331_3795",
-    "name": "snapsave ig",
+ "name": "snapsave ig",
     "method": "GET",
     "path": "/api/sanapsave",
     "folder": "Downloader",
     "subfolder": "snapsave",
-    "description": "api ini untuk mengambil meta data dari snapsave",
+ "description": "api ini untuk mengambil meta data dari snapsave",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/sanapsave?url=https://www.instagram.com/reel/Dbzp_KGTxOI/?igsi=OXdiMmlpMjIyeDc5",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "masukan url instagram",
+ "placeholder": "masukan url instagram",
         "defaultValue": ""
       }
     ],
@@ -3797,23 +3797,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1787373081_9696",
-    "name": "pinterest search",
+ "name": "pinterest search",
     "method": "GET",
     "path": "/api/pin",
     "folder": "Search",
     "subfolder": "pinss",
-    "description": "untuk mencari metadata Pinterest",
+ "description": "untuk mencari metadata Pinterest",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexaadev.my.id/api/pin?q=anime",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3821,23 +3821,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1788025066_5178",
-    "name": "bratvid2",
+ "name": "bratvid2",
     "method": "GET",
     "path": "/api/bratvid2",
     "folder": "Canvas",
     "subfolder": "bratvid2",
-    "description": "generate bratvide versi 2",
+ "description": "generate bratvide versi 2",
     "outputType": "mp4",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/bratvid2/?text=nexa+nich🤑",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3845,23 +3845,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1790344087_2966",
-    "name": "stickerly detail",
+ "name": "stickerly detail",
     "method": "GET",
     "path": "/api/stickerget",
     "folder": "Search",
     "subfolder": "stickerly",
-    "description": "Untuk mengambil PNG,webp pada stickerly dengan lengkap",
+ "description": "Untuk mengambil PNG,webp pada stickerly dengan lengkap",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/stickerget/?url=https://sticker.ly/s/75AT76",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3869,23 +3869,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1791240517_6695",
-    "name": "ampreset",
+ "name": "ampreset",
     "method": "GET",
     "path": "/api/ampreset",
     "folder": "Tools",
     "subfolder": "ampreset",
-    "description": "ampreset untuk mendapatkan url preset am dari comment,bio dll tiktok",
+ "description": "ampreset untuk mendapatkan url preset am dari comment,bio dll tiktok",
     "outputType": "",
     "needKey": false,
     "keyParam": "key",
     "keyDesc": "Gratis 100% publik tanpa API key",
-    "example": "https://api.nexadev.my.id/api/ampreset/?url=https://vt.tiktok.com/ZSbQn3Sys/",
+    "example": "",
     "params": [
       {
-        "name": "url",
+ "name": "url",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3893,23 +3893,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1793444499_5053",
-    "name": "Netflix token",
+ "name": "Netflix token",
     "method": "GET",
     "path": "/api/netflix",
     "folder": "Tools",
     "subfolder": "Netflix token",
-    "description": "Untuk generate Netflix token",
+ "description": "Untuk generate Netflix token",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari api.nexadev.my.id/home",
-    "example": "https://api.nexadev.my.id/api/netflix?targetCountry=IN",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "targetCountry",
+ "name": "targetCountry",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3917,39 +3917,39 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1793444567_2672",
-    "name": "Netflix region",
+ "name": "Netflix region",
     "method": "GET",
     "path": "/api/region",
     "folder": "Tools",
     "subfolder": "Netflix region",
-    "description": "untuk generate region yg tersedia",
+ "description": "untuk generate region yg tersedia",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari api.nexadev.my.id/home",
-    "example": "https://api.nexadev.my.id/api/region",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [],
     "updatedAt": "2026-10-31T11:02:47+00:00"
   },
   {
     "id": "custom_1797464959_1190",
-    "name": "deepseek-v4-flash",
+ "name": "deepseek-v4-flash",
     "method": "GET",
     "path": "/api/deepseek-v4-flash",
     "folder": "AI",
     "subfolder": "deepseek-v4-flash",
-    "description": "AI serbaguna dan cepat untuk kebutuhan sehari-hari, tanya jawab, bikin teks, terjemahan, hingga bantu ngoding & debug error.",
+ "description": "AI serbaguna dan cepat untuk kebutuhan sehari-hari, tanya jawab, bikin teks, terjemahan, hingga bantu ngoding & debug error.",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/deepseek-v4-flash/?text=apa itu php",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "text",
+ "name": "text",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],
@@ -3957,23 +3957,23 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1797610348_6535",
-    "name": "cari preset capcut",
+ "name": "cari preset capcut",
     "method": "GET",
     "path": "/api/capcutpreset",
     "folder": "Tools",
     "subfolder": "capcutpreset",
-    "description": "cari preset capcut",
+ "description": "cari preset capcut",
     "outputType": "",
     "needKey": true,
     "keyParam": "key",
-    "keyDesc": "API Key Nexa dari dasbor registrasi.",
-    "example": "https://api.nexadev.my.id/api/capcutpreset/?q=amnesia",
+    "keyDesc": "Menggunakan 1 jalur API Key server GalaxyHub.",
+    "example": "",
     "params": [
       {
-        "name": "q",
+ "name": "q",
         "type": "text",
         "required": false,
-        "placeholder": "",
+ "placeholder": "",
         "defaultValue": ""
       }
     ],

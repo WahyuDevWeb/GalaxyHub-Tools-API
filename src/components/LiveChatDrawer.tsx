@@ -129,6 +129,16 @@ export function LiveChatDrawer({
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, open]);
 
+  // Prevent background page scroll while drawer is open
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
   const handleSend = async (textToSend?: string) => {
     const clean = (textToSend ?? draft).trim();
     if (!clean) return;
@@ -185,32 +195,39 @@ export function LiveChatDrawer({
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 bg-[#0A0A0A]/70 backdrop-blur-[2px] flex justify-end"
+          className="fixed inset-0 z-50 bg-[#0A0A0A]/75 backdrop-blur-[2px] flex items-end sm:items-center justify-end sm:p-5"
           role="dialog"
           aria-modal="true"
+          aria-label="Live Chat GalaxyHub"
           onClick={onClose}
         >
           <motion.div
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
+            initial={{ y: '100%', opacity: 0.9 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: '100%', opacity: 0.9 }}
             transition={{ type: 'spring', stiffness: 360, damping: 34 }}
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${
-              isAdmin ? 'max-w-2xl' : 'max-w-md'
-            } h-full bg-[#FAF8F3] border-l-[3px] border-[#0A0A0A] shadow-[-8px_0px_0px_#0A0A0A] flex flex-col`}
+              isAdmin ? 'sm:max-w-2xl' : 'sm:max-w-md'
+            } h-[100dvh] sm:h-[640px] sm:max-h-[88dvh] bg-[#FAF8F3] border-t-[3px] sm:border-[3px] border-[#0A0A0A] sm:shadow-[8px_8px_0px_#D61F26] flex flex-col overflow-hidden`}
           >
-            <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3.5 flex items-center justify-between gap-3 border-b-[3px] border-[#0A0A0A] shrink-0">
+            {/* Header */}
+            <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3 flex items-center justify-between gap-3 border-b-[3px] border-[#0A0A0A] shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <MessageSquare className="w-5 h-5 text-[#19C37D] shrink-0" />
+                <div className="w-8 h-8 bg-[#D61F26] border-2 border-[#FAF8F3] flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-4 h-4 text-white" />
+                </div>
                 <div className="min-w-0">
-                  <div className="font-display text-base leading-tight truncate">
-                    {isAdmin ? 'Live Chat Admin · Inbox User' : 'Live Chat Admin GalaxyHub'}
+                  <div className="font-display text-sm sm:text-base leading-tight truncate">
+                    {isAdmin ? 'Inbox Live Chat' : 'Live Chat Admin'}
                   </div>
-                  <div className="font-mono text-[10px] text-[#DCDAD2] truncate">
-                    {isAdmin
-                      ? activeEmail || 'Pilih user untuk membalas'
-                      : 'Tanya bantuan, saran tool, atau lapor endpoint'}
+                  <div className="font-mono text-[10px] text-[#19C37D] truncate flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
+                    <span className="truncate">
+                      {isAdmin
+                        ? activeEmail || 'Pilih user untuk membalas'
+                        : 'Terhubung ke Admin GalaxyHub'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -218,20 +235,54 @@ export function LiveChatDrawer({
                 type="button"
                 onClick={onClose}
                 aria-label="Tutup Live Chat"
-                className="p-1.5 border border-white/40 text-white hover:bg-[#D61F26] cursor-pointer shrink-0"
+                className="p-2 border-2 border-white/40 text-white hover:bg-[#D61F26] cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 flex min-h-0">
+            {/* Mobile Admin Horizontal Thread Bar */}
+            {isAdmin && (
+              <div className="sm:hidden border-b-2 border-[#0A0A0A] bg-[#ECEAE3] px-3 py-2 flex items-center gap-2 overflow-x-auto shrink-0">
+                {threads.length === 0 ? (
+                  <span className="font-mono text-[11px] text-[#52504A]">
+                    Belum ada pesan user.
+                  </span>
+                ) : (
+                  threads.map((t) => {
+                    const active = activeEmail === t.email;
+                    return (
+                      <button
+                        key={t.email}
+                        type="button"
+                        onClick={() => setActiveEmail(t.email)}
+                        className={`px-3 py-1.5 text-xs font-bold border-2 border-[#0A0A0A] whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
+                          active ? 'bg-[#0A0A0A] text-white' : 'bg-[#FFFFFF] text-[#0A0A0A]'
+                        }`}
+                      >
+                        <span>{t.name}</span>
+                        {t.unreadCount > 0 && (
+                          <span className="px-1.5 py-0.5 bg-[#D61F26] text-white font-mono text-[9px]">
+                            {t.unreadCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {/* Main Body */}
+            <div className="flex-1 flex min-h-0 overflow-hidden">
+              {/* Desktop Admin Sidebar */}
               {isAdmin && (
-                <aside className="w-[180px] sm:w-[220px] border-r-2 border-[#0A0A0A] bg-[#ECEAE3] overflow-y-auto shrink-0">
-                  <div className="px-3 py-2 border-b border-[#0A0A0A]/20 font-mono text-[10px] font-bold text-[#52504A] uppercase">
+                <aside className="hidden sm:block w-[220px] border-r-[3px] border-[#0A0A0A] bg-[#ECEAE3] overflow-y-auto shrink-0">
+                  <div className="px-3 py-2.5 border-b-2 border-[#0A0A0A] bg-[#FAF8F3] font-mono text-[10px] font-bold text-[#0A0A0A] uppercase">
                     Daftar Chat ({threads.length})
                   </div>
                   {threads.length === 0 ? (
-                    <div className="p-3 text-xs text-[#52504A]">
+                    <div className="p-4 text-xs text-[#52504A] font-medium">
                       Belum ada pesan masuk dari user.
                     </div>
                   ) : (
@@ -242,7 +293,7 @@ export function LiveChatDrawer({
                           key={t.email}
                           type="button"
                           onClick={() => setActiveEmail(t.email)}
-                          className={`w-full text-left px-3 py-2.5 border-b border-[#0A0A0A]/15 cursor-pointer transition-colors ${
+                          className={`w-full text-left px-3 py-3 border-b border-[#0A0A0A]/20 cursor-pointer transition-colors ${
                             active
                               ? 'bg-[#0A0A0A] text-[#FAF8F3]'
                               : 'bg-transparent text-[#0A0A0A] hover:bg-[#FFFFFF]'
@@ -270,25 +321,27 @@ export function LiveChatDrawer({
                 </aside>
               )}
 
-              <div className="flex-1 flex flex-col min-w-0">
-                <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {/* Messages + Composer Column */}
+              <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+                {/* Scrollable Message History */}
+                <div className="flex-1 min-h-0 overflow-y-auto screentone-light p-3.5 sm:p-4 space-y-3">
                   {loading && messages.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-xs font-mono text-[#52504A] gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                    <div className="h-full flex items-center justify-center text-xs font-mono font-bold text-[#0A0A0A] gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#D61F26]" />
                       <span>Memuat percakapan...</span>
                     </div>
                   ) : messages.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-3">
-                      <div className="w-12 h-12 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] flex items-center justify-center">
-                        <UserIcon className="w-6 h-6 text-[#0A0A0A]" />
+                      <div className="w-14 h-14 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] flex items-center justify-center">
+                        <UserIcon className="w-7 h-7 text-[#0A0A0A]" />
                       </div>
-                      <p className="font-display text-sm text-[#0A0A0A]">
-                        {isAdmin ? 'Belum ada pesan pada percakapan ini' : 'Mulai Chat dengan Admin'}
+                      <p className="font-display text-base text-[#0A0A0A]">
+                        {isAdmin ? 'Belum Ada Pesan' : 'Mulai Chat dengan Admin'}
                       </p>
-                      <p className="text-xs text-[#52504A] max-w-xs leading-relaxed">
+                      <p className="text-xs text-[#52504A] max-w-xs leading-relaxed font-medium">
                         {isAdmin
-                          ? 'Pilih salah satu thread di kiri untuk membalas pertanyaan user.'
-                          : 'Kirim pesan jika butuh bantuan endpoint, request tool gratis baru, atau laporan bug.'}
+                          ? 'Pilih user di daftar chat untuk mulai membalas.'
+                          : 'Tanya bantuan endpoint, request fitur baru, atau laporkan kendala teknis di sini.'}
                       </p>
                     </div>
                   ) : (
@@ -300,14 +353,14 @@ export function LiveChatDrawer({
                           className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                         >
                           <div
-                            className={`max-w-[85%] px-3.5 py-2.5 border-2 border-[#0A0A0A] text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                            className={`max-w-[88%] px-3.5 py-2.5 border-2 border-[#0A0A0A] text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
                               isMine
-                                ? 'bg-[#0A0A0A] text-[#FAF8F3] shadow-[3px_3px_0px_#D61F26]'
-                                : 'bg-[#FFFFFF] text-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A]'
+                                ? 'bg-[#0A0A0A] text-[#FAF8F3] shadow-[4px_4px_0px_#D61F26]'
+                                : 'bg-[#FFFFFF] text-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A]'
                             }`}
                           >
                             <div
-                              className={`font-mono text-[10px] font-bold mb-1 ${
+                              className={`font-mono text-[10px] font-bold mb-1 uppercase ${
                                 isMine ? 'text-[#FF6B6B]' : 'text-[#0F7B53]'
                               }`}
                             >
@@ -315,7 +368,7 @@ export function LiveChatDrawer({
                             </div>
                             {m.text}
                           </div>
-                          <span className="font-mono text-[9px] text-[#7A7770] mt-1">
+                          <span className="font-mono text-[9px] font-bold text-[#52504A] mt-1">
                             {formatClock(m.createdAt)}
                           </span>
                         </div>
@@ -325,39 +378,41 @@ export function LiveChatDrawer({
                   <div ref={endRef} />
                 </div>
 
+                {/* Quick Chips (User only) */}
                 {!isAdmin && (
-                  <div className="px-4 py-2 border-t border-[#0A0A0A]/15 bg-[#ECEAE3] flex items-center gap-2 overflow-x-auto">
+                  <div className="px-3 py-2 border-t-2 border-[#0A0A0A] bg-[#ECEAE3] flex items-center gap-2 overflow-x-auto shrink-0">
                     <button
                       type="button"
                       disabled={sending}
                       onClick={() => handleSend('Halo Admin, mohon bantu cek endpoint yang sedang error.')}
-                      className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap cursor-pointer transition-colors"
+                      className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap cursor-pointer transition-colors shrink-0"
                     >
                       Lapor Endpoint Error
                     </button>
                     <button
                       type="button"
                       disabled={sending}
-                      onClick={() => handleSend('Halo Admin, saya ingin request penambahan tools gratis baru.')}
-                      className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#D61F26] hover:text-white whitespace-nowrap cursor-pointer transition-colors"
+                      onClick={() => handleSend('Halo Admin, saya ingin request fitur / snippet baru.')}
+                      className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#D61F26] hover:text-white whitespace-nowrap cursor-pointer transition-colors shrink-0"
                     >
-                      Request Tools Baru
+                      Request Fitur Baru
                     </button>
                   </div>
                 )}
 
                 {error && (
-                  <div className="px-4 py-2 bg-[#D61F26] text-white text-xs font-bold border-t-2 border-[#0A0A0A]">
+                  <div className="px-4 py-2 bg-[#D61F26] text-white text-xs font-bold border-t-2 border-[#0A0A0A] shrink-0">
                     {error}
                   </div>
                 )}
 
+                {/* Always-visible Safe-Area Composer */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
                     handleSend();
                   }}
-                  className="p-3 bg-[#FFFFFF] border-t-[3px] border-[#0A0A0A] flex items-center gap-2 shrink-0"
+                  className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#FFFFFF] border-t-[3px] border-[#0A0A0A] flex items-center gap-2 shrink-0"
                 >
                   <input
                     type="text"
@@ -367,23 +422,24 @@ export function LiveChatDrawer({
                       isAdmin
                         ? activeEmail
                           ? 'Ketik balasan untuk user...'
-                          : 'Pilih user di sebelah kiri...'
+                          : 'Pilih user di atas...'
                         : 'Ketik pesan ke Admin...'
                     }
                     disabled={sending || (isAdmin && !activeEmail)}
-                    className="manga-input flex-1 px-3 py-2 text-sm font-medium disabled:opacity-60"
+                    className="manga-input flex-1 min-w-0 px-3 py-2.5 text-sm font-medium disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     disabled={sending || !draft.trim() || (isAdmin && !activeEmail)}
-                    className="manga-btn-crimson px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                    aria-label="Kirim pesan"
+                    className="manga-btn-crimson px-4 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                   >
                     {sending ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <Send className="w-4 h-4" />
                     )}
-                    <span className="hidden sm:inline">Kirim</span>
+                    <span>Kirim</span>
                   </button>
                 </form>
               </div>

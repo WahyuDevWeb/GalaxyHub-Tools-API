@@ -1,7 +1,7 @@
 import {
-  DITZZZX_GIST_BASE,
   NEXA_API_BASE,
   NEXA_CODE_BASE,
+  NEXA_DASHBOARD_URL,
   NEXA_ENDPOINTS,
   NEXA_FOLDERS,
   type NexaEndpointDef,
@@ -18,7 +18,9 @@ export type ToolCategoryId =
   | 'berita'
   | 'info'
   | 'random'
-  | 'uploader';
+  | 'mlbb'
+  | 'uploader'
+  | 'smm';
 
 export interface ToolParam {
   name: string;
@@ -49,22 +51,25 @@ export interface ToolDef {
   unlimitedLabel: string;
 }
 
-function folderToCategoryId(folder: string): ToolCategoryId {
-  const key = folder.trim().toLowerCase();
-  const allowed: ToolCategoryId[] = [
-    'ai',
-    'downloader',
-    'tools',
-    'search',
-    'anime',
-    'canvas',
-    'islami',
-    'berita',
-    'info',
-    'random',
-    'uploader',
-  ];
-  return allowed.includes(key as ToolCategoryId) ? (key as ToolCategoryId) : 'tools';
+const ALLOWED_CATEGORIES: ToolCategoryId[] = [
+  'ai',
+  'downloader',
+  'tools',
+  'search',
+  'anime',
+  'canvas',
+  'islami',
+  'berita',
+  'info',
+  'random',
+  'mlbb',
+  'uploader',
+  'smm',
+];
+
+export function folderToCategoryId(folder: string): ToolCategoryId {
+  const key = (folder || 'tools').trim().toLowerCase();
+  return ALLOWED_CATEGORIES.includes(key as ToolCategoryId) ? (key as ToolCategoryId) : 'tools';
 }
 
 function paramInputType(name: string, rawType: string): 'text' | 'url' | 'number' {
@@ -88,6 +93,9 @@ function humanizeParamLabel(name: string): string {
     q: 'Query / Kata Kunci',
     query: 'Query Pencarian',
     text: 'Teks / Prompt',
+    prompt: 'Prompt / Instruksi',
+    title: 'Judul',
+    style: 'Gaya / Genre',
     url: 'URL / Tautan',
     username: 'Username',
     surah: 'Nomor Surah (1-114)',
@@ -120,38 +128,59 @@ export function mapNexaEndpointToTool(ep: NexaEndpointDef): ToolDef {
     description: ep.description,
     category: folderToCategoryId(ep.folder),
     folder: ep.folder,
-    subfolder: ep.subfolder,
+    subfolder: ep.subfolder || '',
     mode: 'nexa',
     method: ep.method,
     endpoint: `/api/nexa/proxy?id=${encodeURIComponent(ep.id)}`,
     upstreamPath: ep.path,
     upstreamUrl: `${NEXA_API_BASE}${ep.path}`,
-    outputType: ep.outputType,
-    needKey: false,
-    keyParam: '',
-    keyDesc: 'Gratis 100% tanpa API key eksternal',
-    params: ep.params.map((p) => ({
+    outputType: ep.outputType || '',
+    needKey: Boolean(ep.needKey),
+    keyParam: ep.keyParam || 'key',
+    keyDesc: ep.needKey
+      ? ep.keyDesc || 'Menggunakan 1 jalur API Key NexaDev (/home)'
+      : 'Gratis 100% publik tanpa API key',
+    params: (ep.params || []).map((p) => ({
       name: p.name,
       label: humanizeParamLabel(p.name),
       type: paramInputType(p.name, p.type),
-      required: p.required,
-      placeholder: p.placeholder,
-      defaultValue: p.defaultValue,
+      required: Boolean(p.required),
+      placeholder: p.placeholder || '',
+      defaultValue: p.defaultValue || '',
     })),
-    unlimitedLabel: 'Siap Pakai · Publik',
+    unlimitedLabel: ep.needKey ? 'Key Nexa · 1 Jalur' : 'Gratis · Publik',
   };
 }
 
-export const CATEGORIES: Array<{ id: 'all' | ToolCategoryId; label: string; shortLabel: string }> = [
-  { id: 'all', label: 'Semua Endpoint', shortLabel: 'Semua' },
-  ...NEXA_FOLDERS.map((folder) => ({
-    id: folderToCategoryId(folder),
-    label: folder,
-    shortLabel: folder,
-  })),
-];
+export function buildCategories(folders: string[]): Array<{
+  id: 'all' | ToolCategoryId;
+  label: string;
+  shortLabel: string;
+}> {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const f of folders) {
+    const clean = (f || '').trim();
+    if (!clean) continue;
+    const id = folderToCategoryId(clean);
+    if (!seen.has(id)) {
+      seen.add(id);
+      unique.push(clean);
+    }
+  }
+  return [
+    { id: 'all', label: 'Semua Endpoint', shortLabel: 'Semua' },
+    ...unique.map((folder) => ({
+      id: folderToCategoryId(folder),
+      label: folder,
+      shortLabel: folder,
+    })),
+  ];
+}
 
-// Strictly synced FREE-ONLY endpoints (100% Gratis, 0 paid keys required)
+export const CATEGORIES = buildCategories(NEXA_FOLDERS);
+
+// Baseline full catalog: ALL 145 endpoints across 13 categories from api.nexadev.my.id
 export const TOOLS_CATALOG: ToolDef[] = NEXA_ENDPOINTS.map(mapNexaEndpointToTool);
 
-export { NEXA_API_BASE, NEXA_CODE_BASE, DITZZZX_GIST_BASE, NEXA_ENDPOINTS };
+export { NEXA_API_BASE, NEXA_CODE_BASE, NEXA_DASHBOARD_URL, NEXA_ENDPOINTS, NEXA_FOLDERS };

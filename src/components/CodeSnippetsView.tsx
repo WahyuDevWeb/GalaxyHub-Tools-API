@@ -10,35 +10,38 @@ import {
   Search,
   X,
 } from 'lucide-react';
-
-export interface UnifiedSnippetItem {
-  id: string;
-  source: 's1' | 's2';
-  sourceLabel: string;
-  slug: string;
-  title: string;
-  category: string;
-  language: string;
-  description: string;
-  preview: string;
-}
+import { NEXA_BASELINE_SNIPPETS, type NexaSnippetItem } from '../data/nexaSnippets';
+import { UpdateCheckerBar } from './UpdateCheckerBar';
 
 interface CodeSnippetsViewProps {
   authHeader: string;
+  isAdmin?: boolean;
   embedded?: boolean;
+  onCatalogUpdated?: () => void;
 }
 
-export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsViewProps) {
-  const [items, setItems] = useState<UnifiedSnippetItem[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+export function CodeSnippetsView({
+  authHeader,
+  isAdmin = false,
+  embedded = false,
+  onCatalogUpdated,
+}: CodeSnippetsViewProps) {
+  const [items, setItems] = useState<NexaSnippetItem[]>(NEXA_BASELINE_SNIPPETS);
+  const [categories, setCategories] = useState<string[]>(() => {
+    const map = new Map<string, number>();
+    NEXA_BASELINE_SNIPPETS.forEach((s) => map.set(s.category, (map.get(s.category) || 0) + 1));
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([c]) => c);
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [sourceFilter, setSourceFilter] = useState<'all' | 's1' | 's2'>('all');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
 
   // Modal state
-  const [active, setActive] = useState<UnifiedSnippetItem | null>(null);
+  const [active, setActive] = useState<NexaSnippetItem | null>(null);
   const [codeLoading, setCodeLoading] = useState(false);
   const [codeError, setCodeError] = useState('');
   const [codeContent, setCodeContent] = useState('');
@@ -60,13 +63,18 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.ok === false) {
-        setError(data.error || 'Gagal memuat pustaka kode gratis.');
+        setError(data.error || 'Gagal memuat Snippet Library NexaDev.');
         return;
       }
-      setItems((data.items || []) as UnifiedSnippetItem[]);
-      setCategories((data.categories || []) as string[]);
+      if (Array.isArray(data.items)) {
+        setItems(data.items as NexaSnippetItem[]);
+      }
+      if (Array.isArray(data.categories)) {
+        setCategories(data.categories as string[]);
+      }
+      if (data.lastSyncAt) setLastSyncAt(String(data.lastSyncAt));
     } catch {
-      setError('Gagal terhubung ke server pustaka kode.');
+      setError('Gagal terhubung ke server Snippet Library.');
     } finally {
       setLoading(false);
     }
@@ -76,14 +84,14 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
     loadCatalog();
   }, [loadCatalog]);
 
-  const openSnippet = async (item: UnifiedSnippetItem) => {
+  const openSnippet = async (item: NexaSnippetItem) => {
     setActive(item);
     setCodeContent('');
     setCodeError('');
     setCopied(false);
     setCodeLoading(true);
     try {
-      const qs = new URLSearchParams({ source: item.source, slug: item.slug });
+      const qs = new URLSearchParams({ slug: item.slug });
       const resp = await fetch(`/api/snippets/detail?${qs.toString()}`, {
         credentials: 'same-origin',
         headers: buildHeaders(),
@@ -128,13 +136,9 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
     URL.revokeObjectURL(url);
   };
 
-  const countS1 = useMemo(() => items.filter((i) => i.source === 's1').length, [items]);
-  const countS2 = useMemo(() => items.filter((i) => i.source === 's2').length, [items]);
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((it) => {
-      if (sourceFilter !== 'all' && it.source !== sourceFilter) return false;
       if (catFilter !== 'all' && it.category !== catFilter) return false;
       if (!q) return true;
       return (
@@ -144,7 +148,7 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
         it.description.toLowerCase().includes(q)
       );
     });
-  }, [items, sourceFilter, catFilter, query]);
+  }, [items, catFilter, query]);
 
   return (
     <div className="space-y-6">
@@ -152,7 +156,7 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
       {embedded ? (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs sm:text-sm text-[#52504A] font-medium">
-            {items.length} kode REST API, scraper, &amp; plugin Bot WhatsApp gratis tanpa API key berbayar.
+            {items.length} snippet dari <span className="font-mono font-bold text-[#0A0A0A]">code.nexadev.my.id/?view=snippets</span> siap salin &amp; unduh.
           </p>
           <div className="flex items-center gap-2.5 w-full sm:w-auto">
             <div className="relative flex-1 sm:w-72">
@@ -161,7 +165,7 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari kode bot WA / scraper..."
+                placeholder="Cari snippet / scraper..."
                 className="manga-input w-full pl-9 pr-3.5 py-2 text-sm font-medium"
               />
             </div>
@@ -170,7 +174,7 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
               onClick={loadCatalog}
               disabled={loading}
               className="manga-btn-paper p-2 cursor-pointer shrink-0 disabled:opacity-50"
-              title="Muat ulang daftar kode"
+              title="Muat ulang daftar snippet"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -179,14 +183,14 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
       ) : (
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
           <div className="space-y-1.5">
-            <div className="font-mono text-xs font-bold text-[#D61F26]">
-              Pustaka Kode Gratis · {items.length} Snippet
+            <div className="inline-block manga-stamp px-2.5 py-0.5 text-[10px] mb-1">
+              SNIPPET LIBRARY · NEXA CODE
             </div>
             <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A] leading-tight">
-              Koleksi Snippet Siap Salin
+              Pustaka Snippet ({items.length})
             </h1>
             <p className="text-sm text-[#52504A] max-w-2xl font-medium">
-              Seluruh kode Node.js &amp; JavaScript untuk AI, Downloader, Canvas, Tools, Scraper, dan Uploader — 100% gratis tanpa batas.
+              Seluruh koleksi snippet dari <span className="font-mono font-bold text-[#0A0A0A]">code.nexadev.my.id/?view=snippets</span> — siap pakai untuk Downloader, Canvas, Search, Komik, AI, Stalker, dan Tools.
             </p>
           </div>
 
@@ -197,7 +201,7 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari snippet (mis. ai, tiktok, brat)..."
+                placeholder="Cari snippet (mis. ai, tiktok, komik)..."
                 className="manga-input w-full pl-9 pr-3.5 py-2.5 text-sm font-medium"
               />
             </div>
@@ -214,68 +218,58 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
         </div>
       )}
 
-      {/* Source filter row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          {[
-            { id: 'all', label: `Semua (${items.length})` },
-            { id: 's1', label: `Pustaka A (${countS1})` },
-            { id: 's2', label: `Pustaka B (${countS2})` },
-          ].map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setSourceFilter(s.id as 'all' | 's1' | 's2')}
-              className={`px-4 py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${
-                sourceFilter === s.id ? 'manga-btn-ink' : 'manga-btn-paper'
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="font-mono text-xs text-[#52504A] tabular-nums">
-          Menampilkan {filtered.length} hasil
-        </div>
-      </div>
+      {/* Live Check Update & Sync Bar */}
+      <UpdateCheckerBar
+        authHeader={authHeader}
+        isAdmin={isAdmin}
+        lastSyncAt={lastSyncAt}
+        compact={embedded}
+        onUpdated={() => {
+          loadCatalog();
+          onCatalogUpdated?.();
+        }}
+      />
 
       {/* Category filter strip */}
-      {categories.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
           <button
             type="button"
             onClick={() => setCatFilter('all')}
-            className={`px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] ${
+            className={`px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] ${
               catFilter === 'all' ? 'bg-[#D61F26] text-white' : 'bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#ECEAE3]'
             }`}
           >
-            Semua Kategori
+            Semua ({items.length})
           </button>
-          {categories.slice(0, 16).map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCatFilter(cat)}
-              className={`px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] ${
-                catFilter === cat ? 'bg-[#D61F26] text-white' : 'bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#ECEAE3]'
+              className={`px-3.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] ${
+                catFilter === cat ? 'bg-[#0A0A0A] text-[#FAF8F3]' : 'bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#ECEAE3]'
               }`}
             >
               {cat}
             </button>
           ))}
         </div>
-      )}
+
+        <div className="font-mono text-xs text-[#52504A] tabular-nums shrink-0">
+          {filtered.length} hasil
+        </div>
+      </div>
 
       {/* Body States */}
-      {loading ? (
+      {loading && items.length === 0 ? (
         <div className="manga-panel p-14 text-center flex items-center justify-center gap-2.5 text-sm font-mono font-bold text-[#0A0A0A]">
           <Loader2 className="w-5 h-5 animate-spin text-[#D61F26]" />
-          <span>Mengambil pustaka snippet gratis...</span>
+          <span>Mengambil Snippet Library...</span>
         </div>
-      ) : error ? (
+      ) : error && items.length === 0 ? (
         <div className="manga-panel p-8 bg-[#D61F26] text-white space-y-3">
-          <div className="font-display text-lg">Gagal Memuat Pustaka Kode</div>
+          <div className="font-display text-lg">Gagal Memuat Snippet Library</div>
           <p className="text-sm">{error}</p>
           <button
             type="button"
@@ -293,7 +287,6 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
             onClick={() => {
               setQuery('');
               setCatFilter('all');
-              setSourceFilter('all');
             }}
             className="manga-btn-ink px-5 py-2 text-xs cursor-pointer"
           >
@@ -302,7 +295,7 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filtered.map((item) => (
+          {filtered.map((item, idx) => (
             <button
               key={item.id}
               type="button"
@@ -311,11 +304,11 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
             >
               <div className="space-y-2 min-w-0">
                 <div className="text-[11px] font-mono text-[#52504A] flex items-center gap-1.5">
-                  <span className="font-bold text-[#D61F26]">{item.category}</span>
+                  <span className="font-bold text-[#0A0A0A]">SN.{String(idx + 1).padStart(2, '0')}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-bold text-[#D61F26] uppercase">{item.category}</span>
                   <span aria-hidden="true">·</span>
                   <span>{item.language}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{item.sourceLabel}</span>
                 </div>
                 <h3 className="font-display text-base sm:text-lg text-[#0A0A0A] leading-snug truncate">
                   {item.title}
@@ -324,11 +317,11 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
                   {item.description}
                 </p>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#0A0A0A]/15 text-xs">
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#0A0A0A]/20 text-xs">
                 <span className="font-mono text-[11px] text-[#52504A] truncate">{item.slug}</span>
-                <span className="font-bold text-[#0A0A0A] inline-flex items-center gap-1 shrink-0">
+                <span className="font-display text-xs text-[#0A0A0A] inline-flex items-center gap-1 shrink-0">
                   <Code2 className="w-3.5 h-3.5 text-[#D61F26]" />
-                  <span>Lihat Kode</span>
+                  <span>KODE</span>
                 </span>
               </div>
             </button>
@@ -351,11 +344,11 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.16 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-4xl max-h-[90vh] manga-panel bg-[#FAF8F3] flex flex-col overflow-hidden"
+              className="w-full max-w-4xl max-h-[90dvh] manga-panel bg-[#FAF8F3] flex flex-col overflow-hidden"
             >
               <div className="bg-[#0A0A0A] text-[#FAF8F3] px-5 py-4 flex items-start justify-between gap-4 border-b-[3px] border-[#0A0A0A] shrink-0">
                 <div className="min-w-0 space-y-1">
-                  <div className="font-mono text-[11px] text-[#DCDAD2]">
+                  <div className="font-mono text-[11px] text-[#FF6B6B] font-bold">
                     {active.category} · {active.language} · {active.slug}
                   </div>
                   <h2 className="font-display text-xl sm:text-2xl truncate">{active.title}</h2>
@@ -396,11 +389,11 @@ export function CodeSnippetsView({ authHeader, embedded = false }: CodeSnippetsV
                 </div>
               </div>
 
-              <div className="flex-1 overflow-auto bg-[#0A0A0A] p-4 sm:p-5">
+              <div className="flex-1 min-h-0 overflow-auto bg-[#0A0A0A] p-4 sm:p-5">
                 {codeLoading ? (
                   <div className="py-16 flex items-center justify-center gap-2 text-xs font-mono text-[#DCDAD2]">
                     <Loader2 className="w-4 h-4 animate-spin text-[#D61F26]" />
-                    <span>Mengambil isi kode...</span>
+                    <span>Mengambil isi kode dari Nexa Code Library...</span>
                   </div>
                 ) : codeError ? (
                   <div className="p-4 bg-[#D61F26] text-white text-xs font-bold border-2 border-white">

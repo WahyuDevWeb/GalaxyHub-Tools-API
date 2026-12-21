@@ -6,20 +6,27 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  KeyRound,
   Loader2,
   Play,
   RefreshCw,
   ShieldAlert,
   Square,
 } from 'lucide-react';
-import { TOOLS_CATALOG, type ToolDef } from '../data/toolsCatalog';
+import { type ToolDef } from '../data/toolsCatalog';
 import { auth } from '../firebase';
+import { UpdateCheckerBar } from './UpdateCheckerBar';
 
 interface ApiDocsViewProps {
   apiKey: string;
   authHeader: string;
+  tools: ToolDef[];
+  isAdmin?: boolean;
+  globalKeyReady?: boolean;
+  lastSyncAt?: string | null;
   onRegenerateKey: () => void;
   onOpenTool: (tool: ToolDef) => void;
+  onCatalogUpdated?: () => void;
 }
 
 type CheckState = 'idle' | 'checking' | 'ok' | 'limit' | 'error';
@@ -34,10 +41,16 @@ interface EndpointCheckResult {
 export function ApiDocsView({
   apiKey,
   authHeader,
+  tools,
+  isAdmin = false,
+  globalKeyReady = false,
+  lastSyncAt,
   onRegenerateKey,
   onOpenTool,
+  onCatalogUpdated,
 }: ApiDocsViewProps) {
   const [copied, setCopied] = useState(false);
+  const [filterMode, setFilterMode] = useState<'all' | 'free' | 'key'>('all');
   const [results, setResults] = useState<Record<string, EndpointCheckResult>>({});
   const [isCheckingAll, setIsCheckingAll] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -51,7 +64,15 @@ export function ApiDocsView({
   const abortRef = useRef(false);
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://your-app.vercel.app';
+    typeof window !== 'undefined' ? window.location.origin : 'https://galaxyhub-tools-api.vercel.app';
+
+  const freeCount = tools.filter((t) => !t.needKey).length;
+  const keyCount = tools.filter((t) => t.needKey).length;
+  const visibleTools = tools.filter((t) => {
+    if (filterMode === 'free') return !t.needKey;
+    if (filterMode === 'key') return t.needKey;
+    return true;
+  });
 
   const handleCopyKey = () => {
     navigator.clipboard?.writeText(apiKey).catch(() => {});
@@ -154,7 +175,7 @@ export function ApiDocsView({
     setIsCheckingAll(true);
     setSummaryBanner(null);
 
-    const targets = [...TOOLS_CATALOG];
+    const targets = [...visibleTools];
     setProgress({ done: 0, total: targets.length });
     setResults((prev) => {
       const next = { ...prev };
@@ -174,7 +195,7 @@ export function ApiDocsView({
       setResults((prev) => ({ ...prev, [ep.id]: res }));
       setProgress({ done: collected.size, total: targets.length });
       if (i < targets.length - 1 && !abortRef.current) {
-        await sleep(350);
+        await sleep(300);
       }
     }
 
@@ -244,86 +265,130 @@ export function ApiDocsView({
 
   return (
     <div className="space-y-8">
-      <div className="space-y-1.5 border-b-[3px] border-[#0A0A0A] pb-5">
-        <div className="font-mono text-xs font-bold text-[#D61F26]">
-          REST API Gratis · {TOOLS_CATALOG.length} Endpoint Tanpa Key Eksternal
+      <div className="space-y-2 border-b-[3px] border-[#0A0A0A] pb-5">
+        <div className="inline-block manga-stamp px-2.5 py-0.5 text-[10px]">
+          DOKUMENTASI REST API · {tools.length} ENDPOINT
         </div>
         <h2 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-          Dokumentasi Endpoint &amp; Kode Bot
+          Katalog Lengkap api.nexadev.my.id
         </h2>
         <p className="text-sm text-[#52504A] max-w-2xl leading-relaxed font-medium">
-          Seluruh endpoint yang ditampilkan bersifat 100% gratis tanpa berlangganan dan tanpa perlu API key berbayar.
+          Seluruh {tools.length} endpoint aktif ({freeCount} gratis publik &amp; {keyCount} terhubung satu jalur API Key NexaDev <span className="font-mono font-bold text-[#0A0A0A]">/home</span>).
         </p>
       </div>
 
-      {/* Bot API Key Card */}
-      <div className="manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
-              <Bot className="w-4 h-4" />
-              <span>API Key Bot Pribadi</span>
+      {/* Real-time Sync Checker */}
+      <UpdateCheckerBar
+        authHeader={authHeader}
+        isAdmin={isAdmin}
+        lastSyncAt={lastSyncAt}
+        onUpdated={onCatalogUpdated}
+      />
+
+      {/* Bot API Key + One-Path Nexa Status */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
+                <Bot className="w-4 h-4" />
+                <span>API Key Bot Pribadi</span>
+              </div>
+              <span className="font-mono text-[11px] text-[#0F7B53] font-bold">Aktif</span>
             </div>
-            <span className="font-mono text-[11px] text-[#0F7B53] font-bold">Aktif</span>
+            <p className="text-xs text-[#52504A] leading-relaxed">
+              Opsional untuk autentikasi skrip Bot WhatsApp / Telegram Anda ke{' '}
+              <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
+            </p>
+            <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
+              <code className="block font-mono text-xs font-bold text-[#0A0A0A] break-all">
+                {apiKey}
+              </code>
+            </div>
           </div>
-          <p className="text-xs text-[#52504A] leading-relaxed">
-            Opsional untuk autentikasi skrip Bot WhatsApp / Telegram Anda ke{' '}
-            <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
-          </p>
-          <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
-            <code className="block font-mono text-xs font-bold text-[#0A0A0A] break-all">
-              {apiKey}
-            </code>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleCopyKey}
+              className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? 'Disalin' : 'Salin Key'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onRegenerateKey}
+              className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Rotasi Key</span>
+            </button>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleCopyKey}
-            className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Disalin' : 'Salin Key'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onRegenerateKey}
-            className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Rotasi Key</span>
-          </button>
+
+        <div className="lg:col-span-5 manga-panel-ink p-5 flex flex-col justify-between gap-3">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[#FF6B6B]">
+              <KeyRound className="w-4 h-4" />
+              <span>JALUR API KEY NEXADEV</span>
+            </div>
+            <div className="font-display text-lg text-[#FAF8F3]">
+              {globalKeyReady ? 'Satu Jalur Terhubung' : 'Belum Dihubungkan'}
+            </div>
+            <p className="text-xs text-[#DCDAD2] leading-relaxed">
+              {globalKeyReady
+                ? `Seluruh ${keyCount} endpoint ber-key otomatis memakai NEXA_API_KEY dari server tanpa perlu Anda isi manual.`
+                : `Admin dapat menghubungkan API Key dari api.nexadev.my.id/home melalui Panel Admin atau variabel NEXA_API_KEY agar ${keyCount} endpoint ber-key langsung aktif.`}
+            </p>
+          </div>
+          <div className="font-mono text-[11px] font-bold text-[#19C37D]">
+            {freeCount} Endpoint Gratis · {keyCount} Endpoint Key Nexa
+          </div>
         </div>
       </div>
 
-      {/* Rate-Limit-Safe Check All */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleCheckAll}
-            className={`px-5 py-2.5 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
-              isCheckingAll
-                ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]'
-                : 'manga-btn-crimson'
-            }`}
-          >
-            {isCheckingAll ? (
-              <>
-                <Square className="w-3.5 h-3.5 fill-current" />
-                <span>Hentikan ({progress.done}/{progress.total})</span>
-              </>
-            ) : (
-              <>
-                <Activity className="w-3.5 h-3.5" />
-                <span>Cek Semua Endpoint ({TOOLS_CATALOG.length})</span>
-              </>
-            )}
-          </button>
+      {/* Filter & Check All */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          {[
+            { id: 'all', label: `Semua (${tools.length})` },
+            { id: 'free', label: `Gratis (${freeCount})` },
+            { id: 'key', label: `Key Nexa (${keyCount})` },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilterMode(f.id as 'all' | 'free' | 'key')}
+              className={`px-4 py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${
+                filterMode === f.id ? 'manga-btn-ink' : 'manga-btn-paper'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
-        <p className="font-mono text-[11px] text-[#52504A]">
-          Pengecekan berjalan berurutan dengan jeda aman anti rate-limit dan auto-retry 1x jika HTTP 429.
-        </p>
+
+        <button
+          type="button"
+          onClick={handleCheckAll}
+          className={`px-5 py-2 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-2 ${
+            isCheckingAll
+              ? 'manga-btn-paper border-[#D61F26] text-[#D61F26]'
+              : 'manga-btn-crimson'
+          }`}
+        >
+          {isCheckingAll ? (
+            <>
+              <Square className="w-3.5 h-3.5 fill-current" />
+              <span>Hentikan ({progress.done}/{progress.total})</span>
+            </>
+          ) : (
+            <>
+              <Activity className="w-3.5 h-3.5" />
+              <span>Cek Semua ({visibleTools.length})</span>
+            </>
+          )}
+        </button>
       </div>
 
       {summaryBanner && (
@@ -333,7 +398,7 @@ export function ApiDocsView({
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="font-display text-base sm:text-lg text-[#0A0A0A]">
-              Hasil Pemeriksaan {summaryBanner.total} Endpoint Gratis
+              Hasil Pemeriksaan {summaryBanner.total} Endpoint
             </div>
             <span className="font-mono text-[11px] text-[#52504A]">
               Dicek pukul {summaryBanner.checkedAt}
@@ -362,12 +427,13 @@ export function ApiDocsView({
                 <th className="py-3 px-4 text-left font-bold">KATEGORI</th>
                 <th className="py-3 px-4 text-left font-bold">ENDPOINT</th>
                 <th className="py-3 px-4 text-left font-bold">NAMA TOOL</th>
+                <th className="py-3 px-4 text-left font-bold">AKSES</th>
                 <th className="py-3 px-4 text-left font-bold">STATUS</th>
                 <th className="py-3 px-4 text-right font-bold">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#0A0A0A]/15 bg-[#FFFFFF]">
-              {TOOLS_CATALOG.map((ep) => {
+              {visibleTools.map((ep) => {
                 const rowResult = results[ep.id];
                 return (
                   <tr key={ep.id} className="hover:bg-[#F2EFE8] transition-colors">
@@ -386,6 +452,17 @@ export function ApiDocsView({
                             {rowResult.message}
                           </div>
                         )}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {ep.needKey ? (
+                        <span className="px-2 py-0.5 bg-[#D61F26] text-white border border-[#0A0A0A] font-mono text-[10px] font-bold">
+                          KEY NEXA
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 bg-[#E9F7F1] text-[#0F7B53] border border-[#0F7B53] font-mono text-[10px] font-bold">
+                          GRATIS
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">{renderBadge(ep)}</td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">

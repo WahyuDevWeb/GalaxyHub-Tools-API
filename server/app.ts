@@ -4,7 +4,6 @@ import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
 import {
-  DITZZZX_GIST_BASE,
   NEXA_API_BASE,
   NEXA_CODE_BASE,
   NEXA_DASHBOARD_URL,
@@ -12,6 +11,7 @@ import {
   NEXA_FOLDERS,
   type NexaEndpointDef,
 } from '../src/data/nexaEndpoints.ts';
+import { NEXA_BASELINE_SNIPPETS, type NexaSnippetItem } from '../src/data/nexaSnippets.ts';
 import { adminAuth } from '../src/lib/firebase-admin.ts';
 import { isSqlConfigured } from '../src/db/index.ts';
 import {
@@ -124,11 +124,29 @@ function isAdminEmail(email: string): boolean {
   return email.trim().toLowerCase() === getAdminEmail();
 }
 
-// Fast lookup map of allowlisted Nexa endpoints (strict SSRF allowlist)
+// Dynamic allowlisted Nexa endpoints (strict SSRF allowlist — baseline + live synced updates)
+let dynamicEndpoints: NexaEndpointDef[] = [...NEXA_ENDPOINTS];
+let dynamicFolders: string[] = [...NEXA_FOLDERS];
+let dynamicSnippets: NexaSnippetItem[] = [...NEXA_BASELINE_SNIPPETS];
+let lastCatalogSyncAt = '';
 const NEXA_ENDPOINT_MAP = new Map<string, NexaEndpointDef>();
-for (const ep of NEXA_ENDPOINTS) {
-  NEXA_ENDPOINT_MAP.set(ep.id, ep);
+
+function rebuildEndpointCatalog(next: NexaEndpointDef[]): void {
+  dynamicEndpoints = next;
+  NEXA_ENDPOINT_MAP.clear();
+  const folders: string[] = [];
+  const seen = new Set<string>();
+  for (const ep of next) {
+    NEXA_ENDPOINT_MAP.set(ep.id, ep);
+    const f = (ep.folder || 'Tools').trim();
+    if (f && !seen.has(f.toLowerCase())) {
+      seen.add(f.toLowerCase());
+      folders.push(f);
+    }
+  }
+  dynamicFolders = folders.length > 0 ? folders : [...NEXA_FOLDERS];
 }
+rebuildEndpointCatalog(NEXA_ENDPOINTS);
 
 // Persistent account storage path (uses ./data/accounts.json locally, /tmp on read-only serverless)
 function resolveStorePath(): string {
@@ -376,15 +394,57 @@ async function ensureDbHydrated(): Promise<void> {
   if (dbHydrationPromise) return dbHydrationPromise;
   dbHydrationPromise = (async () => {
     try {
-      const [dbUsers, dbChats, dbNotifs, adminHash] = await Promise.all([
+      const [dbUsers, dbChats, dbNotifs, adminHash, dbGlobalKey, dbEndpointsRaw, dbSnippetsRaw, dbLastSync] = await Promise.all([
         listDbUsers(),
         listDbChatMessages(),
         listDbNotifications(),
         getAppSetting('admin_password_hash'),
+        getAppSetting('global_nexa_api_key'),
+        getAppSetting('synced_nexa_endpoints'),
+        getAppSetting('synced_nexa_snippets'),
+        getAppSetting('last_catalog_sync_at'),
       ]);
 
       if (adminHash) {
         claimedAdminPasswordHash = adminHash;
+      }
+      if (dbGlobalKey && dbGlobalKey.trim()) {
+        globalConfig.globalApiKey = dbGlobalKey.trim().slice(0, 160);
+      }
+      if (dbEndpointsRaw) {
+        try {
+          const parsedEps = JSON.parse(dbEndpointsRaw) as NexaEndpointDef[];
+          if (Array.isArray(parsedEps) && parsedEps.length > 0) {
+            const byId = new Map<string, NexaEndpointDef>();
+            for (const ep of NEXA_ENDPOINTS) byId.set(ep.id, ep);
+            for (const ep of parsedEps) {
+              if (ep && typeof ep.id === 'string' && typeof ep.path === 'string') {
+                byId.set(ep.id, ep);
+              }
+            }
+            rebuildEndpointCatalog(Array.from(byId.values()));
+          }
+        } catch {
+          // Ignore invalid JSON snapshot
+        }
+      }
+      if (dbSnippetsRaw) {
+        try {
+          const parsedSnips = JSON.parse(dbSnippetsRaw) as NexaSnippetItem[];
+          if (Array.isArray(parsedSnips) && parsedSnips.length > 0) {
+            const bySlug = new Map<string, NexaSnippetItem>();
+            for (const s of NEXA_BASELINE_SNIPPETS) bySlug.set(s.slug, s);
+            for (const s of parsedSnips) {
+              if (s && typeof s.slug === 'string') bySlug.set(s.slug, s);
+            }
+            dynamicSnippets = Array.from(bySlug.values());
+          }
+        } catch {
+          // Ignore invalid JSON snapshot
+        }
+      }
+      if (dbLastSync) {
+        lastCatalogSyncAt = dbLastSync;
       }
 
       for (const row of dbUsers) {
@@ -1157,7 +1217,10 @@ export function createApp() {
       emailProviderConfigured: emailProvider !== 'none',
       emailProvider,
       firebaseEnabled: Boolean(getFirebaseWebApiKey()),
-      totalEndpoints: NEXA_ENDPOINTS.length,
+      totalEndpoints: dynamicEndpoints.length,
+      totalSnippets: dynamicSnippets.length,
+      totalCategories: dynamicFolders.length,
+      globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
       adminEmail: getAdminEmail(),
       adminPasswordConfigured: envAdminSet || Boolean(claimedAdminPasswordHash),
       databaseConnected: isSqlConfigured(),
@@ -1764,15 +1827,20 @@ export function createApp() {
     res.json({ ok: true, deleted: true });
   });
 
-  // Return synced Nexa API catalog
+  // Return live synced Nexa API catalog (ALL 145+ endpoints across 13+ categories)
   app.get('/api/nexa/catalog', (_req, res) => {
+    const totalNeedKey = dynamicEndpoints.filter((e) => e.needKey).length;
     res.json({
       ok: true,
       base: NEXA_API_BASE,
       dashboardUrl: NEXA_DASHBOARD_URL,
-      folders: NEXA_FOLDERS,
-      total: NEXA_ENDPOINTS.length,
-      endpoints: NEXA_ENDPOINTS,
+      folders: dynamicFolders,
+      total: dynamicEndpoints.length,
+      totalFree: dynamicEndpoints.length - totalNeedKey,
+      totalNeedKey,
+      globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
+      lastSyncAt: lastCatalogSyncAt || null,
+      endpoints: dynamicEndpoints,
     });
   });
 
@@ -1814,8 +1882,7 @@ export function createApp() {
       const probeMode = req.query.probe === '1';
       const callingAcc = req.authedUser ? accountsByEmail.get(req.authedUser.email.toLowerCase()) : undefined;
 
-      // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted FREE endpoint.path
-      // 100% Free & Unlimited — no paid API keys or quota deductions required!
+      // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
       const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
       for (const p of endpoint.params) {
         const rawVal =
@@ -1828,6 +1895,22 @@ export function createApp() {
         if (val !== '') {
           targetUrl.searchParams.set(p.name, val.slice(0, 2000));
         }
+      }
+
+      // One-path API Key injection for key-required endpoints (from .env NEXA_API_KEY or Admin Panel)
+      if (endpoint.needKey) {
+        const effectiveKey = getEffectiveGlobalApiKey();
+        if (!effectiveKey) {
+          res.status(503).json({
+            ok: false,
+            code: 'NEXA_KEY_NOT_CONFIGURED',
+            error:
+              'API Key satu jalur NexaDev (/home) belum dihubungkan oleh Admin. Atur NEXA_API_KEY di .env atau melalui Panel Admin.',
+          });
+          return;
+        }
+        const keyParam = endpoint.keyParam || 'key';
+        targetUrl.searchParams.set(keyParam, effectiveKey);
       }
 
       const rawMode = req.query.raw === '1';
@@ -2014,21 +2097,12 @@ export function createApp() {
   app.post('/api/nexa/proxy', requireAuth, handleNexaProxy);
 
   // =========================================================================
-  // FREE CODE SNIPPETS CATALOG & DETAIL (Merged from 2 live free libraries)
+  // NEXA CODE SNIPPET LIBRARY & REAL-TIME UPDATE CHECKER
+  // Exclusively powered by:
+  //   1) https://api.nexadev.my.id (builtin + index.php?action=endpoints)
+  //   2) https://code.nexadev.my.id/?view=snippets
   // =========================================================================
-  interface UnifiedSnippetItem {
-    id: string;
-    source: 's1' | 's2';
-    sourceLabel: string;
-    slug: string;
-    title: string;
-    category: string;
-    language: string;
-    description: string;
-    preview: string;
-  }
-
-  let snippetsCache: { expiresAt: number; items: UnifiedSnippetItem[]; categories: string[] } | null = null;
+  let snippetsCache: { expiresAt: number; items: NexaSnippetItem[]; categories: string[] } | null = null;
   const snippetDetailCache = new Map<string, { expiresAt: number; code: string }>();
 
   const decodeHtmlEntities = (str: string): string =>
@@ -2051,143 +2125,187 @@ export function createApp() {
     return clean.charAt(0).toUpperCase() + clean.slice(1);
   };
 
+  const buildSnippetCategories = (items: NexaSnippetItem[]): string[] => {
+    const catCount = new Map<string, number>();
+    for (const it of items) {
+      catCount.set(it.category, (catCount.get(it.category) || 0) + 1);
+    }
+    return Array.from(catCount.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([c]) => c);
+  };
+
+  const fetchRemoteNexaEndpoints = async (): Promise<NexaEndpointDef[]> => {
+    const [homeRes, customRes] = await Promise.all([
+      fetch(`${NEXA_API_BASE}/`, {
+        headers: { 'User-Agent': 'GalaxyHub-Updater/3.0 (+https://t.me/WahyuDevWeb)' },
+        signal: AbortSignal.timeout(12_000),
+      }),
+      fetch(`${NEXA_API_BASE}/index.php?action=endpoints`, {
+        headers: { 'User-Agent': 'GalaxyHub-Updater/3.0 (+https://t.me/WahyuDevWeb)' },
+        signal: AbortSignal.timeout(12_000),
+      }),
+    ]);
+
+    const builtins: Array<Record<string, unknown>> = [];
+    if (homeRes.ok) {
+      const homeHtml = await homeRes.text();
+      const match = homeHtml.match(/const\s+builtinEndpoints\s*=\s*(\[[\s\S]*?\]);\s*\n/);
+      if (match) {
+        try {
+          const parsed = new Function(`return ${match[1]}`)();
+          if (Array.isArray(parsed)) builtins.push(...parsed);
+        } catch {
+          // Ignore malformed HTML array
+        }
+      }
+    }
+
+    const custom: Array<Record<string, unknown>> = [];
+    if (customRes.ok) {
+      try {
+        const customJson = (await customRes.json()) as { data?: unknown };
+        if (Array.isArray(customJson?.data)) custom.push(...customJson.data);
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+
+    const byId = new Map<string, NexaEndpointDef>();
+    for (const raw of [...builtins, ...custom]) {
+      const rawPath = String(raw.path || '/').trim();
+      const normPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+      const method: 'GET' | 'POST' =
+        String(raw.m || raw.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
+      const id = String(
+        raw.id || `${method}_${normPath}`.replace(/[^a-zA-Z0-9_-]/g, '_')
+      ).trim();
+      const folder = String(raw.folder || 'Tools').trim() || 'Tools';
+      const rawParams = Array.isArray(raw.params) ? raw.params : [];
+      const params = rawParams
+        .filter((p) => p && typeof p === 'object' && ('n' in p || 'name' in p))
+        .map((p) => {
+          const rec = p as Record<string, unknown>;
+          const name = String(rec.n || rec.name || '').trim();
+          const rawT = String(rec.t || rec.type || 'string').toLowerCase();
+          const type: 'text' | 'number' | 'boolean' =
+            rawT === 'number' || rawT === 'int'
+              ? 'number'
+              : rawT === 'boolean' || rawT === 'bool'
+              ? 'boolean'
+              : 'text';
+          const required = Boolean(rec.r === 1 || rec.r === true || rec.required === true);
+          const placeholder = String(rec.d || rec.placeholder || '').trim().slice(0, 140);
+          return { name, type, required, placeholder, defaultValue: '' };
+        })
+        .filter((p) => p.name.length > 0);
+
+      const needKey = Boolean(raw.needKey);
+      byId.set(id, {
+        id,
+        name: String(raw.name || id).trim(),
+        method,
+        path: normPath,
+        folder,
+        subfolder: String(raw.subfolder || '').trim(),
+        description: String(raw.desc || raw.description || `Endpoint ${folder} dari NexaDev API.`).trim(),
+        outputType: String(raw.outputType || '').trim(),
+        needKey,
+        keyParam: String(raw.keyParam || 'key').trim() || 'key',
+        keyDesc: needKey
+          ? String(raw.keyDesc || 'Menggunakan 1 jalur API Key NexaDev (/home).').trim()
+          : 'Gratis 100% publik tanpa API key',
+        example: String(raw.ex || '').trim(),
+        params,
+        updatedAt: String(raw.updated_at || raw.created_at || '').trim(),
+      });
+    }
+
+    return Array.from(byId.values());
+  };
+
+  const fetchRemoteNexaSnippets = async (): Promise<NexaSnippetItem[]> => {
+    const items: NexaSnippetItem[] = [];
+    const seenSlugs = new Set<string>();
+    for (let page = 1; page <= 4; page += 1) {
+      try {
+        const url =
+          page === 1
+            ? `${NEXA_CODE_BASE}/?view=snippets`
+            : `${NEXA_CODE_BASE}/?view=snippets&page=${page}`;
+        const r = await fetch(url, {
+          headers: { 'User-Agent': 'GalaxyHub-Updater/3.0 (+https://t.me/WahyuDevWeb)' },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!r.ok) break;
+        const html = await r.text();
+        const blocks = html.split('class="snip-card"').slice(1);
+        if (blocks.length === 0) break;
+        let addedThisPage = 0;
+        for (const blk of blocks) {
+          const slugMatch = blk.match(/onclick="window\.location\.href='\?snippet=([^']+)'"/);
+          if (!slugMatch) continue;
+          const slug = slugMatch[1].trim();
+          if (!/^[a-zA-Z0-9._-]+$/.test(slug) || seenSlugs.has(slug)) continue;
+          seenSlugs.add(slug);
+          addedThisPage += 1;
+          const cat = normalizeSnippetCat((blk.match(/data-cat="([^"]+)"/) || [])[1] || 'Tools');
+          const titleRaw =
+            (
+              blk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) ||
+              blk.match(/font-weight:700[^>]*>([^<]+)</i) ||
+              []
+            )[1] || slug;
+          const descRaw = (blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i) || [])[1] || '';
+          const title = decodeHtmlEntities(titleRaw.replace(/<[^>]+>/g, '').trim()) || slug;
+          const description = decodeHtmlEntities(descRaw.replace(/<[^>]+>/g, '').trim()).slice(0, 220);
+          items.push({
+            id: `nexa:${slug}`,
+            source: 'nexa',
+            sourceLabel: 'Nexa Code',
+            slug,
+            title,
+            category: cat,
+            language: slug.endsWith('.py')
+              ? 'python'
+              : slug.endsWith('.ts')
+              ? 'typescript'
+              : slug.endsWith('.php')
+              ? 'php'
+              : 'javascript',
+            description: description || `Snippet ${cat} dari Nexa Code Library (${slug}).`,
+            preview: slug,
+          });
+        }
+        if (addedThisPage === 0) break;
+      } catch {
+        break;
+      }
+    }
+    return items;
+  };
+
   app.get('/api/snippets/catalog', requireAuth, async (_req: AuthedRequest, res: Response) => {
     try {
       if (snippetsCache && snippetsCache.expiresAt > Date.now()) {
         res.json({
           ok: true,
           cached: true,
+          source: NEXA_CODE_BASE,
           total: snippetsCache.items.length,
           categories: snippetsCache.categories,
           items: snippetsCache.items,
+          lastSyncAt: lastCatalogSyncAt || null,
         });
         return;
       }
 
-      const items: UnifiedSnippetItem[] = [];
-      const seenIds = new Set<string>();
-
-      const isBlockedSnippetText = (text: string): boolean => {
-        const low = text.toLowerCase();
-        return (
-          /\bapi[\s_-]*key\b/.test(low) ||
-          /\bapikey\b/.test(low) ||
-          /\bopenai_api_key\b/.test(low) ||
-          /\bgemini_api_key\b/.test(low) ||
-          /\brate[\s-]*limit\b/.test(low) ||
-          /\bquota\s*(habis|exceed|limit)\b/.test(low) ||
-          /\blimit\s*(habis|harian|bulanan)\b/.test(low) ||
-          /\bberbayar\b/.test(low) ||
-          /\bpremium\s*only\b/.test(low) ||
-          /\bgatau\s*work\b/.test(low) ||
-          /\bnot\s*work\b/.test(low) ||
-          /\btidak\s*work\b/.test(low) ||
-          /\bmasih\s*eror\b/.test(low) ||
-          /\bmasih\s*error\b/.test(low) ||
-          /\bmati\s*total\b/.test(low) ||
-          /\brusak\b/.test(low) ||
-          /\bsk-[a-z0-9_-]{12,}/i.test(text)
-        );
-      };
-
-      // Fetch Source 1: code.nexadev.my.id/?view=snippets (free HTML catalog, check up to 4 pages)
-      const fetchS1 = async () => {
-        for (let page = 1; page <= 4; page += 1) {
-          try {
-            const url =
-              page === 1
-                ? `${NEXA_CODE_BASE}/?view=snippets`
-                : `${NEXA_CODE_BASE}/?view=snippets&page=${page}`;
-            const r = await fetch(url, {
-              headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
-              signal: AbortSignal.timeout(10_000),
-            });
-            if (!r.ok) break;
-            const html = await r.text();
-            const blocks = html.split('class="snip-card"').slice(1);
-            if (blocks.length === 0) break;
-            let addedThisPage = 0;
-            for (const blk of blocks) {
-              const slugMatch = blk.match(/onclick="window\.location\.href='\?snippet=([^']+)'"/);
-              if (!slugMatch) continue;
-              const slug = slugMatch[1].trim();
-              if (!/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
-              const id = `s1:${slug}`;
-              if (seenIds.has(id)) continue;
-              const cat = normalizeSnippetCat((blk.match(/data-cat="([^"]+)"/) || [])[1] || 'Tools');
-              const titleRaw = (blk.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) || blk.match(/font-weight:700[^>]*>([^<]+)</i) || [])[1] || slug;
-              const descRaw = (blk.match(/<p[^>]*>([\s\S]*?)<\/p>/i) || [])[1] || '';
-              const title = decodeHtmlEntities(titleRaw.replace(/<[^>]+>/g, '').trim()) || slug;
-              const description = decodeHtmlEntities(descRaw.replace(/<[^>]+>/g, '').trim()).slice(0, 180);
-              if (isBlockedSnippetText(`${slug} ${title} ${description}`)) continue;
-              seenIds.add(id);
-              addedThisPage += 1;
-              items.push({
-                id,
-                source: 's1',
-                sourceLabel: 'Pustaka A',
-                slug,
-                title,
-                category: cat,
-                language: slug.endsWith('.py') ? 'python' : 'javascript',
-                description: description || `Kode Bot WA / REST API ${cat} gratis siap pakai (${slug}).`,
-                preview: slug,
-              });
-            }
-            if (addedThisPage === 0) break;
-          } catch {
-            break;
-          }
-        }
-      };
-
-      // Fetch Source 2: gist.ditzzzx.my.id/api/snippets (free JSON API)
-      const fetchS2 = async () => {
-        try {
-          const r = await fetch(`${DITZZZX_GIST_BASE}/api/snippets`, {
-            headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
-            signal: AbortSignal.timeout(10_000),
-          });
-          if (!r.ok) return;
-          const json = await r.json();
-          const list = Array.isArray(json) ? json : Array.isArray(json?.snippets) ? json.snippets : [];
-          for (const row of list) {
-            const slug = String(row?.slug || '').trim();
-            if (!slug || !/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
-            const id = `s2:${slug}`;
-            if (seenIds.has(id)) continue;
-            const cat = normalizeSnippetCat(String(row?.category || 'Tools'));
-            const title = String(row?.title || slug).trim();
-            const description = String(row?.description || `Kode Bot WA / REST API ${cat} gratis siap pakai.`).slice(0, 200);
-            const preview = String(row?.preview || slug).slice(0, 240);
-            if (isBlockedSnippetText(`${slug} ${title} ${description} ${preview}`)) continue;
-            seenIds.add(id);
-            items.push({
-              id,
-              source: 's2',
-              sourceLabel: 'Pustaka B',
-              slug,
-              title,
-              category: cat,
-              language: String(row?.language || 'javascript').toLowerCase(),
-              description,
-              preview: preview.slice(0, 140),
-            });
-          }
-        } catch {
-          // Non-fatal: still return Source 1
-        }
-      };
-
-      await Promise.all([fetchS1(), fetchS2()]);
-
-      const catCount = new Map<string, number>();
-      for (const it of items) {
-        catCount.set(it.category, (catCount.get(it.category) || 0) + 1);
-      }
-      const categories = Array.from(catCount.entries())
-        .sort((a, b) => b[1] - a[1])
-        .map(([c]) => c);
+      const remote = await fetchRemoteNexaSnippets();
+      const mergedBySlug = new Map<string, NexaSnippetItem>();
+      for (const s of dynamicSnippets) mergedBySlug.set(s.slug, s);
+      for (const s of remote) mergedBySlug.set(s.slug, s);
+      const items = Array.from(mergedBySlug.values());
+      const categories = buildSnippetCategories(items);
 
       snippetsCache = {
         expiresAt: Date.now() + 5 * 60 * 1000,
@@ -2198,64 +2316,59 @@ export function createApp() {
       res.json({
         ok: true,
         cached: false,
+        source: NEXA_CODE_BASE,
         total: items.length,
         categories,
         items,
+        lastSyncAt: lastCatalogSyncAt || null,
       });
     } catch (err) {
-      res.status(502).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Gagal memuat pustaka snippet gratis.',
+      const categories = buildSnippetCategories(dynamicSnippets);
+      res.json({
+        ok: true,
+        cached: true,
+        fallback: true,
+        source: NEXA_CODE_BASE,
+        total: dynamicSnippets.length,
+        categories,
+        items: dynamicSnippets,
+        lastSyncAt: lastCatalogSyncAt || null,
+        warning: err instanceof Error ? err.message : undefined,
       });
     }
   });
 
   app.get('/api/snippets/detail', requireAuth, async (req: AuthedRequest, res: Response) => {
     try {
-      const source = String(req.query.source || '').trim();
       const slug = String(req.query.slug || '').trim();
-      if ((source !== 's1' && source !== 's2') || !/^[a-zA-Z0-9._-]+$/.test(slug)) {
-        res.status(400).json({ ok: false, error: 'Parameter source atau slug tidak valid.' });
+      if (!slug || !/^[a-zA-Z0-9._-]+$/.test(slug)) {
+        res.status(400).json({ ok: false, error: 'Parameter slug snippet tidak valid.' });
         return;
       }
 
-      const cacheKey = `${source}:${slug}`;
+      const cacheKey = `nexa:${slug}`;
       const cached = snippetDetailCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
-        res.json({ ok: true, cached: true, source, slug, code: cached.code });
+        res.json({ ok: true, cached: true, source: 'nexa', slug, code: cached.code });
         return;
       }
 
-      let code = '';
-      if (source === 's1') {
-        const r = await fetch(`${NEXA_CODE_BASE}/?snippet=${encodeURIComponent(slug)}`, {
-          headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
-          signal: AbortSignal.timeout(12_000),
-        });
-        if (!r.ok) {
-          res.status(502).json({ ok: false, error: `Snippet tidak dapat diambil (HTTP ${r.status}).` });
-          return;
-        }
-        const html = await r.text();
-        const tds = [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1]);
-        const codeLines: string[] = [];
-        for (let i = 1; i < tds.length; i += 2) {
-          const cleanLine = decodeHtmlEntities(tds[i].replace(/<[^>]+>/g, ''));
-          codeLines.push(cleanLine);
-        }
-        code = codeLines.join('\n').trim();
-      } else {
-        const r = await fetch(`${DITZZZX_GIST_BASE}/api/snippet?slug=${encodeURIComponent(slug)}`, {
-          headers: { 'User-Agent': 'GalaxyHub-Gateway/2.0 (+https://t.me/WahyuDevWeb)' },
-          signal: AbortSignal.timeout(12_000),
-        });
-        if (!r.ok) {
-          res.status(502).json({ ok: false, error: `Snippet tidak dapat diambil (HTTP ${r.status}).` });
-          return;
-        }
-        const json = (await r.json()) as Record<string, unknown>;
-        code = String(json?.content || json?.code || '').trim();
+      const r = await fetch(`${NEXA_CODE_BASE}/?snippet=${encodeURIComponent(slug)}`, {
+        headers: { 'User-Agent': 'GalaxyHub-Gateway/3.0 (+https://t.me/WahyuDevWeb)' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!r.ok) {
+        res.status(502).json({ ok: false, error: `Snippet tidak dapat diambil (HTTP ${r.status}).` });
+        return;
       }
+      const html = await r.text();
+      const tds = [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1]);
+      const codeLines: string[] = [];
+      for (let i = 1; i < tds.length; i += 2) {
+        const cleanLine = decodeHtmlEntities(tds[i].replace(/<[^>]+>/g, ''));
+        codeLines.push(cleanLine);
+      }
+      const code = codeLines.join('\n').trim();
 
       if (!code) {
         res.status(404).json({ ok: false, error: 'Isi kode snippet kosong atau tidak ditemukan.' });
@@ -2268,11 +2381,232 @@ export function createApp() {
       }
       snippetDetailCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60 * 1000, code });
 
-      res.json({ ok: true, source, slug, code });
+      res.json({ ok: true, source: 'nexa', slug, code });
     } catch (err) {
       res.status(502).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Gagal mengambil isi snippet.',
+      });
+    }
+  });
+
+  // Real-time Check Update across BOTH sources (api.nexadev.my.id + code.nexadev.my.id/?view=snippets)
+  app.get('/api/updates/check', requireAuth, async (_req: AuthedRequest, res: Response) => {
+    try {
+      const [remoteEndpoints, remoteSnippets] = await Promise.all([
+        fetchRemoteNexaEndpoints(),
+        fetchRemoteNexaSnippets(),
+      ]);
+
+      const localEpMap = new Map<string, NexaEndpointDef>();
+      for (const ep of dynamicEndpoints) localEpMap.set(ep.id, ep);
+
+      const newEndpoints: Array<{ id: string; name: string; path: string; folder: string; needKey: boolean }> = [];
+      const updatedEndpoints: Array<{ id: string; name: string; path: string; folder: string }> = [];
+
+      for (const rep of remoteEndpoints) {
+        const existing = localEpMap.get(rep.id);
+        if (!existing) {
+          newEndpoints.push({
+            id: rep.id,
+            name: rep.name,
+            path: rep.path,
+            folder: rep.folder,
+            needKey: rep.needKey,
+          });
+        } else if (
+          existing.path !== rep.path ||
+          existing.name !== rep.name ||
+          existing.needKey !== rep.needKey ||
+          existing.description !== rep.description ||
+          JSON.stringify(existing.params) !== JSON.stringify(rep.params)
+        ) {
+          updatedEndpoints.push({
+            id: rep.id,
+            name: rep.name,
+            path: rep.path,
+            folder: rep.folder,
+          });
+        }
+      }
+
+      const localSnipMap = new Map<string, NexaSnippetItem>();
+      for (const s of dynamicSnippets) localSnipMap.set(s.slug, s);
+
+      const newSnippets: Array<{ slug: string; title: string; category: string }> = [];
+      const updatedSnippets: Array<{ slug: string; title: string; category: string }> = [];
+
+      for (const rs of remoteSnippets) {
+        const existing = localSnipMap.get(rs.slug);
+        if (!existing) {
+          newSnippets.push({ slug: rs.slug, title: rs.title, category: rs.category });
+        } else if (existing.title !== rs.title || existing.category !== rs.category || existing.description !== rs.description) {
+          updatedSnippets.push({ slug: rs.slug, title: rs.title, category: rs.category });
+        }
+      }
+
+      const hasUpdates =
+        newEndpoints.length > 0 ||
+        updatedEndpoints.length > 0 ||
+        newSnippets.length > 0 ||
+        updatedSnippets.length > 0;
+
+      res.json({
+        ok: true,
+        hasUpdates,
+        checkedAt: new Date().toISOString(),
+        lastSyncAt: lastCatalogSyncAt || null,
+        sources: {
+          api: NEXA_API_BASE,
+          snippets: `${NEXA_CODE_BASE}/?view=snippets`,
+        },
+        totals: {
+          localEndpoints: dynamicEndpoints.length,
+          remoteEndpoints: remoteEndpoints.length,
+          localSnippets: dynamicSnippets.length,
+          remoteSnippets: remoteSnippets.length,
+        },
+        diff: {
+          newEndpoints,
+          updatedEndpoints,
+          newSnippets,
+          updatedSnippets,
+        },
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal memeriksa pembaruan dari NexaDev.',
+      });
+    }
+  });
+
+  // Apply live updates from BOTH sources into memory & PostgreSQL (Admin only)
+  app.post('/api/updates/apply', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    try {
+      const [remoteEndpoints, remoteSnippets] = await Promise.all([
+        fetchRemoteNexaEndpoints(),
+        fetchRemoteNexaSnippets(),
+      ]);
+
+      let addedEp = 0;
+      let updatedEp = 0;
+      if (remoteEndpoints.length > 0) {
+        const mergedEpMap = new Map<string, NexaEndpointDef>();
+        for (const ep of dynamicEndpoints) mergedEpMap.set(ep.id, ep);
+        for (const rep of remoteEndpoints) {
+          const prev = mergedEpMap.get(rep.id);
+          if (!prev) addedEp += 1;
+          else if (JSON.stringify(prev) !== JSON.stringify(rep)) updatedEp += 1;
+          mergedEpMap.set(rep.id, rep);
+        }
+        rebuildEndpointCatalog(Array.from(mergedEpMap.values()));
+      }
+
+      let addedSnip = 0;
+      let updatedSnip = 0;
+      if (remoteSnippets.length > 0) {
+        const mergedSnipMap = new Map<string, NexaSnippetItem>();
+        for (const s of dynamicSnippets) mergedSnipMap.set(s.slug, s);
+        for (const rs of remoteSnippets) {
+          const prev = mergedSnipMap.get(rs.slug);
+          if (!prev) addedSnip += 1;
+          else if (prev.title !== rs.title || prev.category !== rs.category || prev.description !== rs.description) {
+            updatedSnip += 1;
+          }
+          mergedSnipMap.set(rs.slug, rs);
+        }
+        dynamicSnippets = Array.from(mergedSnipMap.values());
+      }
+
+      const nowIso = new Date().toISOString();
+      lastCatalogSyncAt = nowIso;
+      snippetsCache = null;
+      responseCache.clear();
+      snippetDetailCache.clear();
+
+      if (isSqlConfigured()) {
+        await Promise.all([
+          setAppSetting('synced_nexa_endpoints', JSON.stringify(dynamicEndpoints)),
+          setAppSetting('synced_nexa_snippets', JSON.stringify(dynamicSnippets)),
+          setAppSetting('last_catalog_sync_at', nowIso),
+        ]);
+      }
+
+      res.json({
+        ok: true,
+        syncedAt: nowIso,
+        addedEndpoints: addedEp,
+        updatedEndpoints: updatedEp,
+        addedSnippets: addedSnip,
+        updatedSnippets: updatedSnip,
+        totalEndpoints: dynamicEndpoints.length,
+        totalSnippets: dynamicSnippets.length,
+        folders: dynamicFolders,
+        endpoints: dynamicEndpoints,
+        snippets: dynamicSnippets,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal menerapkan update otomatis.',
+      });
+    }
+  });
+
+  // Admin One-Path NexaDev API Key Configuration (https://api.nexadev.my.id/home)
+  app.get('/api/admin/nexa-config', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const effective = getEffectiveGlobalApiKey();
+    const envSet = Boolean((process.env.NEXA_API_KEY || '').trim());
+    const dbSet = Boolean(globalConfig.globalApiKey.trim());
+    const masked =
+      effective.length > 8
+        ? `${effective.slice(0, 4)}••••${effective.slice(-4)}`
+        : effective
+        ? '••••••••'
+        : '';
+    res.json({
+      ok: true,
+      configured: Boolean(effective),
+      maskedKey: masked,
+      source: dbSet ? 'database' : envSet ? 'env' : 'none',
+      dashboardUrl: NEXA_DASHBOARD_URL,
+      lastSyncAt: lastCatalogSyncAt || null,
+      totalEndpoints: dynamicEndpoints.length,
+      totalNeedKey: dynamicEndpoints.filter((e) => e.needKey).length,
+      totalSnippets: dynamicSnippets.length,
+    });
+  });
+
+  app.post('/api/admin/nexa-config', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    try {
+      const rawKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim().slice(0, 160) : '';
+      globalConfig.globalApiKey = rawKey;
+      globalConfig.updatedAt = new Date().toISOString();
+      schedulePersist();
+      if (isSqlConfigured()) {
+        await setAppSetting('global_nexa_api_key', rawKey);
+      }
+      const effective = getEffectiveGlobalApiKey();
+      const masked =
+        effective.length > 8
+          ? `${effective.slice(0, 4)}••••${effective.slice(-4)}`
+          : effective
+          ? '••••••••'
+          : '';
+      res.json({
+        ok: true,
+        configured: Boolean(effective),
+        maskedKey: masked,
+        source: rawKey ? 'database' : (process.env.NEXA_API_KEY || '').trim() ? 'env' : 'none',
+        message: rawKey
+          ? 'API Key satu jalur NexaDev (/home) berhasil disimpan & langsung aktif untuk seluruh endpoint ber-key.'
+          : 'API Key database dikosongkan. Sistem kembali membaca NEXA_API_KEY dari Environment Variable.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal menyimpan API Key NexaDev.',
       });
     }
   });

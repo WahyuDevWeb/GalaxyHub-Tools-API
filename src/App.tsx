@@ -31,11 +31,15 @@ import {
   type ToolLogRecord,
 } from './firebase';
 import {
+  buildCategories,
   CATEGORIES,
+  mapNexaEndpointToTool,
   TOOLS_CATALOG,
   type ToolCategoryId,
   type ToolDef,
 } from './data/toolsCatalog';
+import { type NexaEndpointDef } from './data/nexaEndpoints';
+import { NEXA_BASELINE_SNIPPETS } from './data/nexaSnippets';
 import { ASSETS, DEVELOPER, SOCIAL_LINKS } from './data/developer';
 import { VideoBackground } from './components/VideoBackground';
 import { AuthGate, type AuthSessionUser } from './components/AuthGate';
@@ -48,8 +52,9 @@ import { AboutDeveloperSection } from './components/AboutDeveloperSection';
 import { NotificationBell, type AppNotificationItem } from './components/NotificationBell';
 import { LiveChatDrawer } from './components/LiveChatDrawer';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { UpdateCheckerBar } from './components/UpdateCheckerBar';
 
-type AppView = 'overview' | 'tools' | 'api' | 'saved' | 'about' | 'admin';
+type AppView = 'overview' | 'tools' | 'snippets' | 'api' | 'saved' | 'about' | 'admin';
 
 const SESSION_TOKEN_STORAGE = 'gh_token';
 const SESSION_USER_STORAGE = 'gh_user_cache';
@@ -57,6 +62,7 @@ const SESSION_USER_STORAGE = 'gh_user_cache';
 const BASE_NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'tools', label: 'Tools' },
+  { id: 'snippets', label: 'Snippets' },
   { id: 'api', label: 'API Docs' },
   { id: 'saved', label: 'Saved' },
   { id: 'about', label: 'About' },
@@ -135,9 +141,46 @@ export default function App() {
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const notifBootstrappedRef = useRef(false);
 
+  // Dynamic synced catalog (ALL 145+ NexaDev endpoints & live snippets)
+  const [toolsCatalog, setToolsCatalog] = useState<ToolDef[]>(TOOLS_CATALOG);
+  const [categoriesList, setCategoriesList] = useState(CATEGORIES);
+  const [globalKeyReady, setGlobalKeyReady] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [snippetCount, setSnippetCount] = useState<number>(NEXA_BASELINE_SNIPPETS.length);
+
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/nexa/catalog');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.endpoints) && data.endpoints.length > 0) {
+        const mapped = (data.endpoints as NexaEndpointDef[]).map(mapNexaEndpointToTool);
+        setToolsCatalog(mapped);
+      }
+      if (Array.isArray(data.folders) && data.folders.length > 0) {
+        setCategoriesList(buildCategories(data.folders as string[]));
+      }
+      setGlobalKeyReady(Boolean(data.globalKeyReady));
+      setLastSyncAt(data.lastSyncAt ? String(data.lastSyncAt) : null);
+    } catch {
+      // Keep baseline catalog intact offline
+    }
+    try {
+      const sResp = await fetch('/api/auth/status');
+      if (sResp.ok) {
+        const sData = await sResp.json();
+        if (typeof sData.totalSnippets === 'number') setSnippetCount(sData.totalSnippets);
+        if (typeof sData.globalKeyReady === 'boolean') setGlobalKeyReady(sData.globalKeyReady);
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
+
   useEffect(() => {
     testConnection();
-  }, []);
+    refreshCatalog();
+  }, [refreshCatalog]);
 
   // Close 3-dot menu on outside click
   useEffect(() => {
@@ -636,7 +679,7 @@ export default function App() {
 
   const filteredTools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return TOOLS_CATALOG.filter((tool) => {
+    return toolsCatalog.filter((tool) => {
       const catMatch = category === 'all' || tool.category === category;
       if (!catMatch) return false;
       if (!q) return true;
@@ -647,14 +690,14 @@ export default function App() {
         tool.upstreamPath.toLowerCase().includes(q)
       );
     });
-  }, [category, searchQuery]);
+  }, [toolsCatalog, category, searchQuery]);
 
   const savedTools = useMemo(
-    () => TOOLS_CATALOG.filter((t) => favorites.includes(t.id)),
-    [favorites]
+    () => toolsCatalog.filter((t) => favorites.includes(t.id)),
+    [toolsCatalog, favorites]
   );
 
-  const featuredTools = useMemo(() => TOOLS_CATALOG.slice(0, 9), []);
+  const featuredTools = useMemo(() => toolsCatalog.slice(0, 9), [toolsCatalog]);
 
   if (!authReady) {
     return (
@@ -714,7 +757,7 @@ export default function App() {
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <span className="font-mono text-[10px] font-bold text-[#19C37D] hidden sm:inline whitespace-nowrap">
-                {isAdmin ? 'OWNER' : '100% GRATIS'}
+                {isAdmin ? 'OWNER · MANGA ED.' : `${toolsCatalog.length} API · ${snippetCount} SNIPPET`}
               </span>
 
               <button
@@ -957,15 +1000,18 @@ export default function App() {
               className="space-y-12"
             >
               <section className="manga-panel screentone-light p-7 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
-                <div className="lg:col-span-8 space-y-5 bg-[#FFFFFF] border-2 border-[#0A0A0A] p-6 sm:p-8 shadow-[5px_5px_0px_#0A0A0A]">
-                  <div className="font-mono text-xs font-bold text-[#D61F26]">
-                    Halo, {sessionUser.name} · Akun Terverifikasi
+                <div className="lg:col-span-8 space-y-5 bg-[#FFFFFF] border-[3px] border-[#0A0A0A] p-6 sm:p-8 shadow-[6px_6px_0px_#0A0A0A]">
+                  <div className="inline-flex items-center gap-2 flex-wrap">
+                    <span className="manga-stamp px-2.5 py-0.5 text-[10px]">VOL. 01</span>
+                    <span className="font-mono text-xs font-bold text-[#0A0A0A]">
+                      Halo, {sessionUser.name}
+                    </span>
                   </div>
-                  <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.2rem] text-[#0A0A0A] leading-[1.08]">
-                    Markas {TOOLS_CATALOG.length} REST API Aktif &amp; Kode Bot WA Gratis.
+                  <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.1rem] text-[#0A0A0A] leading-[1.08]">
+                    Markas {toolsCatalog.length} Endpoint NexaDev &amp; Snippet Library.
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    Semua REST API terverifikasi aktif dan seluruh kode scraper / plugin bot WhatsApp disatukan di menu Tools. Bebas API key berbayar, bebas error, 100% gratis.
+                    Terhubung langsung ke <strong>api.nexadev.my.id</strong> ({categoriesList.length - 1} kategori) dan <strong>code.nexadev.my.id/?view=snippets</strong> lengkap dengan Cek Update real-time dalam satu tema Manga penuh.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <button
@@ -976,18 +1022,15 @@ export default function App() {
                       }}
                       className="manga-btn-ink px-6 py-3 text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
                     >
-                      <span>Buka Semua Tools</span>
+                      <span>Buka {toolsCatalog.length} Tools</span>
                       <ArrowUpRight className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setToolsTab('bot');
-                        setView('tools');
-                      }}
-                      className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
+                      onClick={() => setView('snippets')}
+                      className="manga-btn-crimson px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
                     >
-                      Kode Bot WA &amp; Scraper
+                      Snippet Library ({snippetCount})
                     </button>
                     <button
                       type="button"
@@ -1002,23 +1045,33 @@ export default function App() {
                 <div className="lg:col-span-4 flex flex-col gap-3">
                   <div className="manga-panel-ink p-6 space-y-2.5">
                     <div className="font-mono text-[11px] font-bold text-[#FF6B6B]">
-                      CH. 01 · CREATOR
+                      CH. 01 · STATUS JALUR
                     </div>
                     <div className="font-display text-xl text-[#FAF8F3]">
-                      {DEVELOPER.name}
+                      {globalKeyReady ? 'Key Nexa Terhubung' : 'Publik Siap Pakai'}
                     </div>
                     <p className="text-xs text-[#DCDAD2] leading-relaxed">
-                      Platform tools &amp; REST API cepat buatan {DEVELOPER.name} ({DEVELOPER.telegramHandle}) dengan gaya Manga Jepang monokrom yang tajam.
+                      {globalKeyReady
+                        ? 'Satu jalur API Key api.nexadev.my.id/home aktif di server. Semua endpoint gratis maupun ber-key siap dijalankan.'
+                        : 'Endpoint publik langsung aktif. Admin dapat menghubungkan NEXA_API_KEY (/home) dari Panel Admin.'}
                     </p>
                   </div>
                 </div>
               </section>
 
+              <UpdateCheckerBar
+                authHeader={authHeader}
+                isAdmin={isAdmin}
+                lastSyncAt={lastSyncAt}
+                compact
+                onUpdated={refreshCatalog}
+              />
+
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { num: '01', label: 'REST API Gratis', value: String(TOOLS_CATALOG.length), accent: 'text-[#0A0A0A]' },
-                  { num: '02', label: 'Kode Bot WA', value: '200+', accent: 'text-[#D61F26]' },
-                  { num: '03', label: 'Kategori Aktif', value: String(CATEGORIES.length - 1), accent: 'text-[#0A0A0A]' },
+                  { num: '01', label: 'Endpoint API', value: String(toolsCatalog.length), accent: 'text-[#0A0A0A]' },
+                  { num: '02', label: 'Snippet Library', value: String(snippetCount), accent: 'text-[#D61F26]' },
+                  { num: '03', label: 'Kategori Aktif', value: String(categoriesList.length - 1), accent: 'text-[#0A0A0A]' },
                   { num: '04', label: 'Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#D61F26]' },
                 ].map((stat) => (
                   <div key={stat.label} className="manga-panel p-5 flex flex-col justify-between gap-2">
@@ -1039,14 +1092,14 @@ export default function App() {
                     <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A]">
                       Endpoint Pilihan
                     </h2>
-                    <p className="text-sm text-[#52504A] font-medium mt-0.5">Langsung tes &amp; salin kode bot WA/Telegram.</p>
+                    <p className="text-sm text-[#52504A] font-medium mt-0.5">Langsung uji endpoint dari browser Anda.</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setView('tools')}
                     className="manga-btn-ink px-4 py-1.5 text-xs whitespace-nowrap cursor-pointer"
                   >
-                    Lihat semua ({TOOLS_CATALOG.length})
+                    Lihat semua ({toolsCatalog.length})
                   </button>
                 </div>
 
@@ -1101,7 +1154,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* Unified Tabs inside Tools (REST API + Bot WA / Scraper Snippets) */}
+              {/* Unified Tabs inside Tools (REST API + Snippet Library) */}
               <div className="flex items-center gap-2.5 flex-wrap">
                 <button
                   type="button"
@@ -1110,7 +1163,7 @@ export default function App() {
                     toolsTab === 'apis' ? 'manga-btn-crimson' : 'manga-btn-paper'
                   }`}
                 >
-                  REST API Aktif ({TOOLS_CATALOG.length})
+                  REST API Aktif ({toolsCatalog.length})
                 </button>
                 <button
                   type="button"
@@ -1119,14 +1172,14 @@ export default function App() {
                     toolsTab === 'bot' ? 'manga-btn-crimson' : 'manga-btn-paper'
                   }`}
                 >
-                  Kode Bot WA &amp; Scraper
+                  Snippet Library ({snippetCount})
                 </button>
               </div>
 
               {toolsTab === 'apis' ? (
                 <>
                   <div className="flex items-center gap-2 overflow-x-auto pb-2">
-                    {CATEGORIES.map((cat) => {
+                    {categoriesList.map((cat) => {
                       const active = category === cat.id;
                       return (
                         <button
@@ -1173,8 +1226,29 @@ export default function App() {
                   )}
                 </>
               ) : (
-                <CodeSnippetsView authHeader={authHeader} embedded />
+                <CodeSnippetsView
+                  authHeader={authHeader}
+                  isAdmin={isAdmin}
+                  embedded
+                  onCatalogUpdated={refreshCatalog}
+                />
               )}
+            </motion.div>
+          )}
+
+          {view === 'snippets' && (
+            <motion.div
+              key="view-snippets"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <CodeSnippetsView
+                authHeader={authHeader}
+                isAdmin={isAdmin}
+                onCatalogUpdated={refreshCatalog}
+              />
             </motion.div>
           )}
 
@@ -1189,8 +1263,13 @@ export default function App() {
               <ApiDocsView
                 apiKey={sessionUser.apiKey}
                 authHeader={authHeader}
+                tools={toolsCatalog}
+                isAdmin={isAdmin}
+                globalKeyReady={globalKeyReady}
+                lastSyncAt={lastSyncAt}
                 onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
                 onOpenTool={setActiveTool}
+                onCatalogUpdated={refreshCatalog}
               />
             </motion.div>
           )}
@@ -1289,7 +1368,11 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <AboutDeveloperSection />
+              <AboutDeveloperSection
+                totalEndpoints={toolsCatalog.length}
+                totalCategories={Math.max(1, categoriesList.length - 1)}
+                totalSnippets={snippetCount}
+              />
             </motion.div>
           )}
 
@@ -1307,6 +1390,7 @@ export default function App() {
                   setChatTargetEmail(email);
                   setChatOpen(true);
                 }}
+                onCatalogUpdated={refreshCatalog}
               />
             </motion.div>
           )}

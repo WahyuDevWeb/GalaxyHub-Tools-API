@@ -65,8 +65,15 @@ export function NotificationBell({
         setOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     window.addEventListener('mousedown', onOutside);
-    return () => window.removeEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
   const requestBrowserPermission = async () => {
@@ -125,133 +132,150 @@ export function NotificationBell({
 
       <AnimatePresence>
         {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.14 }}
-            className="absolute right-0 mt-2 w-[310px] sm:w-[360px] bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] z-50 overflow-hidden"
-          >
-            <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3 flex items-center justify-between gap-2 border-b-2 border-[#0A0A0A]">
-              <div className="flex items-center gap-2 min-w-0">
-                <Bell className="w-4 h-4 text-[#FF6B6B] shrink-0" />
-                <span className="font-display text-sm truncate">Notifikasi</span>
-                {unreadCount > 0 && (
-                  <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 bg-[#D61F26] text-white">
-                    {unreadCount} baru
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {unreadCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onMarkRead(undefined, true)}
-                    className="font-mono text-[10px] font-bold px-2 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/30 inline-flex items-center gap-1 cursor-pointer"
-                    title="Tandai semua sudah dibaca"
-                  >
-                    <CheckCheck className="w-3 h-3" />
-                    <span>Baca Semua</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  aria-label="Tutup notifikasi"
-                  className="p-1 text-white/80 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+          <>
+            {/* Mobile backdrop so popover is easy to close & cleanly elevated */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              onClick={() => setOpen(false)}
+              className="fixed inset-0 z-40 bg-[#0A0A0A]/50 sm:hidden"
+              aria-hidden="true"
+            />
 
-            {/* Browser Notification Permission Bar */}
-            {typeof window !== 'undefined' && 'Notification' in window && (
-              <div
-                className={`px-3.5 py-2.5 border-b-2 border-[#0A0A0A] flex items-center justify-between gap-2 text-[11px] font-bold ${
-                  permission === 'granted'
-                    ? 'bg-[#E9F7F1] text-[#0F7B53]'
-                    : permission === 'denied'
-                    ? 'bg-[#FDECEC] text-[#D61F26]'
-                    : 'bg-[#FFF5E5] text-[#0A0A0A]'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {permission === 'granted' ? (
-                    <BellRing className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <BellOff className="w-3.5 h-3.5 shrink-0" />
+            <motion.div
+              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, scale: 0.98 }}
+              transition={{ duration: 0.14 }}
+              role="dialog"
+              aria-label="Daftar Notifikasi"
+              className="fixed inset-x-3 top-[98px] max-h-[calc(100dvh-118px)] sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[380px] sm:max-h-[520px] flex flex-col bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] z-50 overflow-hidden"
+            >
+              <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3 flex items-center justify-between gap-2 border-b-[3px] border-[#0A0A0A] shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Bell className="w-4 h-4 text-[#FF6B6B] shrink-0" />
+                  <span className="font-display text-sm truncate">Notifikasi</span>
+                  {unreadCount > 0 && (
+                    <span className="manga-stamp px-1.5 py-0.5 text-[10px] shrink-0">
+                      {unreadCount} baru
+                    </span>
                   )}
-                  <span className="truncate">
-                    {permission === 'granted'
-                      ? 'Notifikasi Browser Aktif'
-                      : permission === 'denied'
-                      ? 'Izin notifikasi diblokir browser'
-                      : 'Aktifkan notifikasi perangkat Anda'}
-                  </span>
                 </div>
-                {permission === 'default' && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkRead(undefined, true)}
+                      className="font-mono text-[10px] font-bold px-2 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/30 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="Tandai semua sudah dibaca"
+                    >
+                      <CheckCheck className="w-3 h-3" />
+                      <span>Baca Semua</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={requestBrowserPermission}
-                    className="px-2 py-1 bg-[#D61F26] text-white border border-[#0A0A0A] font-mono text-[10px] shrink-0 cursor-pointer"
+                    onClick={() => setOpen(false)}
+                    aria-label="Tutup notifikasi"
+                    className="p-1 border border-white/30 text-white hover:bg-[#D61F26] cursor-pointer"
                   >
-                    Aktifkan
+                    <X className="w-4 h-4" />
                   </button>
+                </div>
+              </div>
+
+              {/* Browser Notification Permission Bar */}
+              {typeof window !== 'undefined' && 'Notification' in window && (
+                <div
+                  className={`px-3.5 py-2.5 border-b-2 border-[#0A0A0A] flex items-center justify-between gap-2 text-[11px] font-bold shrink-0 ${
+                    permission === 'granted'
+                      ? 'bg-[#E9F7F1] text-[#0F7B53]'
+                      : permission === 'denied'
+                      ? 'bg-[#FDECEC] text-[#D61F26]'
+                      : 'bg-[#FFF5E5] text-[#0A0A0A]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {permission === 'granted' ? (
+                      <BellRing className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <BellOff className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {permission === 'granted'
+                        ? 'Notifikasi Browser Aktif'
+                        : permission === 'denied'
+                        ? 'Izin notifikasi diblokir browser'
+                        : 'Aktifkan notifikasi perangkat Anda'}
+                    </span>
+                  </div>
+                  {permission === 'default' && (
+                    <button
+                      type="button"
+                      onClick={requestBrowserPermission}
+                      className="px-2 py-1 bg-[#D61F26] text-white border border-[#0A0A0A] font-mono text-[10px] shrink-0 cursor-pointer"
+                    >
+                      Aktifkan
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Scrollable Notification List */}
+              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#0A0A0A]/15 screentone-light bg-[#FFFFFF]">
+                {notifications.length === 0 ? (
+                  <div className="px-5 py-10 text-center space-y-1.5 bg-[#FFFFFF]">
+                    <p className="font-display text-sm text-[#0A0A0A]">Belum Ada Notifikasi</p>
+                    <p className="text-xs text-[#52504A] leading-relaxed">
+                      Balasan Live Chat dan pengumuman resmi dari Admin akan tampil di sini.
+                    </p>
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        if (!n.read) onMarkRead(n.id, false);
+                        if (n.type === 'chat') {
+                          setOpen(false);
+                          onOpenChat();
+                        } else if (n.type === 'purchase_request' && isAdmin && onOpenAdmin) {
+                          setOpen(false);
+                          onOpenAdmin();
+                        }
+                      }}
+                      className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition-colors cursor-pointer ${
+                        n.read ? 'bg-[#FFFFFF] hover:bg-[#FAF8F3]' : 'bg-[#FFF9E6] hover:bg-[#FFF2C9]'
+                      }`}
+                    >
+                      <div className="mt-0.5 p-1.5 bg-[#FAF8F3] border border-[#0A0A0A] shrink-0">
+                        {getTypeIcon(n.type)}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs font-bold text-[#0A0A0A] leading-snug break-words">
+                            {n.title}
+                          </span>
+                          {!n.read && (
+                            <span className="w-2.5 h-2.5 rounded-full bg-[#D61F26] border border-[#0A0A0A] shrink-0 mt-0.5" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#35332E] leading-relaxed break-words">
+                          {n.body}
+                        </p>
+                        <div className="font-mono text-[10px] text-[#7A7770]">
+                          {formatTime(n.createdAt)}
+                        </div>
+                      </div>
+                    </button>
+                  ))
                 )}
               </div>
-            )}
-
-            {/* Notification List */}
-            <div className="max-h-[340px] overflow-y-auto divide-y divide-[#0A0A0A]/15">
-              {notifications.length === 0 ? (
-                <div className="px-4 py-10 text-center space-y-1">
-                  <p className="font-display text-sm text-[#0A0A0A]">Belum Ada Notifikasi</p>
-                  <p className="text-xs text-[#52504A]">
-                    Info pembelian limit, balasan Live Chat, dan pengumuman Admin akan muncul di sini.
-                  </p>
-                </div>
-              ) : (
-                notifications.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => {
-                      if (!n.read) onMarkRead(n.id, false);
-                      if (n.type === 'chat') {
-                        setOpen(false);
-                        onOpenChat();
-                      } else if (n.type === 'purchase_request' && isAdmin && onOpenAdmin) {
-                        setOpen(false);
-                        onOpenAdmin();
-                      }
-                    }}
-                    className={`w-full text-left px-4 py-3 flex items-start gap-2.5 transition-colors cursor-pointer ${
-                      n.read ? 'bg-[#FFFFFF] hover:bg-[#FAF8F3]' : 'bg-[#FFF9E6] hover:bg-[#FFF2C9]'
-                    }`}
-                  >
-                    <div className="mt-0.5">{getTypeIcon(n.type)}</div>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0A0A0A] leading-snug">
-                          {n.title}
-                        </span>
-                        {!n.read && (
-                          <span className="w-2 h-2 rounded-full bg-[#D61F26] shrink-0 mt-1" />
-                        )}
-                      </div>
-                      <p className="text-[11px] text-[#35332E] leading-relaxed break-words">
-                        {n.body}
-                      </p>
-                      <div className="font-mono text-[10px] text-[#7A7770]">
-                        {formatTime(n.createdAt)}
-                      </div>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-          </motion.div>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </div>

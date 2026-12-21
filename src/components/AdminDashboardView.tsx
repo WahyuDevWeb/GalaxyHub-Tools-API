@@ -2,9 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   CheckCircle2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
   Loader2,
   MessageSquare,
   RefreshCw,
+  Save,
   Search,
   Send,
   ShieldCheck,
@@ -12,6 +17,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { NEXA_DASHBOARD_URL } from '../data/toolsCatalog';
+import { UpdateCheckerBar } from './UpdateCheckerBar';
 
 interface AdminStats {
   totalUsers: number;
@@ -33,14 +40,27 @@ interface AdminUserRow {
   createdAt: string;
 }
 
+interface NexaConfigState {
+  configured: boolean;
+  maskedKey: string;
+  source: 'database' | 'env' | 'none';
+  dashboardUrl: string;
+  lastSyncAt: string | null;
+  totalEndpoints: number;
+  totalNeedKey: number;
+  totalSnippets: number;
+}
+
 interface AdminDashboardViewProps {
   authHeader: string;
   onOpenChatWithUser: (email: string) => void;
+  onCatalogUpdated?: () => void;
 }
 
 export function AdminDashboardView({
   authHeader,
   onOpenChatWithUser,
+  onCatalogUpdated,
 }: AdminDashboardViewProps) {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -48,6 +68,12 @@ export function AdminDashboardView({
   const [error, setError] = useState('');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
+
+  // One-Path NexaDev API Key Config
+  const [nexaConfig, setNexaConfig] = useState<NexaConfigState | null>(null);
+  const [nexaKeyInput, setNexaKeyInput] = useState('');
+  const [showNexaKey, setShowNexaKey] = useState(false);
+  const [savingKey, setSavingKey] = useState(false);
 
   // Notification Modal
   const [notifTarget, setNotifTarget] = useState<string>('all');
@@ -65,6 +91,22 @@ export function AdminDashboardView({
     if (authHeader) h.Authorization = authHeader;
     return h;
   }, [authHeader]);
+
+  const loadNexaConfig = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/admin/nexa-config', {
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data?.ok) {
+        setNexaConfig(data as NexaConfigState);
+      }
+    } catch {
+      // Ignore transient error
+    }
+  }, [buildHeaders]);
 
   const loadOverview = useCallback(
     async (silent = false) => {
@@ -93,13 +135,44 @@ export function AdminDashboardView({
 
   useEffect(() => {
     loadOverview(false);
+    loadNexaConfig();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadOverview(true);
       }
     }, 15_000);
     return () => window.clearInterval(timer);
-  }, [loadOverview]);
+  }, [loadOverview, loadNexaConfig]);
+
+  const handleSaveNexaKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingKey(true);
+    setBanner(null);
+    try {
+      const resp = await fetch('/api/admin/nexa-config', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ apiKey: nexaKeyInput.trim() }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setBanner({ type: 'err', text: data.error || 'Gagal menyimpan API Key NexaDev.' });
+        return;
+      }
+      setBanner({ type: 'ok', text: data.message || 'API Key NexaDev berhasil disimpan.' });
+      setNexaKeyInput('');
+      await loadNexaConfig();
+      onCatalogUpdated?.();
+    } catch {
+      setBanner({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan API Key.' });
+    } finally {
+      setSavingKey(false);
+    }
+  };
 
   const handleSendNotification = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,15 +277,15 @@ export function AdminDashboardView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#D61F26]">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Panel Pemilik · Versi Gratis Penuh</span>
+          <div className="inline-flex items-center gap-1.5 manga-stamp px-2.5 py-0.5 text-[10px]">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>PANEL PEMILIK · GALAXYHUB</span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-            Manajemen User &amp; Notifikasi
+            Manajemen User, Key &amp; Update
           </h1>
           <p className="text-sm text-[#52504A] font-medium max-w-2xl">
-            Pantau pengguna terdaftar, status online, kirim pengumuman broadcast, dan balas pesan Live Chat langsung.
+            Hubungkan API Key satu jalur NexaDev (/home), cek update otomatis 2 sumber, kelola user, dan kirim broadcast notifikasi.
           </p>
         </div>
 
@@ -230,7 +303,10 @@ export function AdminDashboardView({
           </button>
           <button
             type="button"
-            onClick={() => loadOverview(true)}
+            onClick={() => {
+              loadOverview(true);
+              loadNexaConfig();
+            }}
             className="manga-btn-paper px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -260,6 +336,91 @@ export function AdminDashboardView({
         </div>
       )}
 
+      {/* Real-time 2-Source Update Checker */}
+      <UpdateCheckerBar
+        authHeader={authHeader}
+        isAdmin={true}
+        lastSyncAt={nexaConfig?.lastSyncAt}
+        onUpdated={() => {
+          loadNexaConfig();
+          onCatalogUpdated?.();
+        }}
+      />
+
+      {/* One-Path NexaDev API Key Configuration Card */}
+      <section className="manga-panel-ink p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold text-[#FF6B6B]">
+              <KeyRound className="w-4 h-4" />
+              <span>KONEKSI 1 JALUR · NEXADEV API KEY</span>
+            </div>
+            <h2 className="font-display text-xl sm:text-2xl text-[#FAF8F3]">
+              Hubungkan api.nexadev.my.id/home
+            </h2>
+            <p className="text-xs text-[#DCDAD2] leading-relaxed max-w-2xl">
+              API Key disimpan aman di server/database (tidak pernah ditampilkan ke user biasa) dan otomatis dikirim ke seluruh{' '}
+              <strong className="text-white">{nexaConfig?.totalNeedKey ?? 20} endpoint ber-key</strong>.
+            </p>
+          </div>
+          <a
+            href={NEXA_DASHBOARD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center"
+          >
+            <span>Buka Dashboard Key</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+          <span
+            className={`px-2.5 py-1 border-2 border-[#0A0A0A] font-bold ${
+              nexaConfig?.configured ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
+            }`}
+          >
+            {nexaConfig?.configured ? 'STATUS: TERHUBUNG' : 'STATUS: BELUM DIHUBUNGKAN'}
+          </span>
+          {nexaConfig?.maskedKey && (
+            <span className="px-2.5 py-1 bg-white/10 border border-white/25 text-[#FAF8F3]">
+              Key: {nexaConfig.maskedKey}
+            </span>
+          )}
+          <span className="text-[#DCDAD2]">
+            Sumber: {nexaConfig?.source === 'database' ? 'Database Server' : nexaConfig?.source === 'env' ? 'Env NEXA_API_KEY' : 'Belum diatur'}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveNexaKey} className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <input
+              type={showNexaKey ? 'text' : 'password'}
+              value={nexaKeyInput}
+              onChange={(e) => setNexaKeyInput(e.target.value)}
+              placeholder="Tempel API Key baru dari api.nexadev.my.id/home..."
+              className="w-full pl-3.5 pr-11 py-2.5 bg-[#1A1A1A] text-white border-2 border-white/40 focus:border-[#FF6B6B] focus:outline-none font-mono text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setShowNexaKey((s) => !s)}
+              aria-label={showNexaKey ? 'Sembunyikan key' : 'Lihat key'}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-white/70 hover:text-white cursor-pointer"
+            >
+              {showNexaKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+          <button
+            type="submit"
+            disabled={savingKey}
+            className="manga-btn-crimson px-5 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            {savingKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>{nexaKeyInput.trim() ? 'Simpan API Key' : 'Reset ke .env'}</span>
+          </button>
+        </form>
+      </section>
+
       {/* Clean KPI Strip */}
       {stats && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -271,11 +432,15 @@ export function AdminDashboardView({
               value: String(stats.unreadAdminChats),
               color: stats.unreadAdminChats > 0 ? 'text-[#D61F26]' : 'text-[#0A0A0A]',
             },
-            { label: 'Notif Admin Baru', value: String(stats.unreadAdminNotifs), color: 'text-[#0A0A0A]' },
+            {
+              label: 'Total Endpoint / Snippet',
+              value: `${nexaConfig?.totalEndpoints ?? 145}/${nexaConfig?.totalSnippets ?? 28}`,
+              color: 'text-[#0A0A0A]',
+            },
           ].map((item) => (
             <div key={item.label} className="manga-panel p-5 flex flex-col justify-between gap-1.5">
               <span className="font-mono text-[11px] font-bold text-[#52504A]">{item.label}</span>
-              <span className={`font-mono text-3xl font-bold tabular-nums ${item.color}`}>
+              <span className={`font-mono text-2xl sm:text-3xl font-bold tabular-nums ${item.color}`}>
                 {item.value}
               </span>
             </div>

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, MessageSquare, Send, User as UserIcon, X } from 'lucide-react';
+import { Bot, Loader2, MessageSquare, Power, Send, User as UserIcon, X } from 'lucide-react';
 
 export interface ChatMessageItem {
   id: string;
   threadEmail: string;
-  senderRole: 'admin' | 'user';
+  senderRole: 'admin' | 'user' | 'ai';
   senderEmail: string;
   senderName: string;
   text: string;
@@ -28,6 +28,9 @@ interface LiveChatDrawerProps {
   currentUserEmail: string;
   authHeader: string;
   initialTargetEmail?: string;
+  adminOnline24h?: boolean;
+  aiAutoReplyEnabled?: boolean;
+  onToggleAdminOnline?: (nextOnline: boolean) => Promise<void>;
   onClose: () => void;
   onChatRead?: () => void;
 }
@@ -38,6 +41,9 @@ export function LiveChatDrawer({
   currentUserEmail,
   authHeader,
   initialTargetEmail,
+  adminOnline24h = true,
+  aiAutoReplyEnabled = true,
+  onToggleAdminOnline,
   onClose,
   onChatRead,
 }: LiveChatDrawerProps) {
@@ -47,6 +53,7 @@ export function LiveChatDrawer({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [togglingOnline, setTogglingOnline] = useState(false);
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -139,7 +146,7 @@ export function LiveChatDrawer({
     };
   }, [open]);
 
-  const handleSend = async (textToSend?: string) => {
+  const handleSend = async (textToSend?: string, askAi = false) => {
     const clean = (textToSend ?? draft).trim();
     if (!clean) return;
     if (isAdmin && !activeEmail) {
@@ -159,6 +166,7 @@ export function LiveChatDrawer({
         body: JSON.stringify({
           text: clean,
           targetEmail: isAdmin ? activeEmail : undefined,
+          askAi,
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -167,8 +175,11 @@ export function LiveChatDrawer({
         return;
       }
       if (!textToSend) setDraft('');
-      if (data.message) {
-        setMessages((prev) => [...prev, data.message as ChatMessageItem]);
+      const appended: ChatMessageItem[] = [];
+      if (data.message) appended.push(data.message as ChatMessageItem);
+      if (data.aiReply) appended.push(data.aiReply as ChatMessageItem);
+      if (appended.length > 0) {
+        setMessages((prev) => [...prev, ...appended]);
       } else {
         await fetchMessages(true);
       }
@@ -177,6 +188,16 @@ export function LiveChatDrawer({
       setError('Gagal menghubungi server chat.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleToggleOnline = async () => {
+    if (!onToggleAdminOnline) return;
+    setTogglingOnline(true);
+    try {
+      await onToggleAdminOnline(!adminOnline24h);
+    } finally {
+      setTogglingOnline(false);
     }
   };
 
@@ -221,24 +242,44 @@ export function LiveChatDrawer({
                   <div className="font-display text-sm sm:text-base leading-tight truncate">
                     {isAdmin ? 'Inbox Live Chat' : 'Live Chat Admin'}
                   </div>
-                  <div className="font-mono text-[10px] text-[#19C37D] truncate flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
+                  <div className={`font-mono text-[10px] truncate flex items-center gap-1.5 ${adminOnline24h ? 'text-[#19C37D]' : 'text-[#FFD166]'}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${adminOnline24h ? 'bg-[#19C37D] animate-pulse' : 'bg-[#FFD166]'}`} />
                     <span className="truncate">
                       {isAdmin
-                        ? activeEmail || 'Pilih user untuk membalas'
-                        : 'Terhubung ke Admin GalaxyHub'}
+                        ? activeEmail || 'Pilih user (termasuk log AI)'
+                        : adminOnline24h
+                        ? 'Admin Online 24 Jam'
+                        : aiAutoReplyEnabled
+                        ? 'Admin Offline · AI Auto-Reply Aktif'
+                        : 'Admin Offline'}
                     </span>
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Tutup Live Chat"
-                className="p-2 border-2 border-white/40 text-white hover:bg-[#D61F26] cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isAdmin && onToggleAdminOnline && (
+                  <button
+                    type="button"
+                    disabled={togglingOnline}
+                    onClick={handleToggleOnline}
+                    className={`px-2.5 py-1.5 font-mono text-[10px] font-bold border-2 border-white/50 inline-flex items-center gap-1 cursor-pointer ${
+                      adminOnline24h ? 'bg-[#0F7B53] text-white' : 'bg-[#52504A] text-white'
+                    }`}
+                    title="Ubah status Admin Online / Offline"
+                  >
+                    <Power className="w-3 h-3" />
+                    <span>{adminOnline24h ? 'ON' : 'OFF'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Tutup Live Chat"
+                  className="p-2 border-2 border-white/40 text-white hover:bg-[#D61F26] cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Mobile Admin Horizontal Thread Bar */}
@@ -346,6 +387,7 @@ export function LiveChatDrawer({
                     </div>
                   ) : (
                     messages.map((m) => {
+                      const isAi = m.senderRole === 'ai';
                       const isMine = isAdmin ? m.senderRole === 'admin' : m.senderRole === 'user';
                       return (
                         <div
@@ -354,19 +396,32 @@ export function LiveChatDrawer({
                         >
                           <div
                             className={`max-w-[88%] px-3.5 py-2.5 border-2 border-[#0A0A0A] text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
-                              isMine
+                              isAi
+                                ? 'bg-[#FFF9E6] text-[#0A0A0A] shadow-[4px_4px_0px_#1D9BF0]'
+                                : isMine
                                 ? 'bg-[#0A0A0A] text-[#FAF8F3] shadow-[4px_4px_0px_#D61F26]'
                                 : 'bg-[#FFFFFF] text-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A]'
                             }`}
                           >
                             <div
-                              className={`font-mono text-[10px] font-bold mb-1 uppercase ${
-                                isMine ? 'text-[#FF6B6B]' : 'text-[#0F7B53]'
+                              className={`font-mono text-[10px] font-bold mb-1 uppercase flex items-center gap-1 ${
+                                isAi
+                                  ? 'text-[#1D9BF0]'
+                                  : isMine
+                                  ? 'text-[#FF6B6B]'
+                                  : 'text-[#0F7B53]'
                               }`}
                             >
-                              {m.senderRole === 'admin' ? 'ADMIN GALAXYHUB' : m.senderName}
+                              {isAi && <Bot className="w-3 h-3 shrink-0" />}
+                              <span>
+                                {isAi
+                                  ? 'AI GALAXYHUB (AUTO-REPLY)'
+                                  : m.senderRole === 'admin'
+                                  ? 'ADMIN GALAXYHUB'
+                                  : m.senderName}
+                              </span>
                             </div>
-                            {m.text}
+                            {m.text.replace(/\*\*/g, '')}
                           </div>
                           <span className="font-mono text-[9px] font-bold text-[#52504A] mt-1">
                             {formatClock(m.createdAt)}
@@ -378,24 +433,35 @@ export function LiveChatDrawer({
                   <div ref={endRef} />
                 </div>
 
-                {/* Quick Chips (User only) */}
+                {/* Quick Chips (User only — includes instant zero-key AI GalaxyHub) */}
                 {!isAdmin && (
                   <div className="px-3 py-2 border-t-2 border-[#0A0A0A] bg-[#ECEAE3] flex items-center gap-2 overflow-x-auto shrink-0">
+                    {aiAutoReplyEnabled && (
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => handleSend('Halo AI, bagaimana cara menggunakan website GalaxyHub & TopUp Limit?', true)}
+                        className="px-3 py-1 bg-[#1D9BF0] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-white whitespace-nowrap cursor-pointer inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Bot className="w-3 h-3" />
+                        <span>Tanya AI Web</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={sending}
-                      onClick={() => handleSend('Halo Admin, mohon bantu cek endpoint yang sedang error.')}
+                      onClick={() => handleSend('Cara TopUp Limit & transfer SeaBank?')}
                       className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-white whitespace-nowrap cursor-pointer transition-colors shrink-0"
                     >
-                      Lapor Endpoint Error
+                      Info TopUp
                     </button>
                     <button
                       type="button"
                       disabled={sending}
-                      onClick={() => handleSend('Halo Admin, saya ingin request fitur / snippet baru.')}
+                      onClick={() => handleSend('Halo Admin, mohon bantu cek endpoint yang sedang error.')}
                       className="px-3 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[2px_2px_0px_#0A0A0A] text-[11px] font-bold text-[#0A0A0A] hover:bg-[#D61F26] hover:text-white whitespace-nowrap cursor-pointer transition-colors shrink-0"
                     >
-                      Request Fitur Baru
+                      Lapor Error
                     </button>
                   </div>
                 )}

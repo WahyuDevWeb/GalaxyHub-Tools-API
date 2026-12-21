@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { type ToolDef } from '../data/toolsCatalog';
 import { auth } from '../firebase';
-import { UpdateCheckerBar } from './UpdateCheckerBar';
 
 interface ApiDocsViewProps {
   apiKey: string;
@@ -23,10 +22,11 @@ interface ApiDocsViewProps {
   tools: ToolDef[];
   isAdmin?: boolean;
   globalKeyReady?: boolean;
-  lastSyncAt?: string | null;
+  limitBalance?: number;
   onRegenerateKey: () => void;
+  onSaveCustomKey?: (customKey: string) => Promise<void>;
   onOpenTool: (tool: ToolDef) => void;
-  onCatalogUpdated?: () => void;
+  onOpenTopUp?: () => void;
 }
 
 type CheckState = 'idle' | 'checking' | 'ok' | 'limit' | 'error';
@@ -44,12 +44,17 @@ export function ApiDocsView({
   tools,
   isAdmin = false,
   globalKeyReady = false,
-  lastSyncAt,
+  limitBalance = 0,
   onRegenerateKey,
+  onSaveCustomKey,
   onOpenTool,
-  onCatalogUpdated,
+  onOpenTopUp,
 }: ApiDocsViewProps) {
   const [copied, setCopied] = useState(false);
+  const [editingKey, setEditingKey] = useState(false);
+  const [customKeyDraft, setCustomKeyDraft] = useState('');
+  const [savingCustom, setSavingCustom] = useState(false);
+  const [keyFeedback, setKeyFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'free' | 'key'>('all');
   const [results, setResults] = useState<Record<string, EndpointCheckResult>>({});
   const [isCheckingAll, setIsCheckingAll] = useState(false);
@@ -78,6 +83,26 @@ export function ApiDocsView({
     navigator.clipboard?.writeText(apiKey).catch(() => {});
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  const handleCustomKeySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveCustomKey) return;
+    setSavingCustom(true);
+    setKeyFeedback(null);
+    try {
+      await onSaveCustomKey(customKeyDraft.trim());
+      setKeyFeedback({ type: 'ok', text: 'API Key bot pribadi berhasil diperbarui!' });
+      setEditingKey(false);
+      setCustomKeyDraft('');
+    } catch (err) {
+      setKeyFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal mengubah API Key pribadi.',
+      });
+    } finally {
+      setSavingCustom(false);
+    }
   };
 
   const buildHeaders = async (): Promise<Record<string, string>> => {
@@ -277,27 +302,21 @@ export function ApiDocsView({
         </p>
       </div>
 
-      {/* Real-time Sync Checker */}
-      <UpdateCheckerBar
-        authHeader={authHeader}
-        isAdmin={isAdmin}
-        lastSyncAt={lastSyncAt}
-        onUpdated={onCatalogUpdated}
-      />
-
-      {/* Bot API Key + One-Path Nexa Status */}
+      {/* Bot API Key (Freely Customizable) + One-Path Nexa Status */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 manga-panel bg-[#FFFFFF] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
                 <Bot className="w-4 h-4" />
-                <span>API Key Bot Pribadi</span>
+                <span>API Key Bot Pribadi (Bebas Ubah)</span>
               </div>
-              <span className="font-mono text-[11px] text-[#0F7B53] font-bold">Aktif</span>
+              <span className="font-mono text-[11px] text-[#0F7B53] font-bold">
+                {isAdmin ? 'Unlimited' : `Sisa Limit: ${limitBalance.toLocaleString('id-ID')}`}
+              </span>
             </div>
             <p className="text-xs text-[#52504A] leading-relaxed">
-              Opsional untuk autentikasi skrip Bot WhatsApp / Telegram Anda ke{' '}
+              Gunakan untuk autentikasi skrip Bot WhatsApp / Telegram Anda ke{' '}
               <code className="font-mono font-bold text-[#0A0A0A]">{origin}</code>.
             </p>
             <div className="bg-[#FAF8F3] border-2 border-[#0A0A0A] px-3.5 py-2.5">
@@ -305,6 +324,36 @@ export function ApiDocsView({
                 {apiKey}
               </code>
             </div>
+
+            {keyFeedback && (
+              <div
+                className={`text-xs font-bold px-3 py-2 border-2 border-[#0A0A0A] ${
+                  keyFeedback.type === 'ok' ? 'bg-[#E9F7F1] text-[#0F7B53]' : 'bg-[#D61F26] text-white'
+                }`}
+              >
+                {keyFeedback.text}
+              </div>
+            )}
+
+            {editingKey && onSaveCustomKey && (
+              <form onSubmit={handleCustomKeySubmit} className="flex flex-col sm:flex-row gap-2 pt-1">
+                <input
+                  type="text"
+                  value={customKeyDraft}
+                  onChange={(e) => setCustomKeyDraft(e.target.value)}
+                  placeholder="Contoh: WahyuBot_2026 (8-64 karakter)"
+                  className="manga-input flex-1 px-3 py-2 font-mono text-xs"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={savingCustom}
+                  className="manga-btn-crimson px-4 py-2 text-xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  {savingCustom ? 'Menyimpan...' : 'Simpan Custom'}
+                </button>
+              </form>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -315,13 +364,27 @@ export function ApiDocsView({
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Disalin' : 'Salin Key'}</span>
             </button>
+            {onSaveCustomKey && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingKey((v) => !v);
+                  setKeyFeedback(null);
+                  setCustomKeyDraft(apiKey);
+                }}
+                className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>{editingKey ? 'Batal Ubah' : 'Ubah Custom Key'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onRegenerateKey}
               className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Rotasi Key</span>
+              <span>Acak Key</span>
             </button>
           </div>
         </div>
@@ -333,16 +396,25 @@ export function ApiDocsView({
               <span>JALUR API KEY NEXADEV</span>
             </div>
             <div className="font-display text-lg text-[#FAF8F3]">
-              {globalKeyReady ? 'Satu Jalur Terhubung' : 'Belum Dihubungkan'}
+              {globalKeyReady ? 'Satu Jalur Terhubung (Admin)' : 'Menunggu Admin'}
             </div>
             <p className="text-xs text-[#DCDAD2] leading-relaxed">
-              {globalKeyReady
-                ? `Seluruh ${keyCount} endpoint ber-key otomatis memakai NEXA_API_KEY dari server tanpa perlu Anda isi manual.`
-                : `Admin dapat menghubungkan API Key dari api.nexadev.my.id/home melalui Panel Admin atau variabel NEXA_API_KEY agar ${keyCount} endpoint ber-key langsung aktif.`}
+              Anda <strong>tidak perlu</strong> daftar atau mengambil API Key di <span className="font-mono">api.nexadev.my.id/home</span>. Seluruh {keyCount} endpoint ber-key otomatis memakai 1 API Key yang disediakan Admin.
             </p>
           </div>
-          <div className="font-mono text-[11px] font-bold text-[#19C37D]">
-            {freeCount} Endpoint Gratis · {keyCount} Endpoint Key Nexa
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="font-mono text-[11px] font-bold text-[#19C37D]">
+              {freeCount} Publik · {keyCount} Key Admin
+            </div>
+            {!isAdmin && onOpenTopUp && (
+              <button
+                type="button"
+                onClick={onOpenTopUp}
+                className="manga-btn-crimson px-3.5 py-1.5 text-[11px] cursor-pointer"
+              >
+                TopUp Limit
+              </button>
+            )}
           </div>
         </div>
       </div>

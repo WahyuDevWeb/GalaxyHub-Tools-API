@@ -41,10 +41,13 @@ Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuD
 | **145 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser. |
 | **1 Jalur API Key NexaDev (`/home`)** | Cukup isi `NEXA_API_KEY` di `.env` atau tempel di **Panel Admin**. Server otomatis menyisipkan key ke semua `20` endpoint ber-key tanpa membocorkan key ke user biasa. |
 | **Snippet Library Terpadu** | Tersedia langsung di menu **Snippets** maupun tab di dalam **Tools**, lengkap dengan pencarian, filter kategori, pratinjau kode penuh, tombol salin, dan unduh file. |
-| **Cek Update &amp; Update Sekarang** | Sekali klik mengecek pembaruan secara real-time di **kedua sumber** (`api.nexadev.my.id` + `code.nexadev.my.id/?view=snippets`), menampilkan daftar item baru/diperbarui, dan Admin bisa langsung menekan **Update Sekarang** untuk menyinkronkan ke database tanpa salin manual. |
+| **Cek Update 2 Sumber (Khusus Admin)** | Hanya tampil di **Panel Admin**. Jika tidak ada update, tombol **Update Sekarang** tidak muncul. Jika ada update, daftar endpoint/snippet baru ditampilkan dan klik **Update Sekarang** menyinkronkan ke database, file lokal, serta otomatis commit ke GitHub (jika `GITHUB_TOKEN` &amp; `GITHUB_REPO` diatur). |
+| **Login Khusus Admin &amp; Peran Terpisah** | Tombol **Login Khusus Admin / Pemilik** tersedia tepat di bawah *Daftar Akun Baru*. Tidak ada tautan Admin di halaman *About*. User biasa memiliki akses terbatas (Live Chat, Custom Bot API Key, TopUp &amp; sisa limit), sementara Admin memiliki akses tanpa batas. |
+| **TopUp Limit &amp; 1 Key Bersama** | Paket **Plus** (`3.000` limit / `Rp 10.800`), **Pro** (`5.000` limit / `Rp 15.800`), **Max** (`10.000` limit / `Rp 20.800`). Metode **Manual SeaBank** (`901590547224` a.n. `Wahyu Ramadhan`) aktif, sementara **Otomatis QRIS 24 Jam** dalam status *Maintenance*. |
+| **Admin Online 24 Jam + AI Auto-Reply** | Toggle ON/OFF real-time di Live Chat &amp; Panel Admin. AI Auto-Reply berjalan **tanpa API Key** (rule-based), khusus menjawab topik website GalaxyHub, menolak pertanyaan pribadi/rahasia, dan selalu mengarahkan ke Telegram `@WahyuDevWeb`. |
+| **Notifikasi Global &amp; User Online Akurat** | Hanya Admin yang dapat menghapus notifikasi secara global (bersih di semua user &amp; Admin). Angka **Online** menampilkan total user terdaftar yang hanya berkurang jika ada akun dihapus permanen. |
 | **Daftar &amp; Login Ganda (Email + Google)** | Mendukung Daftar/Login langsung dengan Email &amp; Password maupun **Lanjutkan dengan Google** via Firebase Auth (dengan tombol cadangan *Mode Redirect* jika popup diblokir). |
-| **Notifikasi &amp; Live Chat Responsif** | Popover notifikasi otomatis menyesuaikan layar ponsel (tidak terpotong) dan drawer Live Chat memakai tinggi `100dvh` + safe-area sehingga tombol **Kirim** selalu terlihat jelas di ponsel maupun desktop. |
-| **Halaman About Verified** | Profil kreator **Wahyu Ramadhan** bergaya manga dengan lencana **centang biru terverifikasi** (`#1D9BF0`) dan kartu kontak resmi. |
+| **Halaman About Verified** | Profil kreator **Wahyu Ramadhan** bergaya manga dengan lencana **centang biru terverifikasi** (`#1D9BF0`) khusus pada username `@WahyuDevWeb` dan bagian Kontak &amp; Kanal Resmi. |
 
 ---
 
@@ -66,6 +69,7 @@ Salin `.env.example` menjadi `.env` untuk lokal, atau masukkan di **Vercel Dashb
 | `FIREBASE_PROJECT_ID`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_API_KEY` | Opsional | Override konfigurasi Firebase (default sudah otomatis membaca `firebase-applet-config.json`). | [Firebase Console](https://console.firebase.google.com) → **Project settings → General**. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Opsional | Opsi A pengiriman kode OTP 6 digit &amp; reset password email. | Daftar di [resend.com](https://resend.com) → **API Keys**. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Opsional | Opsi B pengiriman OTP email via SMTP (Gmail App Password / Brevo). | Gunakan App Password 16 digit (bukan password login Gmail). |
+| `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BRANCH` | Opsional | Otomatis commit &amp; push pembaruan `nexaEndpoints.ts` dan `nexaSnippets.ts` ke GitHub saat Admin menekan **Update Sekarang**. | Buat Fine-Grained Token (izin `Contents: Read &amp; Write`) di **GitHub → Settings → Developer settings**. |
 | `GEMINI_API_KEY` | Opsional | Cadangan kunci Gemini sisi server jika kelak menambahkan fitur AI tambahan. | [Google AI Studio → API key](https://aistudio.google.com/apikey). |
 
 ### Catatan Tentang Peringatan GitHub Secret Scanning pada `firebase-applet-config.json`
@@ -126,20 +130,30 @@ Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **ide
 | `GET/POST /api/nexa/proxy` | Wajib | Proxy allowlist (otomatis menyisipkan `NEXA_API_KEY` untuk endpoint ber-key) |
 | `GET /api/snippets/catalog` | Wajib | Katalog Snippet Library dari `code.nexadev.my.id/?view=snippets` |
 | `GET /api/snippets/detail` | Wajib | Ambil isi kode lengkap berdasarkan `slug` tervalidasi |
-| `GET /api/updates/check` | Wajib | Cek pembaruan real-time di `api.nexadev.my.id` dan `code.nexadev.my.id/?view=snippets` |
-| `POST /api/updates/apply` | **Admin** | Terapkan &amp; simpan otomatis semua endpoint/snippet baru ke PostgreSQL |
+| `GET /api/updates/check` | **Admin** | Cek pembaruan real-time di `api.nexadev.my.id` dan `code.nexadev.my.id/?view=snippets` |
+| `POST /api/updates/apply` | **Admin** | Terapkan &amp; simpan otomatis semua endpoint/snippet baru ke PostgreSQL, file lokal, &amp; GitHub (jika dikonfigurasi) |
 | `GET /api/admin/nexa-config` | **Admin** | Lihat status koneksi API Key satu jalur (`maskedKey`, `source`, statistik) |
 | `POST /api/admin/nexa-config` | **Admin** | Simpan atau reset `NEXA_API_KEY` langsung ke PostgreSQL |
 
-### Live Chat, Notifikasi &amp; Admin
+### Live Chat, TopUp Limit, Notifikasi &amp; Admin
 | Method &amp; Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
+| `POST /api/auth/custom-key` | Wajib | Ubah API Key bot pribadi milik user (8–64 karakter) |
+| `GET /api/status/admin-live` | Publik | Status real-time **Admin Online 24 Jam** &amp; **AI Auto-Reply** |
+| `POST /api/admin/live-status` | **Admin** | Toggle ON/OFF Admin Online 24 Jam &amp; AI Auto-Reply |
+| `GET /api/topup/orders` | Wajib | Riwayat pengajuan TopUp Limit milik user |
+| `POST /api/topup/orders` | Wajib | Kirim konfirmasi TopUp manual SeaBank (Plus/Pro/Max) |
+| `POST /api/admin/topup/:id/approve` | **Admin** | Setujui pesanan TopUp &amp; tambahkan limit ke user |
+| `POST /api/admin/topup/:id/reject` | **Admin** | Tolak pesanan TopUp dengan catatan |
+| `POST /api/admin/users/limit` | **Admin** | Tambah, kurangi, atur, atau reset limit user |
 | `GET /api/chat/threads` | **Admin** | Daftar seluruh thread chat user beserta unread count |
-| `GET /api/chat/messages` | Wajib | Riwayat pesan Live Chat |
-| `POST /api/chat/messages` | Wajib | Kirim pesan Live Chat &amp; picu notifikasi |
+| `GET /api/chat/messages` | Wajib | Riwayat pesan Live Chat (termasuk balasan AI) |
+| `POST /api/chat/messages` | Wajib | Kirim pesan Live Chat &amp; picu notifikasi / AI Auto-Reply |
 | `GET /api/notifications` | Wajib | Daftar notifikasi &amp; unread counter |
 | `POST /api/notifications/read` | Wajib | Tandai notifikasi sudah dibaca |
-| `GET /api/admin/overview` | **Admin** | Statistik user online/terdaftar &amp; tabel user |
+| `DELETE /api/admin/notifications/:id` | **Admin** | Hapus satu notifikasi (atau broadcast) bersih di semua user &amp; Admin |
+| `DELETE /api/admin/notifications` | **Admin** | Bersihkan seluruh notifikasi di semua akun |
+| `GET /api/admin/overview` | **Admin** | Statistik user online/terdaftar, pending TopUp, notifikasi global, &amp; tabel user |
 | `POST /api/admin/users/notify` | **Admin** | Kirim notifikasi personal atau broadcast (`"all"`) |
 | `DELETE /api/admin/users/:email` | **Admin** | Hapus akun user non-admin secara permanen |
 

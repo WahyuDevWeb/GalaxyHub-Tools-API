@@ -22,7 +22,7 @@ export interface DbUserInput {
 export interface DbChatInput {
   id: string;
   threadEmail: string;
-  senderRole: 'admin' | 'user';
+  senderRole: 'admin' | 'user' | 'ai';
   senderEmail: string;
   senderName: string;
   text: string;
@@ -200,6 +200,24 @@ export async function markDbNotificationRead(id: string): Promise<void> {
   } catch (error) {
     console.error('Database notification mark-read failed:', error);
     throw new Error('Database operation failed. Please try again later.', { cause: error });
+  }
+}
+
+export async function deleteDbNotificationById(id: string): Promise<void> {
+  if (!isSqlConfigured()) return;
+  try {
+    await db.delete(notifications).where(eq(notifications.id, id));
+  } catch (error) {
+    console.error('Database notification delete failed:', error);
+  }
+}
+
+export async function deleteAllDbNotifications(): Promise<void> {
+  if (!isSqlConfigured()) return;
+  try {
+    await db.delete(notifications);
+  } catch (error) {
+    console.error('Database notifications clear failed:', error);
   }
 }
 

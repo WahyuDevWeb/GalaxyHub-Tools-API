@@ -9,6 +9,7 @@ import {
   MessageSquare,
   ShieldCheck,
   ShoppingBag,
+  Trash2,
   X,
 } from 'lucide-react';
 
@@ -26,6 +27,8 @@ interface NotificationBellProps {
   notifications: AppNotificationItem[];
   unreadCount: number;
   onMarkRead: (id?: string, all?: boolean) => Promise<void>;
+  onDeleteNotification?: (id: string) => Promise<void>;
+  onClearAllNotifications?: () => Promise<void>;
   onOpenChat: () => void;
   onOpenAdmin?: () => void;
   isAdmin?: boolean;
@@ -48,6 +51,8 @@ export function NotificationBell({
   notifications,
   unreadCount,
   onMarkRead,
+  onDeleteNotification,
+  onClearAllNotifications,
   onOpenChat,
   onOpenAdmin,
   isAdmin,
@@ -175,6 +180,17 @@ export function NotificationBell({
                       <span>Baca Semua</span>
                     </button>
                   )}
+                  {isAdmin && onClearAllNotifications && notifications.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onClearAllNotifications()}
+                      className="font-mono text-[10px] font-bold px-2 py-1 bg-[#D61F26] hover:bg-[#b71920] text-white border border-white/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="Hapus semua notifikasi di semua user & admin"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Hapus Semua</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
@@ -234,43 +250,58 @@ export function NotificationBell({
                   </div>
                 ) : (
                   notifications.map((n) => (
-                    <button
+                    <div
                       key={n.id}
-                      type="button"
-                      onClick={() => {
-                        if (!n.read) onMarkRead(n.id, false);
-                        if (n.type === 'chat') {
-                          setOpen(false);
-                          onOpenChat();
-                        } else if (n.type === 'purchase_request' && isAdmin && onOpenAdmin) {
-                          setOpen(false);
-                          onOpenAdmin();
-                        }
-                      }}
-                      className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition-colors cursor-pointer ${
+                      className={`w-full px-4 py-3.5 flex items-start gap-2.5 transition-colors ${
                         n.read ? 'bg-[#FFFFFF] hover:bg-[#FAF8F3]' : 'bg-[#FFF9E6] hover:bg-[#FFF2C9]'
                       }`}
                     >
-                      <div className="mt-0.5 p-1.5 bg-[#FAF8F3] border border-[#0A0A0A] shrink-0">
-                        {getTypeIcon(n.type)}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-bold text-[#0A0A0A] leading-snug break-words">
-                            {n.title}
-                          </span>
-                          {!n.read && (
-                            <span className="w-2.5 h-2.5 rounded-full bg-[#D61F26] border border-[#0A0A0A] shrink-0 mt-0.5" />
-                          )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!n.read) onMarkRead(n.id, false);
+                          if (n.type === 'chat') {
+                            setOpen(false);
+                            onOpenChat();
+                          } else if (n.type === 'purchase_request' && isAdmin && onOpenAdmin) {
+                            setOpen(false);
+                            onOpenAdmin();
+                          }
+                        }}
+                        className="flex-1 min-w-0 flex items-start gap-3 text-left cursor-pointer"
+                      >
+                        <div className="mt-0.5 p-1.5 bg-[#FAF8F3] border border-[#0A0A0A] shrink-0">
+                          {getTypeIcon(n.type)}
                         </div>
-                        <p className="text-[11px] text-[#35332E] leading-relaxed break-words">
-                          {n.body}
-                        </p>
-                        <div className="font-mono text-[10px] text-[#7A7770]">
-                          {formatTime(n.createdAt)}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-xs font-bold text-[#0A0A0A] leading-snug break-words">
+                              {n.title}
+                            </span>
+                            {!n.read && (
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#D61F26] border border-[#0A0A0A] shrink-0 mt-0.5" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#35332E] leading-relaxed break-words">
+                            {n.body}
+                          </p>
+                          <div className="font-mono text-[10px] text-[#7A7770]">
+                            {formatTime(n.createdAt)}
+                          </div>
                         </div>
-                      </div>
-                    </button>
+                      </button>
+                      {isAdmin && onDeleteNotification && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteNotification(n.id)}
+                          aria-label="Hapus notifikasi ini untuk semua"
+                          title="Hapus notifikasi (bersih di semua user & admin)"
+                          className="p-1.5 border border-[#0A0A0A]/30 text-[#D61F26] hover:bg-[#D61F26] hover:text-white shrink-0 cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   ))
                 )}
               </div>

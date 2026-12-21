@@ -11,20 +11,15 @@ import {
   X,
 } from 'lucide-react';
 import { NEXA_BASELINE_SNIPPETS, type NexaSnippetItem } from '../data/nexaSnippets';
-import { UpdateCheckerBar } from './UpdateCheckerBar';
 
 interface CodeSnippetsViewProps {
   authHeader: string;
-  isAdmin?: boolean;
   embedded?: boolean;
-  onCatalogUpdated?: () => void;
 }
 
 export function CodeSnippetsView({
   authHeader,
-  isAdmin = false,
   embedded = false,
-  onCatalogUpdated,
 }: CodeSnippetsViewProps) {
   const [items, setItems] = useState<NexaSnippetItem[]>(NEXA_BASELINE_SNIPPETS);
   const [categories, setCategories] = useState<string[]>(() => {
@@ -38,7 +33,6 @@ export function CodeSnippetsView({
   const [error, setError] = useState('');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
-  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
 
   // Modal state
   const [active, setActive] = useState<NexaSnippetItem | null>(null);
@@ -72,7 +66,6 @@ export function CodeSnippetsView({
       if (Array.isArray(data.categories)) {
         setCategories(data.categories as string[]);
       }
-      if (data.lastSyncAt) setLastSyncAt(String(data.lastSyncAt));
     } catch {
       setError('Gagal terhubung ke server Snippet Library.');
     } finally {
@@ -217,18 +210,6 @@ export function CodeSnippetsView({
           </div>
         </div>
       )}
-
-      {/* Live Check Update & Sync Bar */}
-      <UpdateCheckerBar
-        authHeader={authHeader}
-        isAdmin={isAdmin}
-        lastSyncAt={lastSyncAt}
-        compact={embedded}
-        onUpdated={() => {
-          loadCatalog();
-          onCatalogUpdated?.();
-        }}
-      />
 
       {/* Category filter strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">

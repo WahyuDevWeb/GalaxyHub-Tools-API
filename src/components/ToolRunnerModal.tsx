@@ -15,9 +15,13 @@ interface ToolRunnerModalProps {
   tool: ToolDef | null;
   apiKey: string;
   authHeader: string;
+  isAdmin?: boolean;
+  limitBalance?: number;
   isFavorite: boolean;
   onToggleFavorite: (toolId: string) => void;
   onClose: () => void;
+  onLimitUpdated?: (remaining: number) => void;
+  onOpenTopUp?: () => void;
   onLogUsage: (entry: {
     toolId: string;
     toolName: string;
@@ -61,9 +65,13 @@ export function ToolRunnerModal({
   tool,
   apiKey,
   authHeader,
+  isAdmin = false,
+  limitBalance = 0,
   isFavorite,
   onToggleFavorite,
   onClose,
+  onLimitUpdated,
+  onOpenTopUp,
   onLogUsage,
 }: ToolRunnerModalProps) {
   const [params, setParams] = useState<Record<string, string>>({});
@@ -135,6 +143,10 @@ export function ToolRunnerModal({
       const json = await resp.json().catch(() => ({}));
       const elapsed = Math.round(performance.now() - t0);
       setLatencyMs(json.latencyMs ?? elapsed);
+
+      if (typeof json.remainingLimit === 'number' && !isAdmin) {
+        onLimitUpdated?.(json.remainingLimit);
+      }
 
       if (!resp.ok || json.ok === false) {
         setError(json.error || `Gagal menjalankan endpoint (HTTP ${resp.status}).`);
@@ -273,7 +285,7 @@ export function ToolRunnerModal({
               </div>
 
               <span className="font-mono text-[11px] font-bold text-[#0F7B53] whitespace-nowrap">
-                Aktif · Siap Pakai
+                {isAdmin ? 'Unlimited' : `Sisa Limit: ${limitBalance.toLocaleString('id-ID')}`}
               </span>
             </div>
 
@@ -338,8 +350,20 @@ export function ToolRunnerModal({
 
                   {/* Error Box */}
                   {error && (
-                    <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white p-4 text-xs sm:text-sm font-bold leading-relaxed">
-                      {error}
+                    <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white p-4 text-xs sm:text-sm font-bold leading-relaxed space-y-2.5">
+                      <div>{error}</div>
+                      {!isAdmin && limitBalance <= 0 && onOpenTopUp && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenTopUp();
+                          }}
+                          className="bg-white text-[#0A0A0A] border-2 border-[#0A0A0A] px-3.5 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          Isi Ulang Limit (TopUp)
+                        </button>
+                      )}
                     </div>
                   )}
 

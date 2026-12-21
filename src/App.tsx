@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowUpRight,
   Bookmark,
+  Coins,
   ExternalLink,
   LogOut,
   Menu,
@@ -52,9 +53,9 @@ import { AboutDeveloperSection } from './components/AboutDeveloperSection';
 import { NotificationBell, type AppNotificationItem } from './components/NotificationBell';
 import { LiveChatDrawer } from './components/LiveChatDrawer';
 import { AdminDashboardView } from './components/AdminDashboardView';
-import { UpdateCheckerBar } from './components/UpdateCheckerBar';
+import { TopUpView } from './components/TopUpView';
 
-type AppView = 'overview' | 'tools' | 'snippets' | 'api' | 'saved' | 'about' | 'admin';
+type AppView = 'overview' | 'tools' | 'snippets' | 'api' | 'topup' | 'saved' | 'about' | 'admin';
 
 const SESSION_TOKEN_STORAGE = 'gh_token';
 const SESSION_USER_STORAGE = 'gh_user_cache';
@@ -64,6 +65,7 @@ const BASE_NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'tools', label: 'Tools' },
   { id: 'snippets', label: 'Snippets' },
   { id: 'api', label: 'API Docs' },
+  { id: 'topup', label: 'TopUp' },
   { id: 'saved', label: 'Saved' },
   { id: 'about', label: 'About' },
 ];
@@ -145,8 +147,9 @@ export default function App() {
   const [toolsCatalog, setToolsCatalog] = useState<ToolDef[]>(TOOLS_CATALOG);
   const [categoriesList, setCategoriesList] = useState(CATEGORIES);
   const [globalKeyReady, setGlobalKeyReady] = useState(false);
-  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [snippetCount, setSnippetCount] = useState<number>(NEXA_BASELINE_SNIPPETS.length);
+  const [adminOnline24h, setAdminOnline24h] = useState<boolean>(true);
+  const [aiAutoReplyEnabled, setAiAutoReplyEnabled] = useState<boolean>(true);
 
   const refreshCatalog = useCallback(async () => {
     try {
@@ -161,7 +164,6 @@ export default function App() {
         setCategoriesList(buildCategories(data.folders as string[]));
       }
       setGlobalKeyReady(Boolean(data.globalKeyReady));
-      setLastSyncAt(data.lastSyncAt ? String(data.lastSyncAt) : null);
     } catch {
       // Keep baseline catalog intact offline
     }
@@ -171,6 +173,8 @@ export default function App() {
         const sData = await sResp.json();
         if (typeof sData.totalSnippets === 'number') setSnippetCount(sData.totalSnippets);
         if (typeof sData.globalKeyReady === 'boolean') setGlobalKeyReady(sData.globalKeyReady);
+        if (typeof sData.adminOnline24h === 'boolean') setAdminOnline24h(sData.adminOnline24h);
+        if (typeof sData.aiAutoReplyEnabled === 'boolean') setAiAutoReplyEnabled(sData.aiAutoReplyEnabled);
       }
     } catch {
       // Ignore
@@ -181,6 +185,33 @@ export default function App() {
     testConnection();
     refreshCatalog();
   }, [refreshCatalog]);
+
+  // Periodically keep Admin Online 24H & AI Auto-Reply indicator synced in real-time
+  useEffect(() => {
+    if (!sessionUser) return;
+    let active = true;
+    const pollAdminLive = async () => {
+      try {
+        const resp = await fetch('/api/status/admin-live');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!active) return;
+        if (typeof data.adminOnline24h === 'boolean') setAdminOnline24h(data.adminOnline24h);
+        if (typeof data.aiAutoReplyEnabled === 'boolean') setAiAutoReplyEnabled(data.aiAutoReplyEnabled);
+      } catch {
+        // Ignore transient errors
+      }
+    };
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        pollAdminLive();
+      }
+    }, 12_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [sessionUser]);
 
   // Close 3-dot menu on outside click
   useEffect(() => {
@@ -326,6 +357,8 @@ export default function App() {
             nexaApiKey: effectiveNexaKey,
             channelJoined: effectiveChannelJoined,
             totalRequests: Math.max(profile?.totalRequests || 0, serverRequests),
+            limitBalance: serverIsAdmin ? 999999 : Number(serverUser?.limitBalance ?? 0),
+            totalLimitUsed: Number(serverUser?.totalLimitUsed ?? 0),
             role: serverRole,
             isAdmin: serverIsAdmin,
           };
@@ -526,6 +559,53 @@ export default function App() {
     [authHeader, fetchNotifications]
   );
 
+  const handleDeleteNotification = useCallback(
+    async (id: string) => {
+      const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+      if (authHeader) headers.Authorization = authHeader;
+      await fetch(`/api/admin/notifications/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers,
+      }).catch(() => {});
+      fetchNotifications();
+    },
+    [authHeader, fetchNotifications]
+  );
+
+  const handleClearAllNotifications = useCallback(async () => {
+    const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+    if (authHeader) headers.Authorization = authHeader;
+    await fetch('/api/admin/notifications', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers,
+    }).catch(() => {});
+    fetchNotifications();
+  }, [authHeader, fetchNotifications]);
+
+  const handleToggleAdminOnline = useCallback(
+    async (nextOnline: boolean) => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'GalaxyHub',
+      };
+      if (authHeader) headers.Authorization = authHeader;
+      const resp = await fetch('/api/admin/live-status', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify({ adminOnline24h: nextOnline }),
+      });
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        if (typeof data.adminOnline24h === 'boolean') setAdminOnline24h(data.adminOnline24h);
+        if (typeof data.aiAutoReplyEnabled === 'boolean') setAiAutoReplyEnabled(data.aiAutoReplyEnabled);
+      }
+    },
+    [authHeader]
+  );
+
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
     const normalized: AuthSessionUser = {
       ...user,
@@ -604,6 +684,30 @@ export default function App() {
       }
     } else {
       throw new Error(data?.error || 'Gagal merotasi API key.');
+    }
+  };
+
+  const handleSaveCustomKey = async (customKey: string) => {
+    if (!sessionUser) return;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'GalaxyHub',
+    };
+    if (authHeader) headers.Authorization = authHeader;
+    const resp = await fetch('/api/auth/custom-key', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ customKey }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data?.user?.apiKey) {
+      setSessionUser((prev) => (prev ? { ...prev, apiKey: data.user.apiKey } : prev));
+      if (firebaseUser) {
+        await saveUserApiKey(firebaseUser.uid, data.user.apiKey).catch(() => {});
+      }
+    } else {
+      throw new Error(data?.error || 'Gagal menyimpan API Key pribadi.');
     }
   };
 
@@ -756,9 +860,19 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <span className="font-mono text-[10px] font-bold text-[#19C37D] hidden sm:inline whitespace-nowrap">
-                {isAdmin ? 'OWNER · MANGA ED.' : `${toolsCatalog.length} API · ${snippetCount} SNIPPET`}
-              </span>
+              <button
+                type="button"
+                onClick={() => setView('topup')}
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#D61F26] text-white border border-white/40 font-mono text-[10px] font-bold hover:bg-[#B8191F] transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+                title={isAdmin ? 'Akses Admin Unlimited' : 'Klik untuk TopUp Limit'}
+              >
+                <Coins className="w-3 h-3 shrink-0" />
+                <span>
+                  {isAdmin
+                    ? '∞ LIMIT'
+                    : `${Math.max(0, Number(sessionUser.limitBalance ?? 0)).toLocaleString('id-ID')} LIMIT`}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -821,6 +935,8 @@ export default function App() {
               notifications={notifications}
               unreadCount={unreadNotifCount}
               onMarkRead={handleMarkNotificationRead}
+              onDeleteNotification={isAdmin ? handleDeleteNotification : undefined}
+              onClearAllNotifications={isAdmin ? handleClearAllNotifications : undefined}
               onOpenChat={() => setChatOpen(true)}
               onOpenAdmin={() => setView('admin')}
               isAdmin={isAdmin}
@@ -1034,10 +1150,11 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setView('api')}
-                      className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap"
+                      onClick={() => setView('topup')}
+                      className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
                     >
-                      Dokumentasi API
+                      <Coins className="w-4 h-4 text-[#D61F26]" />
+                      <span>{isAdmin ? 'Unlimited' : 'TopUp Limit'}</span>
                     </button>
                   </div>
                 </div>
@@ -1052,27 +1169,24 @@ export default function App() {
                     </div>
                     <p className="text-xs text-[#DCDAD2] leading-relaxed">
                       {globalKeyReady
-                        ? 'Satu jalur API Key api.nexadev.my.id/home aktif di server. Semua endpoint gratis maupun ber-key siap dijalankan.'
-                        : 'Endpoint publik langsung aktif. Admin dapat menghubungkan NEXA_API_KEY (/home) dari Panel Admin.'}
+                        ? '1 API Key NexaDev (/home) disediakan Admin untuk semua user. Cukup pakai sisa limit Anda tanpa perlu daftar ke NexaDev.'
+                        : 'Endpoint publik langsung aktif. Admin dapat menghubungkan 1 API Key NexaDev (/home) dari Panel Admin.'}
                     </p>
                   </div>
                 </div>
               </section>
-
-              <UpdateCheckerBar
-                authHeader={authHeader}
-                isAdmin={isAdmin}
-                lastSyncAt={lastSyncAt}
-                compact
-                onUpdated={refreshCatalog}
-              />
 
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { num: '01', label: 'Endpoint API', value: String(toolsCatalog.length), accent: 'text-[#0A0A0A]' },
                   { num: '02', label: 'Snippet Library', value: String(snippetCount), accent: 'text-[#D61F26]' },
                   { num: '03', label: 'Kategori Aktif', value: String(categoriesList.length - 1), accent: 'text-[#0A0A0A]' },
-                  { num: '04', label: 'Request Anda', value: String(sessionUser.totalRequests), accent: 'text-[#D61F26]' },
+                  {
+                    num: '04',
+                    label: isAdmin ? 'Status Limit' : 'Sisa Limit Anda',
+                    value: isAdmin ? '∞' : Math.max(0, Number(sessionUser.limitBalance ?? 0)).toLocaleString('id-ID'),
+                    accent: 'text-[#0F7B53]',
+                  },
                 ].map((stat) => (
                   <div key={stat.label} className="manga-panel p-5 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#52504A]">
@@ -1226,12 +1340,7 @@ export default function App() {
                   )}
                 </>
               ) : (
-                <CodeSnippetsView
-                  authHeader={authHeader}
-                  isAdmin={isAdmin}
-                  embedded
-                  onCatalogUpdated={refreshCatalog}
-                />
+                <CodeSnippetsView authHeader={authHeader} embedded />
               )}
             </motion.div>
           )}
@@ -1244,11 +1353,7 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <CodeSnippetsView
-                authHeader={authHeader}
-                isAdmin={isAdmin}
-                onCatalogUpdated={refreshCatalog}
-              />
+              <CodeSnippetsView authHeader={authHeader} />
             </motion.div>
           )}
 
@@ -1266,10 +1371,30 @@ export default function App() {
                 tools={toolsCatalog}
                 isAdmin={isAdmin}
                 globalKeyReady={globalKeyReady}
-                lastSyncAt={lastSyncAt}
+                limitBalance={Number(sessionUser.limitBalance ?? 0)}
                 onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
+                onSaveCustomKey={handleSaveCustomKey}
                 onOpenTool={setActiveTool}
-                onCatalogUpdated={refreshCatalog}
+                onOpenTopUp={() => setView('topup')}
+              />
+            </motion.div>
+          )}
+
+          {view === 'topup' && (
+            <motion.div
+              key="view-topup"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <TopUpView
+                authHeader={authHeader}
+                isAdmin={isAdmin}
+                limitBalance={Math.max(0, Number(sessionUser.limitBalance ?? 0))}
+                totalLimitUsed={Math.max(0, Number(sessionUser.totalLimitUsed ?? 0))}
+                onOpenChat={() => setChatOpen(true)}
+                onOpenAbout={() => setView('about')}
               />
             </motion.div>
           )}
@@ -1391,6 +1516,11 @@ export default function App() {
                   setChatOpen(true);
                 }}
                 onCatalogUpdated={refreshCatalog}
+                onLiveStatusChanged={({ adminOnline24h: nextOn, aiAutoReplyEnabled: nextAi }) => {
+                  setAdminOnline24h(nextOn);
+                  setAiAutoReplyEnabled(nextAi);
+                }}
+                onNotificationsChanged={fetchNotifications}
               />
             </motion.div>
           )}
@@ -1438,9 +1568,26 @@ export default function App() {
         tool={activeTool}
         apiKey={sessionUser.apiKey}
         authHeader={authHeader}
+        isAdmin={isAdmin}
+        limitBalance={Math.max(0, Number(sessionUser.limitBalance ?? 0))}
         isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
         onToggleFavorite={handleToggleFavorite}
         onClose={() => setActiveTool(null)}
+        onLimitUpdated={(remaining) => {
+          setSessionUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  limitBalance: remaining,
+                  totalLimitUsed: (prev.totalLimitUsed ?? 0) + 1,
+                }
+              : prev
+          );
+        }}
+        onOpenTopUp={() => {
+          setActiveTool(null);
+          setView('topup');
+        }}
         onLogUsage={handleLogUsage}
       />
 
@@ -1450,6 +1597,9 @@ export default function App() {
         currentUserEmail={sessionUser.email}
         authHeader={authHeader}
         initialTargetEmail={chatTargetEmail}
+        adminOnline24h={adminOnline24h}
+        aiAutoReplyEnabled={aiAutoReplyEnabled}
+        onToggleAdminOnline={isAdmin ? handleToggleAdminOnline : undefined}
         onClose={() => setChatOpen(false)}
         onChatRead={() => setUnreadChatCount(0)}
       />

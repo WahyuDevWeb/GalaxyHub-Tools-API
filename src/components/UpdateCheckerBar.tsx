@@ -95,8 +95,9 @@ export function UpdateCheckerBar({
         setError(data.error || 'Gagal menerapkan pembaruan otomatis.');
         return;
       }
+      const ghMsg = data.githubSync?.message ? ` ${data.githubSync.message}` : '';
       setAppliedMsg(
-        `Update selesai! +${data.addedEndpoints} endpoint baru, ${data.updatedEndpoints} diperbarui, +${data.addedSnippets} snippet baru, ${data.updatedSnippets} diperbarui.`
+        `Update selesai! +${data.addedEndpoints} endpoint baru, ${data.updatedEndpoints} diperbarui, +${data.addedSnippets} snippet baru, ${data.updatedSnippets} diperbarui.${ghMsg}`
       );
       setResult(null);
       onUpdated?.();

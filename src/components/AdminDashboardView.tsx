@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
+  Bot,
+  Check,
   CheckCircle2,
+  Coins,
   ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
   MessageSquare,
+  Plus,
+  Minus,
+  Radio,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Send,
@@ -23,8 +30,14 @@ import { UpdateCheckerBar } from './UpdateCheckerBar';
 interface AdminStats {
   totalUsers: number;
   onlineUsers: number;
+  activeTabUsers?: number;
+  adminOnline24h?: boolean;
+  aiAutoReplyEnabled?: boolean;
+  totalUserLimitsDistributed?: number;
+  totalUserLimitsUsed?: number;
   unreadAdminChats: number;
   unreadAdminNotifs: number;
+  pendingTopUps?: number;
 }
 
 interface AdminUserRow {
@@ -34,9 +47,36 @@ interface AdminUserRow {
   provider: 'email-otp' | 'google';
   isAdmin: boolean;
   passwordStatus: 'protected' | 'google' | 'unset';
+  limitBalance: number;
+  totalLimitUsed: number;
   totalRequests: number;
   channelJoined: boolean;
   online: boolean;
+  createdAt: string;
+}
+
+interface AdminTopUpOrder {
+  id: string;
+  email: string;
+  name: string;
+  packageId: 'plus' | 'pro' | 'max';
+  packageName: string;
+  limitAmount: number;
+  priceIdr: number;
+  paymentMethod: 'seabank';
+  senderName: string;
+  note: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  processedAt?: string;
+}
+
+interface AdminNotificationRow {
+  id: string;
+  recipient: string;
+  title: string;
+  body: string;
+  type: 'system' | 'topup' | 'chat' | 'purchase_request';
   createdAt: string;
 }
 
@@ -55,19 +95,28 @@ interface AdminDashboardViewProps {
   authHeader: string;
   onOpenChatWithUser: (email: string) => void;
   onCatalogUpdated?: () => void;
+  onLiveStatusChanged?: (status: { adminOnline24h: boolean; aiAutoReplyEnabled: boolean }) => void;
+  onNotificationsChanged?: () => void;
 }
 
 export function AdminDashboardView({
   authHeader,
   onOpenChatWithUser,
   onCatalogUpdated,
+  onLiveStatusChanged,
+  onNotificationsChanged,
 }: AdminDashboardViewProps) {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [topupOrders, setTopupOrders] = useState<AdminTopUpOrder[]>([]);
+  const [recentNotifications, setRecentNotifications] = useState<AdminNotificationRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
+
+  // Live Status toggles
+  const [togglingStatus, setTogglingStatus] = useState(false);
 
   // One-Path NexaDev API Key Config
   const [nexaConfig, setNexaConfig] = useState<NexaConfigState | null>(null);
@@ -75,12 +124,25 @@ export function AdminDashboardView({
   const [showNexaKey, setShowNexaKey] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
 
+  // TopUp Order processing
+  const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
+
   // Notification Modal
   const [notifTarget, setNotifTarget] = useState<string>('all');
   const [notifTitle, setNotifTitle] = useState('');
   const [notifBody, setNotifBody] = useState('');
   const [sendingNotif, setSendingNotif] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  // Global Notification Delete
+  const [deletingNotifId, setDeletingNotifId] = useState<string | null>(null);
+  const [clearingAllNotifs, setClearingAllNotifs] = useState(false);
+
+  // Limit Editor Modal
+  const [limitTarget, setLimitTarget] = useState<AdminUserRow | null>(null);
+  const [limitAction, setLimitAction] = useState<'add' | 'subtract' | 'set' | 'reset'>('add');
+  const [limitAmount, setLimitAmount] = useState('3000');
+  const [savingLimit, setSavingLimit] = useState(false);
 
   // Delete Confirm Modal
   const [deleteTargetEmail, setDeleteTargetEmail] = useState<string | null>(null);
@@ -122,15 +184,27 @@ export function AdminDashboardView({
           return;
         }
         setError('');
-        setStats(data.stats as AdminStats);
+        const nextStats = data.stats as AdminStats;
+        setStats(nextStats);
         setUsers((data.users || []) as AdminUserRow[]);
+        setTopupOrders((data.topupOrders || []) as AdminTopUpOrder[]);
+        setRecentNotifications((data.recentNotifications || []) as AdminNotificationRow[]);
+        if (
+          typeof nextStats?.adminOnline24h === 'boolean' &&
+          typeof nextStats?.aiAutoReplyEnabled === 'boolean'
+        ) {
+          onLiveStatusChanged?.({
+            adminOnline24h: nextStats.adminOnline24h,
+            aiAutoReplyEnabled: nextStats.aiAutoReplyEnabled,
+          });
+        }
       } catch {
         setError('Gagal terhubung ke server Admin.');
       } finally {
         if (!silent) setLoading(false);
       }
     },
-    [buildHeaders]
+    [buildHeaders, onLiveStatusChanged]
   );
 
   useEffect(() => {
@@ -143,6 +217,53 @@ export function AdminDashboardView({
     }, 15_000);
     return () => window.clearInterval(timer);
   }, [loadOverview, loadNexaConfig]);
+
+  const handleToggleLiveStatus = async (patch: {
+    adminOnline24h?: boolean;
+    aiAutoReplyEnabled?: boolean;
+  }) => {
+    setTogglingStatus(true);
+    setBanner(null);
+    try {
+      const resp = await fetch('/api/admin/live-status', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(patch),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setBanner({ type: 'err', text: data.error || 'Gagal mengubah status live Admin.' });
+        return;
+      }
+      setStats((prev) =>
+        prev
+          ? {
+              ...prev,
+              adminOnline24h: Boolean(data.adminOnline24h),
+              aiAutoReplyEnabled: Boolean(data.aiAutoReplyEnabled),
+            }
+          : prev
+      );
+      onLiveStatusChanged?.({
+        adminOnline24h: Boolean(data.adminOnline24h),
+        aiAutoReplyEnabled: Boolean(data.aiAutoReplyEnabled),
+      });
+      setBanner({
+        type: 'ok',
+        text: `Status diperbarui: Admin 24J ${data.adminOnline24h ? 'ONLINE' : 'OFFLINE'} · AI Auto-Reply ${
+          data.aiAutoReplyEnabled ? 'AKTIF' : 'NONAKTIF'
+        }.`,
+      });
+    } catch {
+      setBanner({ type: 'err', text: 'Koneksi gagal saat mengubah status live.' });
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
 
   const handleSaveNexaKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,6 +292,83 @@ export function AdminDashboardView({
       setBanner({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan API Key.' });
     } finally {
       setSavingKey(false);
+    }
+  };
+
+  const handleProcessTopUp = async (order: AdminTopUpOrder, decision: 'approve' | 'reject') => {
+    setProcessingOrderId(order.id);
+    setBanner(null);
+    try {
+      const resp = await fetch(`/api/admin/topup/${encodeURIComponent(order.id)}/${decision}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(
+          decision === 'reject'
+            ? { reason: 'Transfer belum terverifikasi. Silakan kirim ulang bukti transfer via Live Chat.' }
+            : {}
+        ),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setBanner({ type: 'err', text: data.error || 'Gagal memproses pesanan TopUp.' });
+        return;
+      }
+      setBanner({
+        type: 'ok',
+        text:
+          decision === 'approve'
+            ? `TopUp ${order.packageName} untuk ${order.email} disetujui (+${order.limitAmount.toLocaleString('id-ID')} Limit).`
+            : `Pesanan TopUp ${order.id} ditolak.`,
+      });
+      await loadOverview(true);
+      onNotificationsChanged?.();
+    } catch {
+      setBanner({ type: 'err', text: 'Koneksi gagal saat memproses TopUp.' });
+    } finally {
+      setProcessingOrderId(null);
+    }
+  };
+
+  const handleUpdateUserLimit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!limitTarget) return;
+    setSavingLimit(true);
+    setBanner(null);
+    const parsed = limitAction === 'reset' ? 0 : Math.max(0, Math.floor(Number(limitAmount) || 0));
+    try {
+      const resp = await fetch('/api/admin/users/limit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: limitTarget.email,
+          action: limitAction,
+          amount: parsed,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setBanner({ type: 'err', text: data.error || 'Gagal mengubah limit user.' });
+        return;
+      }
+      setBanner({
+        type: 'ok',
+        text: `Limit ${limitTarget.email} diperbarui menjadi ${Number(data.limitBalance || 0).toLocaleString('id-ID')}.`,
+      });
+      setLimitTarget(null);
+      await loadOverview(true);
+      onNotificationsChanged?.();
+    } catch {
+      setBanner({ type: 'err', text: 'Koneksi gagal saat memperbarui limit.' });
+    } finally {
+      setSavingLimit(false);
     }
   };
 
@@ -206,10 +404,66 @@ export function AdminDashboardView({
       setNotifOpen(false);
       setNotifTitle('');
       setNotifBody('');
+      await loadOverview(true);
+      onNotificationsChanged?.();
     } catch {
       setBanner({ type: 'err', text: 'Koneksi gagal saat mengirim notifikasi.' });
     } finally {
       setSendingNotif(false);
+    }
+  };
+
+  const handleDeleteNotificationGlobal = async (id: string) => {
+    setDeletingNotifId(id);
+    setBanner(null);
+    try {
+      const resp = await fetch(`/api/admin/notifications/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setBanner({ type: 'err', text: data.error || 'Gagal menghapus notifikasi.' });
+        return;
+      }
+      setBanner({
+        type: 'ok',
+        text: `Notifikasi dihapus bersih (${data.deletedCount ?? 1} salinan di semua user & Admin).`,
+      });
+      await loadOverview(true);
+      onNotificationsChanged?.();
+    } catch {
+      setBanner({ type: 'err', text: 'Koneksi gagal saat menghapus notifikasi.' });
+    } finally {
+      setDeletingNotifId(null);
+    }
+  };
+
+  const handleClearAllNotificationsGlobal = async () => {
+    setClearingAllNotifs(true);
+    setBanner(null);
+    try {
+      const resp = await fetch('/api/admin/notifications', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: buildHeaders(),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setBanner({ type: 'err', text: data.error || 'Gagal membersihkan semua notifikasi.' });
+        return;
+      }
+      setBanner({
+        type: 'ok',
+        text: `Seluruh notifikasi dibersihkan dari semua akun (${data.deletedCount ?? 0} dihapus).`,
+      });
+      await loadOverview(true);
+      onNotificationsChanged?.();
+    } catch {
+      setBanner({ type: 'err', text: 'Koneksi gagal saat membersihkan notifikasi.' });
+    } finally {
+      setClearingAllNotifs(false);
     }
   };
 
@@ -247,6 +501,8 @@ export function AdminDashboardView({
     );
   });
 
+  const pendingOrdersCount = topupOrders.filter((o) => o.status === 'pending').length;
+
   if (loading && !stats) {
     return (
       <div className="manga-panel p-12 text-center font-mono text-sm font-bold text-[#0A0A0A] flex items-center justify-center gap-2">
@@ -272,6 +528,9 @@ export function AdminDashboardView({
     );
   }
 
+  const adminOnline = Boolean(stats?.adminOnline24h ?? true);
+  const aiAutoReply = Boolean(stats?.aiAutoReplyEnabled ?? true);
+
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -279,13 +538,13 @@ export function AdminDashboardView({
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 manga-stamp px-2.5 py-0.5 text-[10px]">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>PANEL PEMILIK · GALAXYHUB</span>
+            <span>PANEL PEMILIK · AKSES TANPA BATAS</span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A]">
-            Manajemen User, Key &amp; Update
+            Manajemen User, Limit, TopUp &amp; Update
           </h1>
           <p className="text-sm text-[#52504A] font-medium max-w-2xl">
-            Hubungkan API Key satu jalur NexaDev (/home), cek update otomatis 2 sumber, kelola user, dan kirim broadcast notifikasi.
+            Atur status Admin 24 Jam &amp; AI Auto-Reply, setujui TopUp SeaBank, kelola limit user, kirim/hapus notifikasi global, atur 1 API Key NexaDev (/home), dan cek update 2 sumber.
           </p>
         </div>
 
@@ -336,7 +595,60 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* Real-time 2-Source Update Checker */}
+      {/* Admin Online 24H + AI Auto-Reply Toggle Panel */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="manga-panel p-5 flex items-center justify-between gap-4 bg-[#FFFFFF]">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-[#52504A]">
+              <Radio className={`w-3.5 h-3.5 ${adminOnline ? 'text-[#0F7B53]' : 'text-[#D61F26]'}`} />
+              <span>Status Admin Online 24 Jam</span>
+            </div>
+            <div className="font-display text-xl text-[#0A0A0A]">
+              {adminOnline ? 'ADMIN ONLINE 24 JAM' : 'ADMIN SEDANG OFFLINE'}
+            </div>
+            <p className="text-xs text-[#52504A] font-medium">
+              Tampil real-time di Live Chat semua user. Saat OFF, AI otomatis membalas pesan user.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={togglingStatus}
+            onClick={() => handleToggleLiveStatus({ adminOnline24h: !adminOnline })}
+            className={`px-5 py-3 text-xs font-mono font-bold border-[3px] border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 ${
+              adminOnline ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
+            }`}
+          >
+            {adminOnline ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="manga-panel p-5 flex items-center justify-between gap-4 bg-[#FFFFFF]">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-[#52504A]">
+              <Bot className={`w-3.5 h-3.5 ${aiAutoReply ? 'text-[#1D9BF0]' : 'text-[#52504A]'}`} />
+              <span>AI Auto-Reply Web (Tanpa API Key)</span>
+            </div>
+            <div className="font-display text-xl text-[#0A0A0A]">
+              {aiAutoReply ? 'AI AUTO-REPLY AKTIF' : 'AI AUTO-REPLY NONAKTIF'}
+            </div>
+            <p className="text-xs text-[#52504A] font-medium">
+              Hanya menjawab topik website GalaxyHub, menolak pertanyaan pribadi, &amp; mengarahkan ke Telegram @WahyuDevWeb.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={togglingStatus}
+            onClick={() => handleToggleLiveStatus({ aiAutoReplyEnabled: !aiAutoReply })}
+            className={`px-5 py-3 text-xs font-mono font-bold border-[3px] border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 ${
+              aiAutoReply ? 'bg-[#1D9BF0] text-white' : 'bg-[#ECEAE3] text-[#0A0A0A]'
+            }`}
+          >
+            {aiAutoReply ? 'ON' : 'OFF'}
+          </button>
+        </div>
+      </section>
+
+      {/* Real-time 2-Source Update Checker (ADMIN ONLY) */}
       <UpdateCheckerBar
         authHeader={authHeader}
         isAdmin={true}
@@ -353,14 +665,14 @@ export function AdminDashboardView({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold text-[#FF6B6B]">
               <KeyRound className="w-4 h-4" />
-              <span>KONEKSI 1 JALUR · NEXADEV API KEY</span>
+              <span>KONEKSI 1 JALUR · 1 API KEY UNTUK SEMUA USER</span>
             </div>
             <h2 className="font-display text-xl sm:text-2xl text-[#FAF8F3]">
               Hubungkan api.nexadev.my.id/home
             </h2>
             <p className="text-xs text-[#DCDAD2] leading-relaxed max-w-2xl">
-              API Key disimpan aman di server/database (tidak pernah ditampilkan ke user biasa) dan otomatis dikirim ke seluruh{' '}
-              <strong className="text-white">{nexaConfig?.totalNeedKey ?? 20} endpoint ber-key</strong>.
+              Cukup 1 API Key milik Admin untuk seluruh{' '}
+              <strong className="text-white">{nexaConfig?.totalNeedKey ?? 20} endpoint ber-key</strong>. Key tidak pernah ditampilkan ke user. Jika Admin mengganti key di sini, semua request user otomatis ikut memakai key terbaru.
             </p>
           </div>
           <a
@@ -388,7 +700,12 @@ export function AdminDashboardView({
             </span>
           )}
           <span className="text-[#DCDAD2]">
-            Sumber: {nexaConfig?.source === 'database' ? 'Database Server' : nexaConfig?.source === 'env' ? 'Env NEXA_API_KEY' : 'Belum diatur'}
+            Sumber:{' '}
+            {nexaConfig?.source === 'database'
+              ? 'Database Server'
+              : nexaConfig?.source === 'env'
+              ? 'Env NEXA_API_KEY'
+              : 'Belum diatur'}
           </span>
         </div>
 
@@ -425,35 +742,148 @@ export function AdminDashboardView({
       {stats && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { label: 'Total User Terdaftar', value: String(stats.totalUsers), color: 'text-[#0A0A0A]' },
-            { label: 'User Online Sekarang', value: String(stats.onlineUsers), color: 'text-[#0F7B53]' },
+            {
+              label: 'User Terdaftar / Online',
+              value: String(stats.totalUsers),
+              sub: `${stats.activeTabUsers ?? 0} tab aktif saat ini`,
+              color: 'text-[#0F7B53]',
+            },
+            {
+              label: 'TopUp Pending SeaBank',
+              value: String(pendingOrdersCount),
+              sub: 'Perlu konfirmasi manual',
+              color: pendingOrdersCount > 0 ? 'text-[#D61F26]' : 'text-[#0A0A0A]',
+            },
             {
               label: 'Chat Belum Dibaca',
               value: String(stats.unreadAdminChats),
+              sub: 'Pesan masuk dari user',
               color: stats.unreadAdminChats > 0 ? 'text-[#D61F26]' : 'text-[#0A0A0A]',
             },
             {
-              label: 'Total Endpoint / Snippet',
-              value: `${nexaConfig?.totalEndpoints ?? 145}/${nexaConfig?.totalSnippets ?? 28}`,
+              label: 'Total Limit Beredar',
+              value: Number(stats.totalUserLimitsDistributed ?? 0).toLocaleString('id-ID'),
+              sub: `${Number(stats.totalUserLimitsUsed ?? 0).toLocaleString('id-ID')} sudah terpakai`,
               color: 'text-[#0A0A0A]',
             },
           ].map((item) => (
             <div key={item.label} className="manga-panel p-5 flex flex-col justify-between gap-1.5">
-              <span className="font-mono text-[11px] font-bold text-[#52504A]">{item.label}</span>
+              <span className="font-mono text-[10px] font-bold text-[#52504A] uppercase">{item.label}</span>
               <span className={`font-mono text-2xl sm:text-3xl font-bold tabular-nums ${item.color}`}>
                 {item.value}
               </span>
+              <span className="font-mono text-[10px] text-[#52504A]">{item.sub}</span>
             </div>
           ))}
         </section>
       )}
+
+      {/* Pending & History Manual SeaBank TopUp Orders */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-display text-2xl text-[#0A0A0A]">
+            <Coins className="w-5 h-5 text-[#D61F26]" />
+            <span>Konfirmasi TopUp SeaBank ({pendingOrdersCount} Pending)</span>
+          </div>
+        </div>
+
+        <div className="manga-panel overflow-hidden">
+          {topupOrders.length === 0 ? (
+            <div className="p-8 text-center text-xs font-mono text-[#52504A]">
+              Belum ada pengajuan TopUp Limit dari user.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-[#0A0A0A] text-[#FAF8F3] font-mono border-b-2 border-[#0A0A0A]">
+                  <tr>
+                    <th className="py-3 px-4 text-left font-bold">USER &amp; PENGIRIM</th>
+                    <th className="py-3 px-4 text-left font-bold">PAKET</th>
+                    <th className="py-3 px-4 text-left font-bold">HARGA</th>
+                    <th className="py-3 px-4 text-left font-bold">STATUS</th>
+                    <th className="py-3 px-4 text-right font-bold">AKSI</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#0A0A0A]/15 bg-[#FFFFFF]">
+                  {topupOrders.map((order) => {
+                    const busy = processingOrderId === order.id;
+                    return (
+                      <tr key={order.id} className="hover:bg-[#FAF8F3]">
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="font-bold text-[#0A0A0A]">{order.name}</div>
+                          <div className="font-mono text-[11px] text-[#52504A]">{order.email}</div>
+                          <div className="font-mono text-[10px] text-[#0F7B53] font-bold">
+                            Pengirim: {order.senderName || '—'}
+                            {order.note ? ` · ${order.note}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="font-display text-sm text-[#0A0A0A]">{order.packageName}</div>
+                          <div className="font-mono text-[11px] font-bold text-[#D61F26]">
+                            +{order.limitAmount.toLocaleString('id-ID')} Limit
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-[#0A0A0A]">
+                          Rp {order.priceIdr.toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap font-mono text-[10px] font-bold uppercase">
+                          <span
+                            className={`px-2 py-1 border-2 border-[#0A0A0A] ${
+                              order.status === 'approved'
+                                ? 'bg-[#0F7B53] text-white'
+                                : order.status === 'rejected'
+                                ? 'bg-[#D61F26] text-white'
+                                : 'bg-[#FFF3CD] text-[#0A0A0A]'
+                            }`}
+                          >
+                            {order.status === 'approved'
+                              ? 'DISETUJUI'
+                              : order.status === 'rejected'
+                              ? 'DITOLAK'
+                              : 'PENDING'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {order.status === 'pending' ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleProcessTopUp(order, 'approve')}
+                                className="px-3 py-1.5 bg-[#0F7B53] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                              >
+                                {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                                <span>Setujui</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleProcessTopUp(order, 'reject')}
+                                className="px-3 py-1.5 bg-[#FFFFFF] text-[#D61F26] border-2 border-[#0A0A0A] font-mono text-[10px] font-bold hover:bg-[#D61F26] hover:text-white cursor-pointer disabled:opacity-60"
+                              >
+                                Tolak
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="font-mono text-[10px] text-[#52504A]">Selesai</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* User Management Table */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 font-display text-2xl text-[#0A0A0A]">
             <Users className="w-5 h-5 text-[#D61F26]" />
-            <span>Daftar User Terdaftar ({filteredUsers.length})</span>
+            <span>Daftar User &amp; Kelola Limit ({filteredUsers.length})</span>
           </div>
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-[#0A0A0A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -473,8 +903,8 @@ export function AdminDashboardView({
               <thead className="bg-[#0A0A0A] text-[#FAF8F3] font-mono border-b-2 border-[#0A0A0A]">
                 <tr>
                   <th className="py-3 px-4 text-left font-bold">USER &amp; EMAIL</th>
-                  <th className="py-3 px-4 text-left font-bold">AUTH / SANDI</th>
-                  <th className="py-3 px-4 text-left font-bold">TOTAL REQUEST</th>
+                  <th className="py-3 px-4 text-left font-bold">SISA LIMIT</th>
+                  <th className="py-3 px-4 text-left font-bold">REQUEST / DIPAKAI</th>
                   <th className="py-3 px-4 text-left font-bold">SALURAN</th>
                   <th className="py-3 px-4 text-right font-bold">AKSI</th>
                 </tr>
@@ -488,7 +918,7 @@ export function AdminDashboardView({
                           className={`w-2.5 h-2.5 rounded-full shrink-0 border border-[#0A0A0A] ${
                             u.online ? 'bg-[#19C37D]' : 'bg-[#DCDAD2]'
                           }`}
-                          title={u.online ? 'Sedang Online' : 'Offline'}
+                          title={u.online ? 'Tab aktif sekarang' : 'Terdaftar (Online counter tetap aktif)'}
                         />
                         <div>
                           <div className="font-bold text-[#0A0A0A] flex items-center gap-1.5">
@@ -503,15 +933,17 @@ export function AdminDashboardView({
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-[#35332E]">
-                      {u.passwordStatus === 'protected'
-                        ? 'Terenkripsi (scrypt)'
-                        : u.passwordStatus === 'google'
-                        ? 'Google OAuth'
-                        : 'Belum Diset'}
+                    <td className="py-3 px-4 whitespace-nowrap font-mono font-bold tabular-nums">
+                      {u.isAdmin ? (
+                        <span className="text-[#0F7B53]">∞ UNLIMITED</span>
+                      ) : (
+                        <span className={u.limitBalance > 0 ? 'text-[#0A0A0A]' : 'text-[#D61F26]'}>
+                          {u.limitBalance.toLocaleString('id-ID')}
+                        </span>
+                      )}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap font-mono font-bold tabular-nums text-[#0A0A0A]">
-                      {u.totalRequests.toLocaleString('id-ID')}
+                    <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-[#35332E] tabular-nums">
+                      {u.totalRequests.toLocaleString('id-ID')} req · {u.totalLimitUsed.toLocaleString('id-ID')} pakai
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] font-bold">
                       <span className={u.channelJoined ? 'text-[#0F7B53]' : 'text-[#D61F26]'}>
@@ -520,6 +952,21 @@ export function AdminDashboardView({
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        {!u.isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLimitTarget(u);
+                              setLimitAction('add');
+                              setLimitAmount('3000');
+                            }}
+                            className="px-2.5 py-1.5 bg-[#0F7B53] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+                            title="Tambah / Kurangi / Reset Limit"
+                          >
+                            <Coins className="w-3 h-3" />
+                            <span>Limit</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -546,7 +993,7 @@ export function AdminDashboardView({
                             type="button"
                             onClick={() => setDeleteTargetEmail(u.email)}
                             className="p-1.5 bg-[#FFFFFF] text-[#D61F26] border-2 border-[#0A0A0A] hover:bg-[#D61F26] hover:text-white cursor-pointer"
-                            title="Hapus Akun User"
+                            title="Hapus Akun User Permanen"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -560,6 +1007,175 @@ export function AdminDashboardView({
           </div>
         </div>
       </section>
+
+      {/* Global Notification Manager (ONLY Admin can delete notifications across ALL users) */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-display text-2xl text-[#0A0A0A]">
+            <Bell className="w-5 h-5 text-[#D61F26]" />
+            <span>Kelola Notifikasi Global ({recentNotifications.length})</span>
+          </div>
+          {recentNotifications.length > 0 && (
+            <button
+              type="button"
+              disabled={clearingAllNotifs}
+              onClick={handleClearAllNotificationsGlobal}
+              className="manga-btn-crimson px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 self-start sm:self-center"
+            >
+              {clearingAllNotifs ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+              <span>Hapus Semua Notifikasi Global</span>
+            </button>
+          )}
+        </div>
+
+        <div className="manga-panel overflow-hidden">
+          {recentNotifications.length === 0 ? (
+            <div className="p-8 text-center text-xs font-mono text-[#52504A]">
+              Tidak ada notifikasi aktif. Broadcast pengumuman akan muncul di sini.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[#0A0A0A]/15 bg-[#FFFFFF]">
+              {recentNotifications.map((n) => {
+                const isBroadcast = n.id.startsWith('ntf_bc_');
+                const busy = deletingNotifId === n.id;
+                return (
+                  <li
+                    key={n.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF8F3]"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm text-[#0A0A0A]">{n.title}</span>
+                        <span
+                          className={`px-1.5 py-0.5 border border-[#0A0A0A] font-mono text-[9px] font-bold uppercase ${
+                            isBroadcast ? 'bg-[#D61F26] text-white' : 'bg-[#ECEAE3] text-[#0A0A0A]'
+                          }`}
+                        >
+                          {isBroadcast ? 'BROADCAST SEMUA USER' : n.recipient}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#35332E] leading-relaxed">{n.body}</p>
+                      <div className="font-mono text-[10px] text-[#52504A]">
+                        {new Date(n.createdAt).toLocaleString('id-ID')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleDeleteNotificationGlobal(n.id)}
+                      className="px-3 py-1.5 bg-[#FFFFFF] text-[#D61F26] border-2 border-[#0A0A0A] hover:bg-[#D61F26] hover:text-white font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 self-start sm:self-center disabled:opacity-60"
+                    >
+                      {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                      <span>{isBroadcast ? 'Hapus Semua User' : 'Hapus'}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* Limit Editor Modal */}
+      {limitTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLimitTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md manga-panel bg-[#FAF8F3] overflow-hidden"
+          >
+            <div className="bg-[#0A0A0A] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="font-display text-base">Kelola Limit User</div>
+              <button
+                type="button"
+                onClick={() => setLimitTarget(null)}
+                className="p-1 text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateUserLimit} className="p-5 space-y-4">
+              <div className="bg-[#FFFFFF] border-2 border-[#0A0A0A] p-3 text-xs space-y-1">
+                <div className="font-bold text-[#0A0A0A]">{limitTarget.name}</div>
+                <div className="font-mono text-[11px] text-[#52504A]">{limitTarget.email}</div>
+                <div className="font-mono text-[11px] font-bold text-[#0F7B53]">
+                  Sisa Limit Saat Ini: {limitTarget.limitBalance.toLocaleString('id-ID')}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'add', label: 'Tambah Limit', icon: Plus },
+                    { id: 'subtract', label: 'Kurangi Limit', icon: Minus },
+                    { id: 'set', label: 'Atur Jumlah', icon: Save },
+                    { id: 'reset', label: 'Reset ke 0', icon: RotateCcw },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = limitAction === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setLimitAction(opt.id)}
+                      className={`px-3 py-2 text-xs font-bold border-2 border-[#0A0A0A] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                        active ? 'bg-[#D61F26] text-white' : 'bg-[#FFFFFF] text-[#0A0A0A]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {limitAction !== 'reset' && (
+                <div className="space-y-2">
+                  <label className="block font-mono text-[11px] font-bold text-[#0A0A0A]">
+                    Jumlah Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={limitAmount}
+                    onChange={(e) => setLimitAmount(e.target.value)}
+                    className="manga-input w-full px-3 py-2 font-mono text-sm font-bold"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {['100', '1000', '3000', '5000', '10000'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setLimitAmount(preset)}
+                        className="px-2.5 py-1 bg-[#FFFFFF] border-2 border-[#0A0A0A] font-mono text-[10px] font-bold hover:bg-[#ECEAE3] cursor-pointer"
+                      >
+                        {Number(preset).toLocaleString('id-ID')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={savingLimit}
+                className="w-full manga-btn-ink py-2.5 text-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {savingLimit ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>
+                  {limitAction === 'reset' ? 'Konfirmasi Reset Limit ke 0' : 'Simpan Perubahan Limit'}
+                </span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Send Notification Modal */}
       {notifOpen && (
@@ -639,7 +1255,7 @@ export function AdminDashboardView({
           >
             <div className="font-display text-lg text-[#D61F26]">Hapus Akun Permanen?</div>
             <p className="text-xs text-[#35332E] leading-relaxed">
-              Akun <strong>{deleteTargetEmail}</strong> beserta seluruh datanya akan dihapus permanen.
+              Akun <strong>{deleteTargetEmail}</strong> beserta seluruh datanya akan dihapus permanen. Jumlah Online real-time akan otomatis berkurang.
             </p>
             <div className="flex items-center justify-end gap-2">
               <button

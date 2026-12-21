@@ -124,19 +124,15 @@ export function AboutDeveloperSection({
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
-                  <h1 className="font-display text-2xl sm:text-4xl text-[#0A0A0A] leading-tight">
-                    {DEVELOPER.name}
-                  </h1>
-                  <BlueVerifiedBadge size="lg" />
-                </div>
+                <h1 className="font-display text-2xl sm:text-4xl text-[#0A0A0A] leading-tight">
+                  {DEVELOPER.name}
+                </h1>
                 <div className="flex items-center justify-center sm:justify-start gap-1.5 font-mono text-xs sm:text-sm font-bold text-[#1D9BF0]">
                   <span>{DEVELOPER.telegramHandle}</span>
                   <BlueVerifiedBadge size="sm" />
-                  <span className="text-[#52504A] font-medium">· {DEVELOPER.location}</span>
                 </div>
                 <p className="text-xs sm:text-sm text-[#35332E] font-semibold">
-                  {DEVELOPER.role} &amp; Founder GalaxyHub Tools &amp; API
+                  {DEVELOPER.role} &amp; Founder GalaxyHub · {DEVELOPER.location}
                 </p>
               </div>
             </div>
@@ -148,7 +144,7 @@ export function AboutDeveloperSection({
                 rel="noopener noreferrer"
                 className="manga-btn-crimson px-5 py-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap"
               >
-                <span>Hubungi Telegram</span>
+                <span>Telegram 24 Jam</span>
                 <ArrowUpRight className="w-4 h-4" />
               </a>
               <a

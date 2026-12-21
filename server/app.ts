@@ -15,6 +15,8 @@ import { NEXA_BASELINE_SNIPPETS, type NexaSnippetItem } from '../src/data/nexaSn
 import { isJwtFormat, verifyFirebaseIdTokenLocally } from '../src/lib/firebase-admin.ts';
 import { isSqlConfigured } from '../src/db/index.ts';
 import {
+  deleteAllDbNotifications,
+  deleteDbNotificationById,
   deleteDbUserByEmail,
   getAppSetting,
   insertDbChatMessage,
@@ -27,6 +29,9 @@ import {
   setAppSetting,
   upsertDbUser,
 } from '../src/db/users.ts';
+import { generateWebsiteAiReply } from './aiReply.ts';
+import { syncCatalogToSourceAndGitHub } from './githubSync.ts';
+import { TOPUP_PACKAGES } from '../src/data/topupPackages.ts';
 
 export interface SessionUser {
   id: string;
@@ -44,6 +49,8 @@ export interface SessionUser {
   createdAt: string;
   totalRequests: number;
   globalKeyReady?: boolean;
+  adminOnline24h?: boolean;
+  aiAutoReplyEnabled?: boolean;
 }
 
 interface StoredAccount extends SessionUser {
@@ -56,13 +63,31 @@ interface GlobalConfig {
   upstreamLimitTotal: number;
   upstreamLimitUsed: number;
   defaultSignupLimit: number;
+  adminOnline24h: boolean;
+  aiAutoReplyEnabled: boolean;
   updatedAt: string;
+}
+
+interface TopUpOrder {
+  id: string;
+  email: string;
+  name: string;
+  packageId: 'plus' | 'pro' | 'max';
+  packageName: string;
+  limitAmount: number;
+  priceIdr: number;
+  paymentMethod: 'seabank';
+  senderName: string;
+  note: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  processedAt?: string;
 }
 
 interface ChatMessage {
   id: string;
   threadEmail: string; // lowercase email of the non-admin user
-  senderRole: 'admin' | 'user';
+  senderRole: 'admin' | 'user' | 'ai';
   senderEmail: string;
   senderName: string;
   text: string;
@@ -108,6 +133,7 @@ interface PersistedDbSnapshot {
   globalConfig?: GlobalConfig;
   chatMessages?: ChatMessage[];
   notifications?: AppNotification[];
+  topupOrders?: TopUpOrder[];
 }
 
 // Runtime secrets (falls back to cryptographically strong ephemeral memory key)
@@ -188,12 +214,17 @@ function markUserOffline(email: string): void {
   if (acc) acc.lastSeenAt = 0;
 }
 
-function getPresenceSnapshot(): { onlineCount: number; totalRegistered: number; updatedAt: number } {
+function getPresenceSnapshot(): {
+  onlineCount: number;
+  totalRegistered: number;
+  activeTabCount: number;
+  updatedAt: number;
+} {
   const now = Date.now();
-  let onlineCount = 0;
+  let activeTabCount = 0;
   for (const [email, lastSeen] of onlinePresenceByEmail.entries()) {
     if (now - lastSeen <= ONLINE_WINDOW_MS && accountsByEmail.has(email)) {
-      onlineCount += 1;
+      activeTabCount += 1;
     } else if (now - lastSeen > ONLINE_WINDOW_MS) {
       onlinePresenceByEmail.delete(email);
     }
@@ -202,21 +233,60 @@ function getPresenceSnapshot(): { onlineCount: number; totalRegistered: number; 
   for (const acc of accountsByEmail.values()) {
     if (acc.emailVerified) totalRegistered += 1;
   }
-  return { onlineCount, totalRegistered, updatedAt: now };
+  // Per owner spec: online counter reflects total active registered users and only decreases when an account is permanently deleted.
+  return {
+    onlineCount: totalRegistered,
+    totalRegistered,
+    activeTabCount,
+    updatedAt: now,
+  };
 }
 
 let persistTimer: NodeJS.Timeout | null = null;
 
-// Global shared config, chat messages, and notifications (persisted atomically)
+// Global shared config, chat messages, notifications, and TopUp orders (persisted atomically)
 const globalConfig: GlobalConfig = {
   globalApiKey: (process.env.NEXA_API_KEY || '').trim(),
   upstreamLimitTotal: 10000,
   upstreamLimitUsed: 0,
   defaultSignupLimit: 50,
+  adminOnline24h: true,
+  aiAutoReplyEnabled: true,
   updatedAt: new Date().toISOString(),
 };
 const chatMessages: ChatMessage[] = [];
 const notifications: AppNotification[] = [];
+const topupOrders: TopUpOrder[] = [];
+
+function persistLimitsToDb(): void {
+  if (!isSqlConfigured()) return;
+  const map: Record<string, { limitBalance: number; totalLimitUsed: number }> = {};
+  for (const acc of accountsByEmail.values()) {
+    if (!isAdminEmail(acc.email)) {
+      map[acc.email.toLowerCase()] = {
+        limitBalance: Math.max(0, Math.floor(acc.limitBalance ?? 0)),
+        totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
+      };
+    }
+  }
+  void setAppSetting('user_limits_map', JSON.stringify(map)).catch(() => {});
+}
+
+function persistOrdersToDb(): void {
+  if (!isSqlConfigured()) return;
+  void setAppSetting('topup_orders', JSON.stringify(topupOrders.slice(-300))).catch(() => {});
+}
+
+function persistAdminLiveConfigToDb(): void {
+  if (!isSqlConfigured()) return;
+  void setAppSetting(
+    'admin_live_config',
+    JSON.stringify({
+      adminOnline24h: globalConfig.adminOnline24h,
+      aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
+    })
+  ).catch(() => {});
+}
 
 function getEffectiveGlobalApiKey(): string {
   return (globalConfig.globalApiKey || process.env.NEXA_API_KEY || '').trim();
@@ -226,10 +296,11 @@ function addNotification(
   recipient: string,
   title: string,
   body: string,
-  type: AppNotification['type']
+  type: AppNotification['type'],
+  customId?: string
 ): AppNotification {
   const notif: AppNotification = {
-    id: `ntf_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+    id: customId || `ntf_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
     recipient: recipient === 'admin' ? 'admin' : recipient.trim().toLowerCase(),
     title: title.slice(0, 120),
     body: body.slice(0, 500),
@@ -248,7 +319,7 @@ function addNotification(
 
 function addChatMessage(
   threadEmail: string,
-  senderRole: 'admin' | 'user',
+  senderRole: 'admin' | 'user' | 'ai',
   senderEmail: string,
   senderName: string,
   text: string
@@ -259,9 +330,9 @@ function addChatMessage(
     senderRole,
     senderEmail: senderEmail.trim().toLowerCase(),
     senderName: senderName.slice(0, 64),
-    text: text.trim().slice(0, 1000),
+    text: text.trim().slice(0, 1600),
     createdAt: new Date().toISOString(),
-    readByAdmin: senderRole === 'admin',
+    readByAdmin: senderRole === 'admin' || senderRole === 'ai',
     readByUser: senderRole === 'user',
   };
   chatMessages.push(msg);
@@ -297,6 +368,12 @@ function loadStoreFromDisk(): void {
       if (Number.isFinite(gc.defaultSignupLimit) && gc.defaultSignupLimit >= 0) {
         globalConfig.defaultSignupLimit = Math.floor(gc.defaultSignupLimit);
       }
+      if (typeof gc.adminOnline24h === 'boolean') {
+        globalConfig.adminOnline24h = gc.adminOnline24h;
+      }
+      if (typeof gc.aiAutoReplyEnabled === 'boolean') {
+        globalConfig.aiAutoReplyEnabled = gc.aiAutoReplyEnabled;
+      }
       if (typeof gc.updatedAt === 'string') {
         globalConfig.updatedAt = gc.updatedAt;
       }
@@ -306,6 +383,9 @@ function loadStoreFromDisk(): void {
     }
     if (Array.isArray(parsed.notifications)) {
       notifications.splice(0, notifications.length, ...parsed.notifications.slice(-600));
+    }
+    if (Array.isArray(parsed.topupOrders)) {
+      topupOrders.splice(0, topupOrders.length, ...parsed.topupOrders.slice(-300));
     }
     if (Array.isArray(parsed.accounts)) {
       for (const acc of parsed.accounts) {
@@ -364,6 +444,7 @@ function flushStoreSync(): void {
       globalConfig,
       chatMessages: chatMessages.slice(-600),
       notifications: notifications.slice(-600),
+      topupOrders: topupOrders.slice(-300),
     };
     const tmpPath = `${STORE_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
@@ -394,7 +475,19 @@ async function ensureDbHydrated(): Promise<void> {
   if (dbHydrationPromise) return dbHydrationPromise;
   dbHydrationPromise = (async () => {
     try {
-      const [dbUsers, dbChats, dbNotifs, adminHash, dbGlobalKey, dbEndpointsRaw, dbSnippetsRaw, dbLastSync] = await Promise.all([
+      const [
+        dbUsers,
+        dbChats,
+        dbNotifs,
+        adminHash,
+        dbGlobalKey,
+        dbEndpointsRaw,
+        dbSnippetsRaw,
+        dbLastSync,
+        dbLimitsRaw,
+        dbOrdersRaw,
+        dbLiveCfgRaw,
+      ] = await Promise.all([
         listDbUsers(),
         listDbChatMessages(),
         listDbNotifications(),
@@ -403,7 +496,58 @@ async function ensureDbHydrated(): Promise<void> {
         getAppSetting('synced_nexa_endpoints'),
         getAppSetting('synced_nexa_snippets'),
         getAppSetting('last_catalog_sync_at'),
+        getAppSetting('user_limits_map'),
+        getAppSetting('topup_orders'),
+        getAppSetting('admin_live_config'),
       ]);
+
+      let limitsMap: Record<string, { limitBalance: number; totalLimitUsed: number }> = {};
+      if (dbLimitsRaw) {
+        try {
+          const parsed = JSON.parse(dbLimitsRaw) as Record<
+            string,
+            { limitBalance?: number; totalLimitUsed?: number }
+          >;
+          if (parsed && typeof parsed === 'object') {
+            for (const [k, v] of Object.entries(parsed)) {
+              if (v && typeof v === 'object') {
+                limitsMap[k.toLowerCase()] = {
+                  limitBalance: Math.max(0, Math.floor(Number(v.limitBalance ?? 0))),
+                  totalLimitUsed: Math.max(0, Math.floor(Number(v.totalLimitUsed ?? 0))),
+                };
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed limits map
+        }
+      }
+      if (dbOrdersRaw) {
+        try {
+          const parsed = JSON.parse(dbOrdersRaw) as TopUpOrder[];
+          if (Array.isArray(parsed)) {
+            topupOrders.splice(0, topupOrders.length, ...parsed.slice(-300));
+          }
+        } catch {
+          // Ignore malformed orders snapshot
+        }
+      }
+      if (dbLiveCfgRaw) {
+        try {
+          const parsed = JSON.parse(dbLiveCfgRaw) as {
+            adminOnline24h?: boolean;
+            aiAutoReplyEnabled?: boolean;
+          };
+          if (typeof parsed.adminOnline24h === 'boolean') {
+            globalConfig.adminOnline24h = parsed.adminOnline24h;
+          }
+          if (typeof parsed.aiAutoReplyEnabled === 'boolean') {
+            globalConfig.aiAutoReplyEnabled = parsed.aiAutoReplyEnabled;
+          }
+        } catch {
+          // Ignore malformed live config
+        }
+      }
 
       if (adminHash) {
         claimedAdminPasswordHash = adminHash;
@@ -450,6 +594,8 @@ async function ensureDbHydrated(): Promise<void> {
       for (const row of dbUsers) {
         const email = row.email.trim().toLowerCase();
         const admin = isAdminEmail(email);
+        const existingLocal = accountsByEmail.get(email);
+        const lim = limitsMap[email];
         const hydrated: StoredAccount = {
           id: row.userId,
           email,
@@ -461,8 +607,20 @@ async function ensureDbHydrated(): Promise<void> {
           apiKey: row.apiKey,
           nexaApiKey: '',
           channelJoined: admin ? true : Boolean(row.channelJoined),
-          limitBalance: admin ? 999999 : 0,
-          totalLimitUsed: 0,
+          limitBalance: admin
+            ? 999999
+            : lim
+            ? lim.limitBalance
+            : existingLocal
+            ? existingLocal.limitBalance
+            : globalConfig.defaultSignupLimit,
+          totalLimitUsed: admin
+            ? 0
+            : lim
+            ? lim.totalLimitUsed
+            : existingLocal
+            ? existingLocal.totalLimitUsed
+            : 0,
           createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
           totalRequests: Number(row.totalRequests || 0),
           passwordHash: row.passwordHash || undefined,
@@ -484,7 +642,12 @@ async function ensureDbHydrated(): Promise<void> {
           ...dbChats.slice(-600).map((m) => ({
             id: m.id,
             threadEmail: m.threadEmail,
-            senderRole: m.senderRole === 'admin' ? ('admin' as const) : ('user' as const),
+            senderRole:
+              m.senderRole === 'admin'
+                ? ('admin' as const)
+                : m.senderRole === 'ai'
+                ? ('ai' as const)
+                : ('user' as const),
             senderEmail: m.senderEmail,
             senderName: m.senderName,
             text: m.text,
@@ -948,6 +1111,8 @@ function publicAccount(acc: StoredAccount): SessionUser {
     createdAt: acc.createdAt,
     totalRequests: acc.totalRequests,
     globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
+    adminOnline24h: globalConfig.adminOnline24h,
+    aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
   };
 }
 
@@ -1076,8 +1241,10 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
     const queryApiKey = typeof req.query.apikey === 'string' ? req.query.apikey.trim() : '';
     const headerApiKey = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '';
     const providedApiKey = headerApiKey || queryApiKey;
-    if (providedApiKey && providedApiKey.startsWith('glx_') && !revokedApiKeys.has(providedApiKey)) {
-      const mappedEmail = apiKeysToEmail.get(providedApiKey) || verifySignedApiKey(providedApiKey);
+    if (providedApiKey && providedApiKey.length >= 8 && !revokedApiKeys.has(providedApiKey)) {
+      const mappedEmail =
+        apiKeysToEmail.get(providedApiKey) ||
+        (providedApiKey.startsWith('glx_') ? verifySignedApiKey(providedApiKey) : null);
       if (mappedEmail) {
         const existingAcc = accountsByEmail.get(mappedEmail);
         if (existingAcc && existingAcc.emailVerified) {
@@ -1207,9 +1374,20 @@ export function createApp() {
       totalSnippets: dynamicSnippets.length,
       totalCategories: dynamicFolders.length,
       globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
+      adminOnline24h: globalConfig.adminOnline24h,
+      aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
       adminEmail: getAdminEmail(),
       adminPasswordConfigured: envAdminSet || Boolean(claimedAdminPasswordHash),
       databaseConnected: isSqlConfigured(),
+    });
+  });
+
+  // Real-time Admin Online 24H & AI Auto-Reply status
+  app.get('/api/status/admin-live', (_req, res) => {
+    res.json({
+      ok: true,
+      adminOnline24h: globalConfig.adminOnline24h,
+      aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
     });
   });
 
@@ -1786,6 +1964,41 @@ export function createApp() {
     res.json({ ok: true, user: publicAccount(acc) });
   });
 
+  // Customize personal GalaxyHub Bot API key (freely changeable by user, unique per account)
+  app.post('/api/auth/custom-key', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const raw = typeof req.body?.customKey === 'string' ? req.body.customKey.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(raw)) {
+      res.status(400).json({
+        error: 'API Key pribadi harus 8–64 karakter dan hanya boleh huruf, angka, tanda strip (-), atau underscore (_).',
+      });
+      return;
+    }
+    const existingOwner = apiKeysToEmail.get(raw);
+    const myEmail = req.authedUser.email.toLowerCase();
+    if (existingOwner && existingOwner !== myEmail) {
+      res.status(409).json({
+        error: 'API Key tersebut sudah digunakan pengguna lain. Silakan pilih kombinasi lain.',
+      });
+      return;
+    }
+    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
+    if (acc.apiKey && acc.apiKey !== raw) {
+      apiKeysToEmail.delete(acc.apiKey);
+      revokedApiKeys.add(acc.apiKey);
+    }
+    revokedApiKeys.delete(raw);
+    acc.apiKey = raw;
+    apiKeysToEmail.set(raw, myEmail);
+    flushStoreSync();
+    syncAccountToDb(acc);
+    persistAccountToVault(req, res, acc);
+    res.json({ ok: true, user: publicAccount(acc), message: 'API Key bot pribadi berhasil diubah!' });
+  });
+
   // Permanently delete account down to the root ("Hapus Akun Permanen")
   app.delete('/api/auth/account', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
@@ -1804,6 +2017,7 @@ export function createApp() {
       revokedApiKeys.add(acc.apiKey);
       apiKeysToEmail.delete(acc.apiKey);
       accountsByEmail.delete(email);
+      persistLimitsToDb();
     }
     otpByEmail.delete(email);
     flushStoreSync();
@@ -1866,7 +2080,23 @@ export function createApp() {
       }
 
       const probeMode = req.query.probe === '1';
+      const rawMode = req.query.raw === '1';
       const callingAcc = req.authedUser ? accountsByEmail.get(req.authedUser.email.toLowerCase()) : undefined;
+      const callerIsAdmin = Boolean(req.authedUser?.isAdmin);
+
+      // Enforce per-request limit for regular users (Admin is always Unlimited!)
+      if (!probeMode && !rawMode && callingAcc && !callerIsAdmin) {
+        const balance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0));
+        if (balance <= 0) {
+          res.status(402).json({
+            ok: false,
+            code: 'LIMIT_EXHAUSTED',
+            remainingLimit: 0,
+            error: 'Limit request Anda sudah habis (0). Silakan isi ulang di menu TopUp untuk melanjutkan.',
+          });
+          return;
+        }
+      }
 
       // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
       const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
@@ -1899,13 +2129,22 @@ export function createApp() {
         targetUrl.searchParams.set(keyParam, effectiveKey);
       }
 
-      const rawMode = req.query.raw === '1';
-
       // Fast response cache for identical safe JSON GET calls (30s TTL)
       const cacheKey = targetUrl.toString();
       if (!rawMode && !endpoint.needKey) {
         const cached = responseCache.get(cacheKey);
         if (cached && cached.expiresAt > Date.now()) {
+          let remainingLimit = callerIsAdmin ? 999999 : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+          if (!probeMode && callingAcc) {
+            callingAcc.totalRequests += 1;
+            if (!callerIsAdmin) {
+              callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
+              callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
+              remainingLimit = callingAcc.limitBalance;
+              persistLimitsToDb();
+            }
+            schedulePersist();
+          }
           res.json({
             ok: true,
             cached: true,
@@ -1913,6 +2152,7 @@ export function createApp() {
             name: endpoint.name,
             endpoint: endpoint.path,
             latencyMs: Date.now() - start,
+            remainingLimit,
             data: cached.data,
           });
           return;
@@ -1954,12 +2194,24 @@ export function createApp() {
           const val = targetUrl.searchParams.get(p.name);
           if (val) mediaParams.set(p.name, val);
         }
+        let remainingLimit = callerIsAdmin ? 999999 : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+        if (!probeMode && upstreamResp.ok && callingAcc) {
+          callingAcc.totalRequests += 1;
+          if (!callerIsAdmin) {
+            callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
+            callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
+            remainingLimit = callingAcc.limitBalance;
+            persistLimitsToDb();
+          }
+          schedulePersist();
+        }
         res.json({
           ok: upstreamResp.ok,
           id: endpoint.id,
           name: endpoint.name,
           endpoint: endpoint.path,
           latencyMs,
+          remainingLimit,
           media: {
             url: `/api/nexa/proxy?${mediaParams.toString()}`,
             contentType,
@@ -2050,9 +2302,16 @@ export function createApp() {
         responseCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 30_000 });
       }
 
-      // Record free request stats only (no quota deduction — 100% Free & Unlimited!)
+      // Record request stats & deduct 1 limit for non-admin users on successful execution
+      let remainingLimit = callerIsAdmin ? 999999 : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
       if (!probeMode && upstreamResp.ok && callingAcc) {
         callingAcc.totalRequests += 1;
+        if (!callerIsAdmin) {
+          callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
+          callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
+          remainingLimit = callingAcc.limitBalance;
+          persistLimitsToDb();
+        }
         schedulePersist();
       }
 
@@ -2063,6 +2322,7 @@ export function createApp() {
         endpoint: endpoint.path,
         upstreamStatus: upstreamResp.status,
         latencyMs,
+        remainingLimit,
         data: parsed,
       });
     } catch (err) {
@@ -2376,8 +2636,8 @@ export function createApp() {
     }
   });
 
-  // Real-time Check Update across BOTH sources (api.nexadev.my.id + code.nexadev.my.id/?view=snippets)
-  app.get('/api/updates/check', requireAuth, async (_req: AuthedRequest, res: Response) => {
+  // Real-time Check Update across BOTH sources (ADMIN ONLY)
+  app.get('/api/updates/check', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
     try {
       const [remoteEndpoints, remoteSnippets] = await Promise.all([
         fetchRemoteNexaEndpoints(),
@@ -2519,6 +2779,15 @@ export function createApp() {
         ]);
       }
 
+      const summary = `+${addedEp}ep/${updatedEp}upd +${addedSnip}sn/${updatedSnip}upd`;
+      const githubSync = await syncCatalogToSourceAndGitHub({
+        endpoints: dynamicEndpoints,
+        folders: dynamicFolders,
+        snippets: dynamicSnippets,
+        syncedAt: nowIso,
+        summary,
+      });
+
       res.json({
         ok: true,
         syncedAt: nowIso,
@@ -2531,6 +2800,7 @@ export function createApp() {
         folders: dynamicFolders,
         endpoints: dynamicEndpoints,
         snippets: dynamicSnippets,
+        githubSync,
       });
     } catch (err) {
       res.status(502).json({
@@ -2653,6 +2923,7 @@ export function createApp() {
       return;
     }
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const askAi = Boolean(req.body?.askAi);
     if (!text) {
       res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
       return;
@@ -2670,6 +2941,7 @@ export function createApp() {
     const senderRole: 'admin' | 'user' = req.authedUser.isAdmin ? 'admin' : 'user';
     const msg = addChatMessage(targetEmail, senderRole, req.authedUser.email, req.authedUser.name, text);
 
+    let aiReply: ChatMessage | null = null;
     if (senderRole === 'user') {
       addNotification(
         'admin',
@@ -2677,6 +2949,16 @@ export function createApp() {
         text.slice(0, 180),
         'chat'
       );
+      if (globalConfig.aiAutoReplyEnabled && (!globalConfig.adminOnline24h || askAi)) {
+        const replyText = generateWebsiteAiReply(text, globalConfig.adminOnline24h);
+        aiReply = addChatMessage(
+          targetEmail,
+          'ai',
+          'ai@galaxyhub.local',
+          'AI GalaxyHub',
+          replyText
+        );
+      }
     } else {
       addNotification(
         targetEmail,
@@ -2686,11 +2968,135 @@ export function createApp() {
       );
     }
     flushStoreSync();
-    res.json({ ok: true, message: msg });
+    res.json({ ok: true, message: msg, aiReply });
   });
 
   // =========================================================================
-  // NOTIFICATIONS (User + Admin Real-Time Inbox)
+  // TOPUP LIMIT PACKAGES & ORDERS (Manual SeaBank + QRIS Maintenance)
+  // =========================================================================
+  app.get('/api/topup/orders', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const list = req.authedUser.isAdmin
+      ? topupOrders.slice().reverse().slice(0, 100)
+      : topupOrders
+          .filter((o) => o.email === req.authedUser!.email.toLowerCase())
+          .slice()
+          .reverse()
+          .slice(0, 40);
+    res.json({ ok: true, orders: list, packages: TOPUP_PACKAGES });
+  });
+
+  app.post('/api/topup/orders', requireAuth, (req: AuthedRequest, res: Response) => {
+    if (!req.authedUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const packageId = String(req.body?.packageId || '').trim();
+    const senderName = typeof req.body?.senderName === 'string' ? req.body.senderName.trim().slice(0, 80) : '';
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+    const pkg = TOPUP_PACKAGES.find((p) => p.id === packageId);
+    if (!pkg) {
+      res.status(400).json({ error: 'Pilih paket TopUp yang valid (Plus, Pro, atau Max).' });
+      return;
+    }
+    if (!senderName) {
+      res.status(400).json({ error: 'Masukkan nama pemilik rekening pengirim agar Admin mudah memverifikasi.' });
+      return;
+    }
+    const order: TopUpOrder = {
+      id: `ord_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      email: req.authedUser.email.toLowerCase(),
+      name: req.authedUser.name,
+      packageId: pkg.id,
+      packageName: pkg.name,
+      limitAmount: pkg.limitAmount,
+      priceIdr: pkg.priceIdr,
+      paymentMethod: 'seabank',
+      senderName,
+      note,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    topupOrders.push(order);
+    if (topupOrders.length > 300) {
+      topupOrders.splice(0, topupOrders.length - 300);
+    }
+    persistOrdersToDb();
+    addNotification(
+      'admin',
+      `Konfirmasi TopUp ${pkg.name} (${pkg.priceLabel})`,
+      `${req.authedUser.name} (${req.authedUser.email}) transfer SeaBank a.n. ${senderName} untuk +${pkg.limitAmount.toLocaleString('id-ID')} Limit.`,
+      'purchase_request'
+    );
+    addNotification(
+      req.authedUser.email,
+      `Pesanan ${pkg.name} Diterima`,
+      `Konfirmasi transfer SeaBank a.n. ${senderName} sedang dicek Admin. Limit akan ditambahkan otomatis setelah diverifikasi.`,
+      'topup'
+    );
+    flushStoreSync();
+    res.status(201).json({ ok: true, order });
+  });
+
+  app.post('/api/admin/topup/:id/approve', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const orderId = String(req.params.id || '').trim();
+    const order = topupOrders.find((o) => o.id === orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Pesanan TopUp tidak ditemukan.' });
+      return;
+    }
+    if (order.status !== 'pending') {
+      res.status(400).json({ error: `Pesanan ini sudah diproses (${order.status}).` });
+      return;
+    }
+    order.status = 'approved';
+    order.processedAt = new Date().toISOString();
+    const userAcc = accountsByEmail.get(order.email);
+    if (userAcc && !isAdminEmail(userAcc.email)) {
+      userAcc.limitBalance = Math.max(0, Math.floor(userAcc.limitBalance ?? 0)) + order.limitAmount;
+    }
+    persistOrdersToDb();
+    persistLimitsToDb();
+    addNotification(
+      order.email,
+      `TopUp ${order.packageName} Disetujui!`,
+      `Selamat! +${order.limitAmount.toLocaleString('id-ID')} Limit berhasil ditambahkan ke akun Anda. Terima kasih sudah bertransaksi.`,
+      'topup'
+    );
+    flushStoreSync();
+    res.json({ ok: true, order, newBalance: userAcc?.limitBalance ?? null });
+  });
+
+  app.post('/api/admin/topup/:id/reject', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const orderId = String(req.params.id || '').trim();
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 160) : '';
+    const order = topupOrders.find((o) => o.id === orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Pesanan TopUp tidak ditemukan.' });
+      return;
+    }
+    if (order.status !== 'pending') {
+      res.status(400).json({ error: `Pesanan ini sudah diproses (${order.status}).` });
+      return;
+    }
+    order.status = 'rejected';
+    order.processedAt = new Date().toISOString();
+    persistOrdersToDb();
+    addNotification(
+      order.email,
+      `TopUp ${order.packageName} Ditolak`,
+      reason || 'Bukti transfer SeaBank belum sesuai. Silakan hubungi Admin via Live Chat atau Telegram @WahyuDevWeb.',
+      'system'
+    );
+    flushStoreSync();
+    res.json({ ok: true, order });
+  });
+
+  // =========================================================================
+  // NOTIFICATIONS (User + Admin Real-Time Inbox + Admin Global Delete)
   // =========================================================================
   app.get('/api/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
@@ -2732,6 +3138,54 @@ export function createApp() {
     res.json({ ok: true });
   });
 
+  // Admin-only: Delete a single notification (or full broadcast group) across ALL users & admin
+  app.delete('/api/admin/notifications/:id', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'ID notifikasi tidak valid.' });
+      return;
+    }
+    const bcMatch = targetId.match(/^(ntf_bc_[a-f0-9]+)_/);
+    const removedIds: string[] = [];
+    for (let i = notifications.length - 1; i >= 0; i -= 1) {
+      const item = notifications[i];
+      if (item.id === targetId || (bcMatch && item.id.startsWith(`${bcMatch[1]}_`))) {
+        removedIds.push(item.id);
+        notifications.splice(i, 1);
+      }
+    }
+    flushStoreSync();
+    await Promise.all(removedIds.map((id) => deleteDbNotificationById(id).catch(() => {})));
+    res.json({ ok: true, deletedCount: removedIds.length });
+  });
+
+  // Admin-only: Wipe ALL notifications globally across every user and admin
+  app.delete('/api/admin/notifications', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    const deletedCount = notifications.length;
+    notifications.splice(0, notifications.length);
+    flushStoreSync();
+    await deleteAllDbNotifications().catch(() => {});
+    res.json({ ok: true, deletedCount });
+  });
+
+  // Admin-only: Toggle Admin Online 24H & AI Auto-Reply status
+  app.post('/api/admin/live-status', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    if (typeof req.body?.adminOnline24h === 'boolean') {
+      globalConfig.adminOnline24h = req.body.adminOnline24h;
+    }
+    if (typeof req.body?.aiAutoReplyEnabled === 'boolean') {
+      globalConfig.aiAutoReplyEnabled = req.body.aiAutoReplyEnabled;
+    }
+    globalConfig.updatedAt = new Date().toISOString();
+    persistAdminLiveConfigToDb();
+    flushStoreSync();
+    res.json({
+      ok: true,
+      adminOnline24h: globalConfig.adminOnline24h,
+      aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
+    });
+  });
+
   // =========================================================================
   // ADMIN OWNER FULL CONTROL PANEL ROUTES
   // =========================================================================
@@ -2757,7 +3211,7 @@ export function createApp() {
           createdAt: u.createdAt,
         };
       })
-      .sort((a, b) => Number(b.online) - Number(a.online) || b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => Number(b.isAdmin) - Number(a.isAdmin) || b.createdAt.localeCompare(a.createdAt));
 
     const totalUserLimitsDistributed = users
       .filter((u) => !u.isAdmin)
@@ -2766,12 +3220,28 @@ export function createApp() {
     const effectiveKey = getEffectiveGlobalApiKey();
     const unreadAdminChats = chatMessages.filter((m) => !m.readByAdmin && m.senderRole === 'user').length;
     const unreadAdminNotifs = notifications.filter((n) => n.recipient === 'admin' && !n.read).length;
+    const pendingTopUps = topupOrders.filter((o) => o.status === 'pending').length;
+
+    // Group recent broadcasts for clean Admin notification deletion
+    const notifGroups = new Map<string, AppNotification>();
+    for (let i = notifications.length - 1; i >= 0; i -= 1) {
+      const n = notifications[i];
+      const bc = n.id.match(/^(ntf_bc_[a-f0-9]+)_/);
+      const gKey = bc ? bc[1] : n.id;
+      if (!notifGroups.has(gKey)) {
+        notifGroups.set(gKey, n);
+      }
+      if (notifGroups.size >= 40) break;
+    }
 
     res.json({
       ok: true,
       stats: {
         totalUsers: users.length,
-        onlineUsers: users.filter((u) => u.online).length,
+        onlineUsers: users.length,
+        activeTabUsers: users.filter((u) => u.online).length,
+        adminOnline24h: globalConfig.adminOnline24h,
+        aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
         upstreamLimitTotal: globalConfig.upstreamLimitTotal,
         upstreamLimitUsed: globalConfig.upstreamLimitUsed,
         upstreamLimitRemaining: Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed),
@@ -2779,14 +3249,62 @@ export function createApp() {
         totalUserLimitsUsed,
         defaultSignupLimit: globalConfig.defaultSignupLimit,
         globalKeyConfigured: Boolean(effectiveKey),
-        globalApiKey: effectiveKey,
         topupDashboardUrl: NEXA_DASHBOARD_URL,
         unreadAdminChats,
         unreadAdminNotifs,
+        pendingTopUps,
         updatedAt: globalConfig.updatedAt,
       },
       users,
+      topupOrders: topupOrders.slice().reverse().slice(0, 60),
+      recentNotifications: Array.from(notifGroups.values()),
     });
+  });
+
+  // Admin: Add / Subtract / Set / Reset User Limit
+  app.post('/api/admin/users/limit', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const action = String(req.body?.action || 'add').trim();
+    const rawAmount = Number(req.body?.amount ?? 0);
+    const amount = Number.isFinite(rawAmount) ? Math.max(0, Math.floor(rawAmount)) : 0;
+
+    if (!email || isAdminEmail(email)) {
+      res.status(400).json({ error: 'Pilih akun user biasa yang valid (akun Admin selalu Unlimited).' });
+      return;
+    }
+    const acc = accountsByEmail.get(email);
+    if (!acc) {
+      res.status(404).json({ error: 'Akun user tidak ditemukan.' });
+      return;
+    }
+
+    const prev = Math.max(0, Math.floor(acc.limitBalance ?? 0));
+    let next = prev;
+    if (action === 'add') next = prev + amount;
+    else if (action === 'subtract') next = Math.max(0, prev - amount);
+    else if (action === 'set') next = amount;
+    else if (action === 'reset') next = 0;
+    else {
+      res.status(400).json({ error: 'Aksi limit tidak valid.' });
+      return;
+    }
+
+    acc.limitBalance = next;
+    persistLimitsToDb();
+    flushStoreSync();
+
+    const deltaLabel =
+      action === 'reset'
+        ? 'Limit akun Anda telah di-reset menjadi 0 oleh Admin.'
+        : action === 'add'
+        ? `Admin menambahkan +${amount.toLocaleString('id-ID')} Limit. Saldo limit Anda sekarang ${next.toLocaleString('id-ID')}.`
+        : action === 'subtract'
+        ? `Admin mengurangi ${amount.toLocaleString('id-ID')} Limit. Saldo limit Anda sekarang ${next.toLocaleString('id-ID')}.`
+        : `Admin mengatur saldo Limit Anda menjadi ${next.toLocaleString('id-ID')}.`;
+    addNotification(email, 'Perubahan Saldo Limit', deltaLabel, 'topup');
+    flushStoreSync();
+
+    res.json({ ok: true, email, previousBalance: prev, limitBalance: next });
   });
 
   app.post('/api/admin/users/notify', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
@@ -2799,15 +3317,20 @@ export function createApp() {
       return;
     }
     if (target === 'all') {
+      const groupId = crypto.randomBytes(4).toString('hex');
       let sent = 0;
+      let idx = 0;
+      // Also send a copy to admin inbox so admin sees & can delete it for everyone cleanly
+      addNotification('admin', title, body, type, `ntf_bc_${groupId}_adm`);
       for (const acc of accountsByEmail.values()) {
         if (!isAdminEmail(acc.email)) {
-          addNotification(acc.email, title, body, type);
+          addNotification(acc.email, title, body, type, `ntf_bc_${groupId}_${idx}`);
           sent += 1;
+          idx += 1;
         }
       }
       flushStoreSync();
-      res.json({ ok: true, sent });
+      res.json({ ok: true, sent, groupId });
       return;
     }
     addNotification(target, title, body, type);
@@ -2830,6 +3353,7 @@ export function createApp() {
     revokedApiKeys.add(acc.apiKey);
     apiKeysToEmail.delete(acc.apiKey);
     accountsByEmail.delete(email);
+    persistLimitsToDb();
     otpByEmail.delete(email);
     flushStoreSync();
     await deleteDbUserByEmail(email).catch(() => {});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { motion, AnimatePresence, useScroll, useSpring } from 'framer-motion';
 import {
@@ -28,7 +28,6 @@ import {
   saveUserChannelJoined,
   setFavoriteTool,
   signOutFirebase,
-  testConnection,
   type ToolLogRecord,
 } from './firebase';
 import {
@@ -40,20 +39,41 @@ import {
   type ToolDef,
 } from './data/toolsCatalog';
 import { type NexaEndpointDef } from './data/nexaEndpoints';
-import { NEXA_BASELINE_SNIPPETS } from './data/nexaSnippets';
 import { ASSETS, DEVELOPER, SOCIAL_LINKS } from './data/developer';
 import { VideoBackground } from './components/VideoBackground';
 import { AuthGate, type AuthSessionUser } from './components/AuthGate';
-import { ChannelJoinGate } from './components/ChannelJoinGate';
-import { DeleteAccountModal } from './components/DeleteAccountModal';
-import { ToolRunnerModal } from './components/ToolRunnerModal';
-import { ApiDocsView } from './components/ApiDocsView';
-import { CodeSnippetsView } from './components/CodeSnippetsView';
-import { AboutDeveloperSection } from './components/AboutDeveloperSection';
-import { NotificationBell, type AppNotificationItem } from './components/NotificationBell';
-import { LiveChatDrawer } from './components/LiveChatDrawer';
-import { AdminDashboardView } from './components/AdminDashboardView';
-import { TopUpView } from './components/TopUpView';
+import { type AppNotificationItem } from './components/NotificationBell';
+
+const ChannelJoinGate = lazy(() =>
+  import('./components/ChannelJoinGate').then((m) => ({ default: m.ChannelJoinGate }))
+);
+const DeleteAccountModal = lazy(() =>
+  import('./components/DeleteAccountModal').then((m) => ({ default: m.DeleteAccountModal }))
+);
+const ToolRunnerModal = lazy(() =>
+  import('./components/ToolRunnerModal').then((m) => ({ default: m.ToolRunnerModal }))
+);
+const ApiDocsView = lazy(() =>
+  import('./components/ApiDocsView').then((m) => ({ default: m.ApiDocsView }))
+);
+const CodeSnippetsView = lazy(() =>
+  import('./components/CodeSnippetsView').then((m) => ({ default: m.CodeSnippetsView }))
+);
+const AboutDeveloperSection = lazy(() =>
+  import('./components/AboutDeveloperSection').then((m) => ({ default: m.AboutDeveloperSection }))
+);
+const NotificationBell = lazy(() =>
+  import('./components/NotificationBell').then((m) => ({ default: m.NotificationBell }))
+);
+const LiveChatDrawer = lazy(() =>
+  import('./components/LiveChatDrawer').then((m) => ({ default: m.LiveChatDrawer }))
+);
+const AdminDashboardView = lazy(() =>
+  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const TopUpView = lazy(() =>
+  import('./components/TopUpView').then((m) => ({ default: m.TopUpView }))
+);
 
 type AppView = 'overview' | 'tools' | 'snippets' | 'api' | 'topup' | 'saved' | 'about' | 'admin';
 
@@ -153,7 +173,7 @@ export default function App() {
   const [toolsCatalog, setToolsCatalog] = useState<ToolDef[]>(TOOLS_CATALOG);
   const [categoriesList, setCategoriesList] = useState(CATEGORIES);
   const [globalKeyReady, setGlobalKeyReady] = useState(false);
-  const [snippetCount, setSnippetCount] = useState<number>(NEXA_BASELINE_SNIPPETS.length);
+  const [snippetCount, setSnippetCount] = useState<number>(28);
   const [adminOnline24h, setAdminOnline24h] = useState<boolean>(true);
   const [aiAutoReplyEnabled, setAiAutoReplyEnabled] = useState<boolean>(true);
   const [adminLimit, setAdminLimit] = useState<{
@@ -192,10 +212,11 @@ export default function App() {
     }
   }, []);
 
+  const hasSessionUser = Boolean(sessionUser);
   useEffect(() => {
-    testConnection();
+    if (!hasSessionUser) return;
     refreshCatalog();
-  }, [refreshCatalog]);
+  }, [hasSessionUser, refreshCatalog]);
 
   // Periodically keep Admin Online 24H & AI Auto-Reply indicator synced in real-time
   useEffect(() => {
@@ -217,7 +238,7 @@ export default function App() {
       if (document.visibilityState === 'visible') {
         pollAdminLive();
       }
-    }, 12_000);
+    }, 25_000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -305,6 +326,9 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    const readyTimeout = window.setTimeout(() => {
+      if (active) setAuthReady(true);
+    }, 1800);
     // Complete pending redirect login fallback (used when popups are blocked)
     getRedirectUser().catch(() => null);
 
@@ -474,6 +498,7 @@ export default function App() {
     });
     return () => {
       active = false;
+      window.clearTimeout(readyTimeout);
       unsub();
     };
   }, []);
@@ -584,7 +609,7 @@ export default function App() {
       if (document.visibilityState === 'visible') {
         fetchNotifications();
       }
-    }, 8_000);
+    }, 20_000);
     return () => window.clearInterval(timer);
   }, [sessionUser, fetchNotifications]);
 
@@ -882,11 +907,13 @@ export default function App() {
 
       {/* Mandatory Blocking Popup after login until user joins WhatsApp Channel */}
       {!sessionUser.channelJoined && !isAdmin && (
-        <ChannelJoinGate
-          userName={sessionUser.name}
-          onConfirmJoined={handleConfirmChannelJoined}
-          onSignOut={handleSignOut}
-        />
+        <Suspense fallback={null}>
+          <ChannelJoinGate
+            userName={sessionUser.name}
+            onConfirmJoined={handleConfirmChannelJoined}
+            onSignOut={handleSignOut}
+          />
+        </Suspense>
       )}
 
       {/* Top Sticky Chrome: Pinned User & Online Status Bar AT THE VERY TOP + Main Navbar */}
@@ -984,16 +1011,18 @@ export default function App() {
 
           {/* Right zone: Notification Bell + 3-dot menu (⋮) + mobile nav button */}
           <div className="flex items-center gap-2 shrink-0">
-            <NotificationBell
-              notifications={notifications}
-              unreadCount={unreadNotifCount}
-              onMarkRead={handleMarkNotificationRead}
-              onDeleteNotification={isAdmin ? handleDeleteNotification : undefined}
-              onClearAllNotifications={isAdmin ? handleClearAllNotifications : undefined}
-              onOpenChat={() => setChatOpen(true)}
-              onOpenAdmin={() => setView('admin')}
-              isAdmin={isAdmin}
-            />
+            <Suspense fallback={<div className="w-9 h-9" />}>
+              <NotificationBell
+                notifications={notifications}
+                unreadCount={unreadNotifCount}
+                onMarkRead={handleMarkNotificationRead}
+                onDeleteNotification={isAdmin ? handleDeleteNotification : undefined}
+                onClearAllNotifications={isAdmin ? handleClearAllNotifications : undefined}
+                onOpenChat={() => setChatOpen(true)}
+                onOpenAdmin={() => setView('admin')}
+                isAdmin={isAdmin}
+              />
+            </Suspense>
 
             <div ref={dotsMenuRef} className="relative">
               <button
@@ -1448,7 +1477,9 @@ export default function App() {
                   )}
                 </>
               ) : (
-                <CodeSnippetsView authHeader={authHeader} embedded />
+                <Suspense fallback={<div className="manga-panel p-8 text-center font-mono text-xs">Memuat Snippet Library...</div>}>
+                  <CodeSnippetsView authHeader={authHeader} embedded />
+                </Suspense>
               )}
             </motion.div>
           )}
@@ -1461,7 +1492,9 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <CodeSnippetsView authHeader={authHeader} />
+              <Suspense fallback={<div className="manga-panel p-8 text-center font-mono text-xs">Memuat Snippet Library...</div>}>
+                <CodeSnippetsView authHeader={authHeader} />
+              </Suspense>
             </motion.div>
           )}
 
@@ -1473,20 +1506,22 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <ApiDocsView
-                apiKey={sessionUser.apiKey}
-                authHeader={authHeader}
-                tools={toolsCatalog}
-                isAdmin={isAdmin}
-                globalKeyReady={globalKeyReady}
-                limitBalance={Number(sessionUser.limitBalance ?? 0)}
-                upstreamLimitRemaining={adminLimit?.remaining ?? null}
-                upstreamLimitTotal={adminLimit?.total ?? null}
-                onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
-                onSaveCustomKey={handleSaveCustomKey}
-                onOpenTool={setActiveTool}
-                onOpenTopUp={() => setView('topup')}
-              />
+              <Suspense fallback={<div className="manga-panel p-8 text-center font-mono text-xs">Memuat Dokumentasi API...</div>}>
+                <ApiDocsView
+                  apiKey={sessionUser.apiKey}
+                  authHeader={authHeader}
+                  tools={toolsCatalog}
+                  isAdmin={isAdmin}
+                  globalKeyReady={globalKeyReady}
+                  limitBalance={Number(sessionUser.limitBalance ?? 0)}
+                  upstreamLimitRemaining={adminLimit?.remaining ?? null}
+                  upstreamLimitTotal={adminLimit?.total ?? null}
+                  onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
+                  onSaveCustomKey={handleSaveCustomKey}
+                  onOpenTool={setActiveTool}
+                  onOpenTopUp={() => setView('topup')}
+                />
+              </Suspense>
             </motion.div>
           )}
 
@@ -1498,16 +1533,19 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <TopUpView
-                authHeader={authHeader}
-                isAdmin={isAdmin}
-                limitBalance={Math.max(0, Number(sessionUser.limitBalance ?? 0))}
-                totalLimitUsed={Math.max(0, Number(sessionUser.totalLimitUsed ?? 0))}
-                upstreamLimitTotal={adminLimit?.total}
-                upstreamLimitUsed={adminLimit?.used}
-                onOpenChat={() => setChatOpen(true)}
-                onOpenAbout={() => setView('about')}
-              />
+              <Suspense fallback={<div className="manga-panel p-8 text-center font-mono text-xs">Memuat Halaman TopUp...</div>}>
+                <TopUpView
+                  authHeader={authHeader}
+                  isAdmin={isAdmin}
+                  limitBalance={Math.max(0, Number(sessionUser.limitBalance ?? 0))}
+                  totalLimitUsed={Math.max(0, Number(sessionUser.totalLimitUsed ?? 0))}
+                  upstreamLimitTotal={adminLimit?.total}
+                  upstreamLimitUsed={adminLimit?.used}
+                  upstreamLimitRemaining={adminLimit?.remaining}
+                  onOpenChat={() => setChatOpen(true)}
+                  onOpenAbout={() => setView('about')}
+                />
+              </Suspense>
             </motion.div>
           )}
 
@@ -1605,11 +1643,13 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <AboutDeveloperSection
-                totalEndpoints={toolsCatalog.length}
-                totalCategories={Math.max(1, categoriesList.length - 1)}
-                totalSnippets={snippetCount}
-              />
+              <Suspense fallback={<div className="manga-panel p-8 text-center font-mono text-xs">Memuat Profil Developer...</div>}>
+                <AboutDeveloperSection
+                  totalEndpoints={toolsCatalog.length}
+                  totalCategories={Math.max(1, categoriesList.length - 1)}
+                  totalSnippets={snippetCount}
+                />
+              </Suspense>
             </motion.div>
           )}
 
@@ -1621,20 +1661,22 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <AdminDashboardView
-                authHeader={authHeader}
-                onOpenChatWithUser={(email) => {
-                  setChatTargetEmail(email);
-                  setChatOpen(true);
-                }}
-                onCatalogUpdated={refreshCatalog}
-                onLiveStatusChanged={({ adminOnline24h: nextOn, aiAutoReplyEnabled: nextAi }) => {
-                  setAdminOnline24h(nextOn);
-                  setAiAutoReplyEnabled(nextAi);
-                }}
-                onAdminLimitChanged={(nextLimit) => setAdminLimit(nextLimit)}
-                onNotificationsChanged={fetchNotifications}
-              />
+              <Suspense fallback={<div className="manga-panel p-8 text-center font-mono text-xs">Memuat Panel Admin...</div>}>
+                <AdminDashboardView
+                  authHeader={authHeader}
+                  onOpenChatWithUser={(email) => {
+                    setChatTargetEmail(email);
+                    setChatOpen(true);
+                  }}
+                  onCatalogUpdated={refreshCatalog}
+                  onLiveStatusChanged={({ adminOnline24h: nextOn, aiAutoReplyEnabled: nextAi }) => {
+                    setAdminOnline24h(nextOn);
+                    setAiAutoReplyEnabled(nextAi);
+                  }}
+                  onAdminLimitChanged={(nextLimit) => setAdminLimit(nextLimit)}
+                  onNotificationsChanged={fetchNotifications}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1677,68 +1719,80 @@ export default function App() {
         )}
       </button>
 
-      <ToolRunnerModal
-        tool={activeTool}
-        apiKey={sessionUser.apiKey}
-        authHeader={authHeader}
-        isAdmin={isAdmin}
-        limitBalance={
-          isAdmin
-            ? Math.max(0, Number(adminLimit?.remaining ?? 0))
-            : Math.max(0, Number(sessionUser.limitBalance ?? 0))
-        }
-        isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
-        onToggleFavorite={handleToggleFavorite}
-        onClose={() => setActiveTool(null)}
-        onLimitUpdated={(remaining) => {
-          if (isAdmin) {
-            setAdminLimit((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    remaining,
-                    used: Math.max(0, prev.total - remaining),
-                  }
-                : { total: remaining, used: 0, remaining }
-            );
-          } else {
-            setSessionUser((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    limitBalance: remaining,
-                    totalLimitUsed: (prev.totalLimitUsed ?? 0) + 1,
-                  }
-                : prev
-            );
-          }
-        }}
-        onOpenTopUp={() => {
-          setActiveTool(null);
-          setView('topup');
-        }}
-        onLogUsage={handleLogUsage}
-      />
+      {activeTool && (
+        <Suspense fallback={null}>
+          <ToolRunnerModal
+            tool={activeTool}
+            apiKey={sessionUser.apiKey}
+            authHeader={authHeader}
+            isAdmin={isAdmin}
+            limitBalance={
+              isAdmin
+                ? Math.max(0, Number(adminLimit?.remaining ?? 0))
+                : Math.max(0, Number(sessionUser.limitBalance ?? 0))
+            }
+            isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
+            onToggleFavorite={handleToggleFavorite}
+            onClose={() => setActiveTool(null)}
+            onLimitUpdated={(remaining) => {
+              if (isAdmin) {
+                setAdminLimit((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        remaining,
+                        used: prev.used + Math.max(0, prev.remaining - remaining),
+                      }
+                    : { total: remaining, used: 0, remaining }
+                );
+              } else {
+                setSessionUser((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        limitBalance: remaining,
+                        totalLimitUsed: (prev.totalLimitUsed ?? 0) + 1,
+                      }
+                    : prev
+                );
+              }
+            }}
+            onOpenTopUp={() => {
+              setActiveTool(null);
+              setView('topup');
+            }}
+            onLogUsage={handleLogUsage}
+          />
+        </Suspense>
+      )}
 
-      <LiveChatDrawer
-        open={chatOpen}
-        isAdmin={isAdmin}
-        currentUserEmail={sessionUser.email}
-        authHeader={authHeader}
-        initialTargetEmail={chatTargetEmail}
-        adminOnline24h={adminOnline24h}
-        aiAutoReplyEnabled={aiAutoReplyEnabled}
-        onToggleAdminOnline={isAdmin ? handleToggleAdminOnline : undefined}
-        onClose={() => setChatOpen(false)}
-        onChatRead={() => setUnreadChatCount(0)}
-      />
+      {chatOpen && (
+        <Suspense fallback={null}>
+          <LiveChatDrawer
+            open={chatOpen}
+            isAdmin={isAdmin}
+            currentUserEmail={sessionUser.email}
+            authHeader={authHeader}
+            initialTargetEmail={chatTargetEmail}
+            adminOnline24h={adminOnline24h}
+            aiAutoReplyEnabled={aiAutoReplyEnabled}
+            onToggleAdminOnline={isAdmin ? handleToggleAdminOnline : undefined}
+            onClose={() => setChatOpen(false)}
+            onChatRead={() => setUnreadChatCount(0)}
+          />
+        </Suspense>
+      )}
 
-      <DeleteAccountModal
-        open={deleteModalOpen}
-        email={sessionUser.email}
-        onClose={() => setDeleteModalOpen(false)}
-        onConfirmDelete={handleConfirmDeleteAccount}
-      />
+      {deleteModalOpen && (
+        <Suspense fallback={null}>
+          <DeleteAccountModal
+            open={deleteModalOpen}
+            email={sessionUser.email}
+            onClose={() => setDeleteModalOpen(false)}
+            onConfirmDelete={handleConfirmDeleteAccount}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

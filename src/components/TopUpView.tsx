@@ -50,6 +50,7 @@ interface TopUpViewProps {
   totalLimitUsed: number;
   upstreamLimitTotal?: number;
   upstreamLimitUsed?: number;
+  upstreamLimitRemaining?: number;
   onOpenChat: () => void;
   onOpenAbout: () => void;
 }
@@ -61,6 +62,7 @@ export function TopUpView({
   totalLimitUsed,
   upstreamLimitTotal,
   upstreamLimitUsed,
+  upstreamLimitRemaining,
   onOpenChat,
   onOpenAbout,
 }: TopUpViewProps) {
@@ -225,7 +227,9 @@ export function TopUpView({
   };
 
   const displayLimit = isAdmin
-    ? typeof upstreamLimitTotal === 'number' && typeof upstreamLimitUsed === 'number'
+    ? typeof upstreamLimitRemaining === 'number'
+      ? Math.max(0, upstreamLimitRemaining)
+      : typeof upstreamLimitTotal === 'number' && typeof upstreamLimitUsed === 'number'
       ? Math.max(0, upstreamLimitTotal - upstreamLimitUsed)
       : limitBalance
     : limitBalance;

@@ -62,6 +62,7 @@ interface GlobalConfig {
   globalApiKey: string;
   upstreamLimitTotal: number;
   upstreamLimitUsed: number;
+  upstreamLimitRemaining?: number;
   upstreamLimitSyncedAt?: string;
   nexaSessionCookie?: string;
   defaultSignupLimit: number;
@@ -289,6 +290,10 @@ function persistAdminLiveConfigToDb(): void {
       aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
       upstreamLimitTotal: globalConfig.upstreamLimitTotal,
       upstreamLimitUsed: globalConfig.upstreamLimitUsed,
+      upstreamLimitRemaining:
+        typeof globalConfig.upstreamLimitRemaining === 'number'
+          ? globalConfig.upstreamLimitRemaining
+          : null,
       upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || '',
       nexaSessionCookie: globalConfig.nexaSessionCookie || '',
     })
@@ -406,6 +411,9 @@ function loadStoreFromDisk(): void {
       }
       if (Number.isFinite(gc.upstreamLimitUsed) && gc.upstreamLimitUsed >= 0) {
         globalConfig.upstreamLimitUsed = Math.floor(gc.upstreamLimitUsed);
+      }
+      if (typeof gc.upstreamLimitRemaining === 'number' && Number.isFinite(gc.upstreamLimitRemaining) && gc.upstreamLimitRemaining >= 0) {
+        globalConfig.upstreamLimitRemaining = Math.floor(gc.upstreamLimitRemaining);
       }
       if (Number.isFinite(gc.defaultSignupLimit) && gc.defaultSignupLimit >= 0) {
         globalConfig.defaultSignupLimit = Math.floor(gc.defaultSignupLimit);
@@ -587,6 +595,7 @@ async function ensureDbHydrated(): Promise<void> {
             aiAutoReplyEnabled?: boolean;
             upstreamLimitTotal?: number;
             upstreamLimitUsed?: number;
+            upstreamLimitRemaining?: number | null;
             upstreamLimitSyncedAt?: string;
             nexaSessionCookie?: string;
           };
@@ -601,6 +610,9 @@ async function ensureDbHydrated(): Promise<void> {
           }
           if (Number.isFinite(parsed.upstreamLimitUsed) && Number(parsed.upstreamLimitUsed) >= 0) {
             globalConfig.upstreamLimitUsed = Math.floor(Number(parsed.upstreamLimitUsed));
+          }
+          if (typeof parsed.upstreamLimitRemaining === 'number' && Number.isFinite(parsed.upstreamLimitRemaining) && parsed.upstreamLimitRemaining >= 0) {
+            globalConfig.upstreamLimitRemaining = Math.floor(parsed.upstreamLimitRemaining);
           }
           if (typeof parsed.upstreamLimitSyncedAt === 'string') {
             globalConfig.upstreamLimitSyncedAt = parsed.upstreamLimitSyncedAt;
@@ -2281,6 +2293,7 @@ export function createApp() {
       if (Number.isFinite(hdrLim) && hdrLim > 0) {
         globalConfig.upstreamLimitTotal = Math.floor(hdrLim);
         if (Number.isFinite(hdrRem) && hdrRem >= 0) {
+          globalConfig.upstreamLimitRemaining = Math.floor(hdrRem);
           globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(hdrLim - hdrRem));
           globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
           persistAdminLiveConfigToDb();
@@ -2422,13 +2435,26 @@ export function createApp() {
       }
 
       // Record request stats & deduct 1 limit (user limit + real upstream limit tracking) on successful non-probe calls
+      const currentAdminSnap = () => {
+        const total = Math.max(0, Math.floor(globalConfig.upstreamLimitTotal || 0));
+        const used = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0));
+        const remaining =
+          typeof globalConfig.upstreamLimitRemaining === 'number' &&
+          Number.isFinite(globalConfig.upstreamLimitRemaining)
+            ? Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining))
+            : Math.max(0, total - used);
+        return { total, used, remaining };
+      };
       let remainingLimit = callerIsAdmin
-        ? Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed)
+        ? currentAdminSnap().remaining
         : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
       if (!probeMode && upstreamResp.ok && callingAcc) {
         callingAcc.totalRequests += 1;
         if (endpoint.needKey) {
           globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0)) + 1;
+          if (typeof globalConfig.upstreamLimitRemaining === 'number') {
+            globalConfig.upstreamLimitRemaining = Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining) - 1);
+          }
           persistAdminLiveConfigToDb();
         }
         if (!callerIsAdmin) {
@@ -2437,7 +2463,7 @@ export function createApp() {
           remainingLimit = callingAcc.limitBalance;
           persistLimitsToDb();
         } else {
-          remainingLimit = Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed);
+          remainingLimit = currentAdminSnap().remaining;
         }
         schedulePersist();
       }
@@ -2944,16 +2970,10 @@ export function createApp() {
     const effective = getEffectiveGlobalApiKey();
     const envSet = Boolean((process.env.NEXA_API_KEY || '').trim());
     const dbSet = Boolean(globalConfig.globalApiKey.trim());
-    const masked =
-      effective.length > 8
-        ? `${effective.slice(0, 4)}••••${effective.slice(-4)}`
-        : effective
-        ? '••••••••'
-        : '';
     res.json({
       ok: true,
       configured: Boolean(effective),
-      maskedKey: masked,
+      maskedKey: effective,
       keyLength: effective.length,
       source: dbSet ? 'database' : envSet ? 'env' : 'none',
       dashboardUrl: NEXA_DASHBOARD_URL,
@@ -3101,36 +3121,63 @@ export function createApp() {
     };
   };
 
-  app.post('/api/admin/nexa-config/verify', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
-    const effective = getEffectiveGlobalApiKey();
-    if (!effective) {
-      res.status(400).json({
-        ok: false,
-        keyValid: false,
-        status: 'missing',
-        error: 'Belum ada API Key yang tersimpan. Tempel API Key dari api.nexadev.my.id/home terlebih dahulu.',
-      });
-      return;
-    }
-    const check = await validateNexaApiKeyLive(effective);
-    if (!check.valid) {
-      res.status(400).json({
-        ok: false,
-        keyValid: false,
-        status: 'invalid',
+  app.post('/api/admin/nexa-config/verify', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    try {
+      const candidateKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim().slice(0, 160) : '';
+      const targetKey = candidateKey || getEffectiveGlobalApiKey();
+      if (!targetKey) {
+        res.status(400).json({
+          ok: false,
+          keyValid: false,
+          status: 'missing',
+          error: 'Belum ada API Key yang tersimpan. Tempel API Key dari api.nexadev.my.id/home terlebih dahulu.',
+        });
+        return;
+      }
+
+      const check = await validateNexaApiKeyLive(targetKey);
+      if (!check.valid) {
+        res.status(400).json({
+          ok: false,
+          keyValid: false,
+          status: 'invalid',
+          latencyMs: check.latencyMs,
+          error: check.reason || 'API Key tidak valid atau tidak aktif.',
+        });
+        return;
+      }
+
+      let saved = false;
+      if (candidateKey) {
+        globalConfig.globalApiKey = candidateKey;
+        globalConfig.updatedAt = new Date().toISOString();
+        schedulePersist();
+        if (isSqlConfigured()) {
+          await setAppSetting('global_nexa_api_key', candidateKey);
+        }
+        saved = true;
+      }
+
+      res.json({
+        ok: true,
+        keyValid: true,
+        saved,
+        status: 'connected',
+        configured: true,
+        maskedKey: targetKey,
+        scope: check.scope || 'all',
         latencyMs: check.latencyMs,
-        error: check.reason || 'API Key tidak valid.',
+        message: saved
+          ? `API Key AKTIF (${check.latencyMs}ms)! Otomatis langsung disimpan & mengganti key sebelumnya.`
+          : check.message,
       });
-      return;
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        keyValid: false,
+        error: err instanceof Error ? err.message : 'Gagal memeriksa API Key.',
+      });
     }
-    res.json({
-      ok: true,
-      keyValid: true,
-      status: 'connected',
-      scope: check.scope || 'all',
-      latencyMs: check.latencyMs,
-      message: check.message,
-    });
   });
 
   app.post('/api/admin/nexa-config', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
@@ -3209,8 +3256,35 @@ export function createApp() {
     }
   });
 
-  // Admin real-time upstream limit sync from https://api.nexadev.my.id/home
+  // Admin real-time upstream limit sync from https://api.nexadev.my.id/home/dashboard.php
+  const getAdminLimitSnapshot = () => {
+    const total = Math.max(0, Math.floor(globalConfig.upstreamLimitTotal || 0));
+    const used = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0));
+    const remaining =
+      typeof globalConfig.upstreamLimitRemaining === 'number' &&
+      Number.isFinite(globalConfig.upstreamLimitRemaining)
+        ? Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining))
+        : Math.max(0, total - used);
+    return { total, used, remaining };
+  };
+
   const parseNexaDashboardLimit = (html: string): { total?: number; used?: number; remaining?: number } => {
+    // Exact dashboard.php DOM pattern: <span ... id="limitValue">205</span><span class="mc-unit"> / 5</span>
+    const domPair = html.match(/id=["']limitValue["'][^>]*>\s*([\d.,]+)\s*<\/span>\s*<span[^>]*>\s*\/\s*([\d.,]+)/i);
+    if (domPair) {
+      const rem = Number(domPair[1].replace(/[.,]/g, ''));
+      const tot = Number(domPair[2].replace(/[.,]/g, ''));
+      if (Number.isFinite(rem) && Number.isFinite(tot) && tot >= 0) {
+        const usedMatch = html.match(/id=["'](?:reqToday|todayCount|reqValue)["'][^>]*>\s*([\d.,]+)\s*<\/span>/i);
+        const used = usedMatch ? Number(usedMatch[1].replace(/[.,]/g, '')) : undefined;
+        return {
+          remaining: Math.floor(rem),
+          total: Math.floor(tot),
+          used: typeof used === 'number' && Number.isFinite(used) ? Math.floor(used) : undefined,
+        };
+      }
+    }
+
     const clean = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     const extractNum = (re: RegExp): number | undefined => {
       const m = clean.match(re);
@@ -3218,12 +3292,12 @@ export function createApp() {
       const n = Number(m[1].replace(/[.,\s]/g, ''));
       return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
     };
-    const ratioMatch = clean.match(/(\d[\d.,]*)\s*\/\s*(\d[\d.,]*)\s*(?:limit|req|request|kuota)/i);
-    if (ratioMatch) {
-      const a = Number(ratioMatch[1].replace(/[.,]/g, ''));
-      const b = Number(ratioMatch[2].replace(/[.,]/g, ''));
-      if (Number.isFinite(a) && Number.isFinite(b) && b > 0) {
-        return { used: Math.floor(a), total: Math.floor(b), remaining: Math.max(0, Math.floor(b - a)) };
+    const remSlash = clean.match(/limit\s*tersisa[^\d]{0,30}(\d[\d.,]*)\s*\/\s*(\d[\d.,]*)/i);
+    if (remSlash) {
+      const rem = Number(remSlash[1].replace(/[.,]/g, ''));
+      const tot = Number(remSlash[2].replace(/[.,]/g, ''));
+      if (Number.isFinite(rem) && Number.isFinite(tot)) {
+        return { remaining: Math.floor(rem), total: Math.floor(tot) };
       }
     }
     const remaining = extractNum(/(?:sisa\s*limit|remaining\s*limit|limit\s*tersisa|sisa\s*kuota)[^\d]{0,20}(\d[\d.,]*)/i);
@@ -3232,130 +3306,246 @@ export function createApp() {
     return { total, used, remaining };
   };
 
-  app.get('/api/admin/nexa-limit', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
-    const total = Math.max(0, Math.floor(globalConfig.upstreamLimitTotal || 0));
-    const used = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0));
-    res.json({
-      ok: true,
-      total,
-      used,
-      remaining: Math.max(0, total - used),
-      syncedAt: globalConfig.upstreamLimitSyncedAt || null,
-      cookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
-      dashboardUrl: NEXA_DASHBOARD_URL,
-    });
-  });
+  let lastNexaAutoSyncAttemptAt = 0;
 
-  app.post('/api/admin/nexa-limit', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
-    const rawTotal = req.body?.total;
-    const rawUsed = req.body?.used;
-    const rawRemaining = req.body?.remaining;
-    const rawCookie = req.body?.sessionCookie;
-
-    if (rawTotal !== undefined && Number.isFinite(Number(rawTotal))) {
-      globalConfig.upstreamLimitTotal = Math.max(0, Math.floor(Number(rawTotal)));
+  const syncNexaLimitFromUpstream = async (
+    cookie: string
+  ): Promise<
+    | { ok: true; total: number; used: number; remaining: number; syncedAt: string; message: string }
+    | { ok: false; status: number; needsCookie?: boolean; error: string }
+  > => {
+    const cleanCookie = cookie.trim();
+    if (!cleanCookie) {
+      return {
+        ok: false,
+        status: 400,
+        needsCookie: true,
+        error:
+          'Dashboard api.nexadev.my.id/home memerlukan login sesi. Tempel PHPSESSID dari browser (atau atur angka Sisa Limit langsung) di kartu Limit Upstream Admin.',
+      };
     }
-    if (rawRemaining !== undefined && Number.isFinite(Number(rawRemaining))) {
-      const rem = Math.max(0, Math.floor(Number(rawRemaining)));
-      if (globalConfig.upstreamLimitTotal < rem) {
-        globalConfig.upstreamLimitTotal = rem;
+
+    const baseHeaders = {
+      Cookie: cleanCookie,
+      'User-Agent': 'Mozilla/5.0 (compatible; GalaxyHub-Gateway/3.0)',
+      Accept: 'application/json, text/html;q=0.9',
+    };
+
+    let remaining: number | undefined;
+    let total: number | undefined;
+    let used: number | undefined;
+    let authRejected = false;
+
+    // 1. Primary fast real-time JSON endpoint on dashboard.php
+    try {
+      const rtResp = await fetch(`${NEXA_DASHBOARD_URL}/dashboard.php?ajax=realtime_traffic`, {
+        headers: baseHeaders,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (rtResp.status >= 300 && rtResp.status < 400 && /login/i.test(rtResp.headers.get('location') || '')) {
+        authRejected = true;
+      } else if (rtResp.ok) {
+        const text = await rtResp.text();
+        try {
+          const data = JSON.parse(text) as Record<string, unknown>;
+          if (typeof data.user_limit === 'number' && Number.isFinite(data.user_limit)) {
+            remaining = Math.max(0, Math.floor(data.user_limit));
+          }
+          if (typeof data.user_today === 'number' && Number.isFinite(data.user_today)) {
+            used = Math.max(0, Math.floor(data.user_today));
+          } else if (typeof data.user_total === 'number' && Number.isFinite(data.user_total)) {
+            used = Math.max(0, Math.floor(data.user_total));
+          }
+        } catch {
+          // Non-JSON response, will fall back to HTML parse below
+        }
       }
-      globalConfig.upstreamLimitUsed = Math.max(0, globalConfig.upstreamLimitTotal - rem);
-    } else if (rawUsed !== undefined && Number.isFinite(Number(rawUsed))) {
-      globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(Number(rawUsed)));
+    } catch {
+      // Try HTML fallback
     }
-    if (typeof rawCookie === 'string') {
-      const c = rawCookie.trim().slice(0, 400);
-      globalConfig.nexaSessionCookie = c.startsWith('PHPSESSID=') ? c : c ? `PHPSESSID=${c}` : '';
+
+    if (authRejected) {
+      return {
+        ok: false,
+        status: 401,
+        needsCookie: true,
+        error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php). Silakan perbarui PHPSESSID dari api.nexadev.my.id/home.',
+      };
+    }
+
+    // 2. Fetch dashboard.php HTML to get daily base total (e.g. "205 / 5") or fallback if AJAX failed
+    if (remaining === undefined || total === undefined) {
+      const htmlResp = await fetch(`${NEXA_DASHBOARD_URL}/dashboard.php`, {
+        headers: {
+          ...baseHeaders,
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (htmlResp.status >= 300 && htmlResp.status < 400) {
+        const loc = htmlResp.headers.get('location') || '';
+        if (/login/i.test(loc)) {
+          return {
+            ok: false,
+            status: 401,
+            needsCookie: true,
+            error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php). Silakan perbarui PHPSESSID dari api.nexadev.my.id/home.',
+          };
+        }
+      }
+      const html = await htmlResp.text();
+      const hasDashboardMarker = /id=["']limitValue["']|ajax=realtime_traffic/i.test(html);
+      const looksLikeLoginPage =
+        /<title>[^<]*Login[^<]*<\/title>/i.test(html) ||
+        (/type=["']password["']/i.test(html) && !hasDashboardMarker);
+      if (!hasDashboardMarker && looksLikeLoginPage) {
+        return {
+          ok: false,
+          status: 401,
+          needsCookie: true,
+          error: 'Sesi PHPSESSID belum login atau kedaluwarsa. Perbarui PHPSESSID dari browser Anda.',
+        };
+      }
+      const parsed = parseNexaDashboardLimit(html);
+      if (remaining === undefined && parsed.remaining !== undefined) remaining = parsed.remaining;
+      if (total === undefined && parsed.total !== undefined) total = parsed.total;
+      if (used === undefined && parsed.used !== undefined) used = parsed.used;
+    }
+
+    if (total === undefined && remaining === undefined && used === undefined) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'Halaman dashboard berhasil dibuka, tetapi angka limit belum terbaca otomatis. Anda dapat mengatur angka limit manual di kolom di bawah.',
+      };
+    }
+
+    if (total !== undefined) globalConfig.upstreamLimitTotal = Math.max(0, total);
+    if (used !== undefined) globalConfig.upstreamLimitUsed = Math.max(0, used);
+    if (remaining !== undefined) {
+      globalConfig.upstreamLimitRemaining = Math.max(0, remaining);
+    } else if (total !== undefined && used !== undefined) {
+      globalConfig.upstreamLimitRemaining = Math.max(0, total - used);
     }
     globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
     globalConfig.updatedAt = globalConfig.upstreamLimitSyncedAt;
     persistAdminLiveConfigToDb();
     flushStoreSync();
 
-    const total = globalConfig.upstreamLimitTotal;
-    const used = globalConfig.upstreamLimitUsed;
+    const snap = getAdminLimitSnapshot();
+    return {
+      ok: true,
+      ...snap,
+      syncedAt: globalConfig.upstreamLimitSyncedAt,
+      message: `Berhasil sinkron dari api.nexadev.my.id/home: sisa ${snap.remaining.toLocaleString('id-ID')} / ${snap.total.toLocaleString('id-ID')} (hari ini: ${snap.used.toLocaleString('id-ID')} req).`,
+    };
+  };
+
+  app.get('/api/admin/nexa-limit', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    const cookie = (globalConfig.nexaSessionCookie || '').trim();
+    const lastSyncMs = globalConfig.upstreamLimitSyncedAt ? Date.parse(globalConfig.upstreamLimitSyncedAt) : 0;
+    const isStale = !lastSyncMs || Date.now() - lastSyncMs > 15_000 || typeof globalConfig.upstreamLimitRemaining !== 'number';
+    if (cookie && isStale && Date.now() - lastNexaAutoSyncAttemptAt > 12_000) {
+      lastNexaAutoSyncAttemptAt = Date.now();
+      try {
+        await syncNexaLimitFromUpstream(cookie);
+      } catch {
+        // Return cached snapshot gracefully on transient error
+      }
+    }
+    const snap = getAdminLimitSnapshot();
     res.json({
       ok: true,
-      total,
-      used,
-      remaining: Math.max(0, total - used),
+      ...snap,
+      syncedAt: globalConfig.upstreamLimitSyncedAt || null,
+      cookieConfigured: Boolean(cookie),
+      dashboardUrl: NEXA_DASHBOARD_URL,
+    });
+  });
+
+  app.post('/api/admin/nexa-limit', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    const rawTotal = req.body?.total;
+    const rawUsed = req.body?.used;
+    const rawRemaining = req.body?.remaining;
+    const rawCookie = req.body?.sessionCookie;
+
+    let cookieUpdated = false;
+    if (typeof rawCookie === 'string') {
+      const c = rawCookie.trim().slice(0, 400);
+      globalConfig.nexaSessionCookie = c.startsWith('PHPSESSID=') ? c : c ? `PHPSESSID=${c}` : '';
+      cookieUpdated = Boolean(globalConfig.nexaSessionCookie);
+    }
+
+    const hasManualNumbers =
+      (rawTotal !== undefined && rawTotal !== '' && Number.isFinite(Number(rawTotal))) ||
+      (rawRemaining !== undefined && rawRemaining !== '' && Number.isFinite(Number(rawRemaining))) ||
+      (rawUsed !== undefined && rawUsed !== '' && Number.isFinite(Number(rawUsed)));
+
+    // If admin pasted a new PHPSESSID without manually overriding numbers, sync immediately!
+    if (cookieUpdated && !hasManualNumbers && globalConfig.nexaSessionCookie) {
+      const synced = await syncNexaLimitFromUpstream(globalConfig.nexaSessionCookie);
+      if (synced.ok) {
+        res.json({
+          ok: true,
+          total: synced.total,
+          used: synced.used,
+          remaining: synced.remaining,
+          syncedAt: synced.syncedAt,
+          cookieConfigured: true,
+          message: synced.message,
+        });
+        return;
+      }
+    }
+
+    if (rawTotal !== undefined && rawTotal !== '' && Number.isFinite(Number(rawTotal))) {
+      globalConfig.upstreamLimitTotal = Math.max(0, Math.floor(Number(rawTotal)));
+    }
+    if (rawUsed !== undefined && rawUsed !== '' && Number.isFinite(Number(rawUsed))) {
+      globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(Number(rawUsed)));
+    }
+    if (rawRemaining !== undefined && rawRemaining !== '' && Number.isFinite(Number(rawRemaining))) {
+      globalConfig.upstreamLimitRemaining = Math.max(0, Math.floor(Number(rawRemaining)));
+    } else if (rawTotal !== undefined && rawTotal !== '' && Number.isFinite(Number(rawTotal))) {
+      globalConfig.upstreamLimitRemaining = Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed);
+    }
+
+    globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
+    globalConfig.updatedAt = globalConfig.upstreamLimitSyncedAt;
+    persistAdminLiveConfigToDb();
+    flushStoreSync();
+
+    const snap = getAdminLimitSnapshot();
+    res.json({
+      ok: true,
+      ...snap,
       syncedAt: globalConfig.upstreamLimitSyncedAt,
       cookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
-      message: `Limit Admin diperbarui: sisa ${Math.max(0, total - used).toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')}.`,
+      message: `Limit Admin diperbarui: sisa ${snap.remaining.toLocaleString('id-ID')} dari ${snap.total.toLocaleString('id-ID')}.`,
     });
   });
 
   app.post('/api/admin/nexa-limit/sync', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
     const cookie = (globalConfig.nexaSessionCookie || '').trim();
-    if (!cookie) {
-      res.status(400).json({
-        ok: false,
-        needsCookie: true,
-        error:
-          'Dashboard api.nexadev.my.id/home memerlukan login sesi. Tempel PHPSESSID dari browser (atau atur angka Sisa Limit langsung) di kartu Limit Upstream Admin.',
-      });
-      return;
-    }
     try {
-      const r = await fetch(`${NEXA_DASHBOARD_URL}/`, {
-        headers: {
-          Cookie: cookie,
-          'User-Agent': 'GalaxyHub-Gateway/3.0 (+https://t.me/WahyuDevWeb)',
-          Accept: 'text/html,application/json',
-        },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (r.status >= 300 && r.status < 400) {
-        const loc = r.headers.get('location') || '';
-        if (/login/i.test(loc)) {
-          res.status(401).json({
-            ok: false,
-            needsCookie: true,
-            error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php). Silakan perbarui PHPSESSID dari api.nexadev.my.id/home.',
-          });
-          return;
-        }
-      }
-      const html = await r.text();
-      if (/login\.php|Login\s*—\s*Nexa/i.test(html)) {
-        res.status(401).json({
+      const result = await syncNexaLimitFromUpstream(cookie);
+      if (!result.ok) {
+        res.status(result.status).json({
           ok: false,
-          needsCookie: true,
-          error: 'Sesi PHPSESSID belum login atau kedaluwarsa. Perbarui PHPSESSID dari browser Anda.',
+          needsCookie: Boolean(result.needsCookie),
+          error: result.error,
         });
         return;
       }
-      const parsed = parseNexaDashboardLimit(html);
-      if (parsed.total === undefined && parsed.remaining === undefined && parsed.used === undefined) {
-        res.status(422).json({
-          ok: false,
-          error: 'Halaman dashboard berhasil dibuka, tetapi angka limit belum terbaca otomatis. Anda dapat menyinkronkan angka limit secara manual di kolom di bawah.',
-        });
-        return;
-      }
-      if (parsed.total !== undefined) globalConfig.upstreamLimitTotal = parsed.total;
-      if (parsed.used !== undefined) {
-        globalConfig.upstreamLimitUsed = parsed.used;
-      } else if (parsed.remaining !== undefined) {
-        if (globalConfig.upstreamLimitTotal < parsed.remaining) {
-          globalConfig.upstreamLimitTotal = parsed.remaining;
-        }
-        globalConfig.upstreamLimitUsed = Math.max(0, globalConfig.upstreamLimitTotal - parsed.remaining);
-      }
-      globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
-      persistAdminLiveConfigToDb();
-      flushStoreSync();
-      const total = globalConfig.upstreamLimitTotal;
-      const used = globalConfig.upstreamLimitUsed;
       res.json({
         ok: true,
-        total,
-        used,
-        remaining: Math.max(0, total - used),
-        syncedAt: globalConfig.upstreamLimitSyncedAt,
-        message: `Berhasil sinkron dari api.nexadev.my.id/home: sisa ${Math.max(0, total - used).toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')}.`,
+        total: result.total,
+        used: result.used,
+        remaining: result.remaining,
+        syncedAt: result.syncedAt,
+        message: result.message,
       });
     } catch (err) {
       res.status(502).json({
@@ -3713,7 +3903,18 @@ export function createApp() {
   // =========================================================================
   // ADMIN OWNER FULL CONTROL PANEL ROUTES
   // =========================================================================
-  app.get('/api/admin/overview', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+  app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    const cookie = (globalConfig.nexaSessionCookie || '').trim();
+    const lastSyncMs = globalConfig.upstreamLimitSyncedAt ? Date.parse(globalConfig.upstreamLimitSyncedAt) : 0;
+    const isStale = !lastSyncMs || Date.now() - lastSyncMs > 15_000 || typeof globalConfig.upstreamLimitRemaining !== 'number';
+    if (cookie && isStale && Date.now() - lastNexaAutoSyncAttemptAt > 12_000) {
+      lastNexaAutoSyncAttemptAt = Date.now();
+      try {
+        await syncNexaLimitFromUpstream(cookie);
+      } catch {
+        // Return cached snapshot gracefully on transient error
+      }
+    }
     const now = Date.now();
     const users = Array.from(accountsByEmail.values())
       .map((u) => {
@@ -3766,9 +3967,9 @@ export function createApp() {
         activeTabUsers: users.filter((u) => u.online).length,
         adminOnline24h: globalConfig.adminOnline24h,
         aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
-        upstreamLimitTotal: globalConfig.upstreamLimitTotal,
-        upstreamLimitUsed: globalConfig.upstreamLimitUsed,
-        upstreamLimitRemaining: Math.max(0, globalConfig.upstreamLimitTotal - globalConfig.upstreamLimitUsed),
+        upstreamLimitTotal: getAdminLimitSnapshot().total,
+        upstreamLimitUsed: getAdminLimitSnapshot().used,
+        upstreamLimitRemaining: getAdminLimitSnapshot().remaining,
         upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || null,
         nexaCookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
         totalUserLimitsDistributed,

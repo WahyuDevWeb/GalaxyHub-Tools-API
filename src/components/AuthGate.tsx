@@ -524,7 +524,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
               <span>GALAXYHUB API HUB · SNIPPET LIBRARY</span>
             </div>
             <p className="font-display text-2xl xl:text-3xl leading-[1.1] text-[#0A0A0A]">
-              {epCount} Endpoint Aktif &amp; Koleksi Snippet dalam Satu Markas Komik.
+              {epCount} Endpoint Aktif &amp; Koleksi Snippet dalam Satu Platform GalaxyHub.
             </p>
           </div>
         </div>
@@ -591,11 +591,11 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       EDISI 2026
                     </span>
                   </div>
-                  <h1 className="font-display text-3xl sm:text-4xl text-[#0A0A0A] leading-[1.06] tracking-tight">
-                    Markas Developer Tema Manga.
+                  <h1 className="font-display text-2xl sm:text-[1.85rem] text-[#0A0A0A] leading-[1.12] tracking-tight">
+                    GalaxyHub Tools &amp; API Untuk Kebutuhan Data Bot WhatsApp Kamu
                   </h1>
                   <p className="text-xs sm:text-sm text-[#35332E] leading-[1.65] font-medium">
-                    Akses seluruh {epCount} endpoint <span className="font-bold">REST API aktif</span> &amp; {snipCount} koleksi snippet siap pakai dalam satu markas developer bertema Manga.
+                    Akses seluruh {epCount} endpoint <span className="font-bold">REST API aktif</span> &amp; {snipCount} koleksi snippet siap pakai dalam satu platform developer terpadu.
                   </p>
                 </div>
 

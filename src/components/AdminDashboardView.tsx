@@ -133,8 +133,6 @@ export function AdminDashboardView({
   // One-Path NexaDev API Key Config
   const [nexaConfig, setNexaConfig] = useState<NexaConfigState | null>(null);
   const [nexaKeyInput, setNexaKeyInput] = useState('');
-  const [showNexaKey, setShowNexaKey] = useState(false);
-  const [savingKey, setSavingKey] = useState(false);
   const [verifyingKey, setVerifyingKey] = useState(false);
   const [keyCheckState, setKeyCheckState] = useState<'idle' | 'valid' | 'invalid'>('idle');
   const [keyCheckMsg, setKeyCheckMsg] = useState('');
@@ -228,7 +226,10 @@ export function AdminDashboardView({
           typeof nextStats?.upstreamLimitTotal === 'number' &&
           typeof nextStats?.upstreamLimitUsed === 'number'
         ) {
-          const remaining = Math.max(0, nextStats.upstreamLimitTotal - nextStats.upstreamLimitUsed);
+          const remaining =
+            typeof nextStats.upstreamLimitRemaining === 'number'
+              ? Math.max(0, nextStats.upstreamLimitRemaining)
+              : Math.max(0, nextStats.upstreamLimitTotal - nextStats.upstreamLimitUsed);
           onAdminLimitChanged?.({
             total: nextStats.upstreamLimitTotal,
             used: nextStats.upstreamLimitUsed,
@@ -253,7 +254,7 @@ export function AdminDashboardView({
       if (document.visibilityState === 'visible') {
         loadOverview(true);
       }
-    }, 15_000);
+    }, 25_000);
     return () => window.clearInterval(timer);
   }, [loadOverview, loadNexaConfig]);
 
@@ -312,14 +313,27 @@ export function AdminDashboardView({
     });
   };
 
-  const handleVerifyCurrentKey = async () => {
+  const handleVerifyCurrentKey = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const candidate = nexaKeyInput.trim();
+    if (!candidate && !nexaConfig?.configured) {
+      setKeyCheckState('invalid');
+      setKeyCheckMsg('Tempel API Key dari api.nexadev.my.id/home terlebih dahulu lalu klik Cek Key.');
+      triggerKeyShake();
+      return;
+    }
     setVerifyingKey(true);
     setKeyCheckMsg('');
+    setBanner(null);
     try {
       const resp = await fetch('/api/admin/nexa-config/verify', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: buildHeaders(),
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(candidate ? { apiKey: candidate } : {}),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok) {
@@ -329,58 +343,24 @@ export function AdminDashboardView({
         return;
       }
       setKeyCheckState('valid');
-      setKeyCheckMsg(
-        `${data.message || 'API Key VALID & terhubung!'}${
-          typeof data.latencyMs === 'number' ? ` (${data.latencyMs}ms)` : ''
-        }`
-      );
+      const okMsg = `${data.message || 'API Key VALID & terhubung!'}${
+        typeof data.latencyMs === 'number' && !String(data.message || '').includes('ms)')
+          ? ` (${data.latencyMs}ms)`
+          : ''
+      }`;
+      setKeyCheckMsg(okMsg);
+      if (data.saved) {
+        setNexaKeyInput('');
+        setBanner({ type: 'ok', text: okMsg });
+        await loadNexaConfig();
+        onCatalogUpdated?.();
+      }
     } catch {
       setKeyCheckState('invalid');
       setKeyCheckMsg('Gagal terhubung ke server untuk memeriksa API Key.');
       triggerKeyShake();
     } finally {
       setVerifyingKey(false);
-    }
-  };
-
-  const handleSaveNexaKey = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingKey(true);
-    setBanner(null);
-    setKeyCheckMsg('');
-    const candidate = nexaKeyInput.trim();
-    try {
-      const resp = await fetch('/api/admin/nexa-config', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          ...buildHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ apiKey: candidate }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.ok) {
-        setKeyCheckState('invalid');
-        const errText = data.error || 'API Key dari api.nexadev.my.id/home SALAH atau tidak aktif.';
-        setKeyCheckMsg(errText);
-        setBanner({ type: 'err', text: errText });
-        triggerKeyShake();
-        return;
-      }
-      setKeyCheckState(data.configured ? 'valid' : 'idle');
-      setKeyCheckMsg(data.message || 'API Key valid & otomatis langsung terhubung!');
-      setBanner({ type: 'ok', text: data.message || 'API Key berhasil terhubung.' });
-      setNexaKeyInput('');
-      await loadNexaConfig();
-      onCatalogUpdated?.();
-    } catch {
-      setKeyCheckState('invalid');
-      setKeyCheckMsg('Gagal terhubung ke server saat memvalidasi API Key.');
-      setBanner({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan API Key.' });
-      triggerKeyShake();
-    } finally {
-      setSavingKey(false);
     }
   };
 
@@ -431,6 +411,20 @@ export function AdminDashboardView({
     setSyncingUpstreamLimit(true);
     setLimitTrackerMsg(null);
     try {
+      if (nexaCookieInput.trim() !== '') {
+        const prepResp = await fetch('/api/admin/nexa-limit', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            ...buildHeaders(),
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ sessionCookie: nexaCookieInput.trim() }),
+        });
+        if (prepResp.ok) {
+          setNexaCookieInput('');
+        }
+      }
       const resp = await fetch('/api/admin/nexa-limit/sync', {
         method: 'POST',
         credentials: 'same-origin',
@@ -442,7 +436,7 @@ export function AdminDashboardView({
           type: 'err',
           text:
             data.error ||
-            'Dashboard /home membutuhkan login PHPSESSID. Tempel cookie PHPSESSID di bawah atau kalibrasi angka manual sekali.',
+            'Dashboard /home membutuhkan login PHPSESSID. Tempel cookie PHPSESSID lalu klik Simpan sebelum Sinkron dari /home.',
         });
         return;
       }
@@ -859,7 +853,7 @@ export function AdminDashboardView({
         <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
           <span
             className={`px-2.5 py-1 border-2 border-[#0A0A0A] font-bold ${
-              savingKey || verifyingKey
+              verifyingKey
                 ? 'bg-[#FFD166] text-[#0A0A0A]'
                 : keyCheckState === 'invalid'
                 ? 'bg-[#D61F26] text-white'
@@ -868,7 +862,7 @@ export function AdminDashboardView({
                 : 'bg-[#D61F26] text-white'
             }`}
           >
-            {savingKey || verifyingKey
+            {verifyingKey
               ? 'STATUS: MEMERIKSA KEY...'
               : keyCheckState === 'invalid'
               ? 'STATUS: API KEY SALAH'
@@ -879,16 +873,16 @@ export function AdminDashboardView({
               : 'STATUS: BELUM DIHUBUNGKAN'}
           </span>
           {nexaConfig?.maskedKey && (
-            <span className="px-2.5 py-1 bg-white/10 border border-white/25 text-[#FAF8F3]">
+            <span className="px-2.5 py-1 bg-white/10 border border-white/25 text-[#FAF8F3] break-all">
               Key: {nexaConfig.maskedKey}
             </span>
           )}
           <span className="text-[#DCDAD2]">
             Sumber:{' '}
             {nexaConfig?.source === 'database'
-              ? 'Kunci Tersimpan di Web'
+              ? 'api.nexadev.my.id/home (Tersimpan)'
               : nexaConfig?.source === 'env'
-              ? 'Kunci Bawaan Server'
+              ? 'api.nexadev.my.id/home (Default)'
               : 'Belum diatur'}
           </span>
         </div>
@@ -909,87 +903,51 @@ export function AdminDashboardView({
           </div>
         )}
 
-        <form onSubmit={handleSaveNexaKey} className="space-y-2.5">
+        <form onSubmit={handleVerifyCurrentKey} className="space-y-2.5">
           <div className="flex flex-col sm:flex-row gap-2.5">
-            <div className="relative flex-1">
-              <input
-                type={showNexaKey ? 'text' : 'password'}
-                name="nexa_api_key_custom"
-                autoComplete="new-password"
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                value={nexaKeyInput}
-                onChange={(e) => {
-                  setNexaKeyInput(e.target.value);
-                  if (keyCheckState === 'invalid') setKeyCheckState('idle');
-                }}
-                placeholder="Tempel API Key baru dari api.nexadev.my.id/home..."
-                className="w-full pl-3.5 pr-11 py-2.5 bg-[#1A1A1A] text-white border-2 border-white/40 focus:border-[#FF6B6B] focus:outline-none font-mono text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => setShowNexaKey((s) => !s)}
-                aria-label={showNexaKey ? 'Sembunyikan key' : 'Lihat key'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-white/70 hover:text-white cursor-pointer"
-              >
-                {showNexaKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
+            <input
+              type="text"
+              name="nexa_api_key_custom"
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              value={nexaKeyInput}
+              onChange={(e) => {
+                setNexaKeyInput(e.target.value);
+                if (keyCheckState === 'invalid') setKeyCheckState('idle');
+              }}
+              placeholder="Tempel API Key baru dari api.nexadev.my.id/home..."
+              className="flex-1 px-3.5 py-2.5 bg-[#1A1A1A] text-white border-2 border-white/40 focus:border-[#FF6B6B] focus:outline-none font-mono text-xs"
+            />
             <button
-              type="button"
-              disabled={verifyingKey || savingKey || !nexaConfig?.configured}
-              onClick={handleVerifyCurrentKey}
-              className="manga-btn-paper px-4 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              type="submit"
+              disabled={verifyingKey || (!nexaKeyInput.trim() && !nexaConfig?.configured)}
+              className="manga-btn-crimson px-5 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${verifyingKey ? 'animate-spin' : ''}`} />
               <span>{verifyingKey ? 'Mengecek...' : 'Cek Key'}</span>
             </button>
-            <button
-              type="submit"
-              disabled={savingKey || verifyingKey}
-              className="manga-btn-crimson px-5 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              {savingKey ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>
-                {savingKey
-                  ? 'Memvalidasi...'
-                  : nexaKeyInput.trim()
-                  ? 'Validasi & Hubungkan'
-                  : 'Pakai Kunci Bawaan'}
-              </span>
-            </button>
           </div>
           <p className="font-mono text-[10px] text-[#DCDAD2]/85">
-            * Tombol <strong>Pakai Kunci Bawaan</strong> menghapus kunci kustom dan mengembalikan koneksi ke kunci default yang dipasang di pengaturan server (Vercel).
+            * Tempel API Key dari <strong>api.nexadev.my.id/home</strong> lalu klik <strong>Cek Key</strong> — jika key aktif, otomatis langsung tersimpan &amp; menggantikan key sebelumnya.
           </p>
         </form>
       </section>
 
       {/* Real-Time Limit Sync Card from api.nexadev.my.id/home (ADMIN ONLY) */}
       <section className="manga-panel bg-[#FFFFFF] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-[#0A0A0A] pb-3">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-[#D61F26] uppercase">
-              <Gauge className="w-3.5 h-3.5" />
-              <span>Limit Real-Time · api.nexadev.my.id/home</span>
-            </div>
-            <h2 className="font-display text-xl text-[#0A0A0A]">
-              Sinkron &amp; Pantau Kuota API Key Admin
-            </h2>
-            <p className="text-xs text-[#52504A] font-medium max-w-2xl">
-              Tampilan Admin tidak memakai label Unlimited. Setiap request endpoint ber-key yang berhasil otomatis mengurangi <strong>1 Limit</strong> secara real-time, atau sinkron langsung dengan cookie <code>PHPSESSID</code> dari dashboard.
-            </p>
+        <div className="border-b-2 border-[#0A0A0A] pb-3 space-y-1">
+          <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-[#D61F26] uppercase">
+            <Gauge className="w-3.5 h-3.5" />
+            <span>Limit Real-Time · api.nexadev.my.id/home</span>
           </div>
-          <button
-            type="button"
-            disabled={syncingUpstreamLimit}
-            onClick={handleSyncUpstreamLimit}
-            className="manga-btn-crimson px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 self-start sm:self-center"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncingUpstreamLimit ? 'animate-spin' : ''}`} />
-            <span>{syncingUpstreamLimit ? 'Menyinkronkan...' : 'Sinkron dari /home'}</span>
-          </button>
+          <h2 className="font-display text-xl text-[#0A0A0A]">
+            Sinkron &amp; Pantau Kuota API Key Admin
+          </h2>
+          <p className="text-xs text-[#52504A] font-medium max-w-2xl">
+            Tampilan Admin tidak memakai label Unlimited. Setiap request endpoint ber-key yang berhasil otomatis mengurangi <strong>1 Limit</strong> secara real-time, atau isi data di bawah lalu klik <strong>Simpan</strong> dan lanjut <strong>Sinkron dari /home</strong>.
+          </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1038,63 +996,75 @@ export function AdminDashboardView({
           </div>
         )}
 
-        <form onSubmit={handleSaveUpstreamLimit} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-          <div className="sm:col-span-3 space-y-1">
-            <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
-              SISA LIMIT REAL
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={limitRemainingInput}
-              onChange={(e) => setLimitRemainingInput(e.target.value)}
-              placeholder="Contoh: 9850"
-              className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
-            />
-          </div>
-          <div className="sm:col-span-3 space-y-1">
-            <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
-              TOTAL KUOTA
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={limitTotalInput}
-              onChange={(e) => setLimitTotalInput(e.target.value)}
-              placeholder="Contoh: 10000"
-              className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
-            />
-          </div>
-          <div className="sm:col-span-4 space-y-1">
-            <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
-              COOKIE PHPSESSID (OPSIONAL)
-            </label>
-            <div className="relative">
+        <form onSubmit={handleSaveUpstreamLimit} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+                SISA LIMIT REAL
+              </label>
               <input
-                type={showCookie ? 'text' : 'password'}
-                value={nexaCookieInput}
-                onChange={(e) => setNexaCookieInput(e.target.value)}
-                placeholder={stats?.nexaCookieConfigured ? 'Biarkan kosong untuk tetap...' : 'PHPSESSID=...'}
-                className="manga-input w-full pl-3 pr-9 py-2 font-mono text-xs"
+                type="number"
+                min={0}
+                value={limitRemainingInput}
+                onChange={(e) => setLimitRemainingInput(e.target.value)}
+                placeholder="Contoh: 205"
+                className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
               />
-              <button
-                type="button"
-                onClick={() => setShowCookie((s) => !s)}
-                aria-label="Tampilkan cookie"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#52504A] cursor-pointer"
-              >
-                {showCookie ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
+            </div>
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+                TOTAL KUOTA
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={limitTotalInput}
+                onChange={(e) => setLimitTotalInput(e.target.value)}
+                placeholder="Contoh: 5"
+                className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+                COOKIE PHPSESSID (OPSIONAL)
+              </label>
+              <div className="relative">
+                <input
+                  type={showCookie ? 'text' : 'password'}
+                  value={nexaCookieInput}
+                  onChange={(e) => setNexaCookieInput(e.target.value)}
+                  placeholder={stats?.nexaCookieConfigured ? 'Biarkan kosong untuk tetap...' : 'PHPSESSID=...'}
+                  className="manga-input w-full pl-3 pr-9 py-2 font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCookie((s) => !s)}
+                  aria-label="Tampilkan cookie"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#52504A] cursor-pointer"
+                >
+                  {showCookie ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
             </div>
           </div>
-          <div className="sm:col-span-2">
+
+          <div className="flex flex-col gap-2.5 pt-0.5">
             <button
               type="submit"
-              disabled={savingUpstreamLimit}
-              className="w-full manga-btn-ink py-2 px-3 text-xs inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              disabled={savingUpstreamLimit || syncingUpstreamLimit}
+              className="w-full manga-btn-ink py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {savingUpstreamLimit ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               <span>Simpan</span>
+            </button>
+            <button
+              type="button"
+              disabled={syncingUpstreamLimit || savingUpstreamLimit}
+              onClick={handleSyncUpstreamLimit}
+              className="w-full manga-btn-crimson py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingUpstreamLimit ? 'animate-spin' : ''}`} />
+              <span>{syncingUpstreamLimit ? 'Menyinkronkan...' : 'Sinkron dari /home'}</span>
             </button>
           </div>
         </form>

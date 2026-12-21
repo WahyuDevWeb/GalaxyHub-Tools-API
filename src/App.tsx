@@ -965,11 +965,7 @@ export default function App() {
                 <span className="w-2 h-2 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
                 <Users className="w-3.5 h-3.5 text-[#19C37D] shrink-0" />
                 <span className="tabular-nums text-white whitespace-nowrap">
-                  {presence ? presence.onlineCount : '—'} Online
-                </span>
-                <span className="text-white/40">·</span>
-                <span className="text-[#DCDAD2] tabular-nums whitespace-nowrap truncate">
-                  {presence ? `${presence.totalRegistered} Terdaftar` : 'Menghubungkan...'}
+                  {presence ? `${presence.onlineCount} Online` : 'Menghubungkan...'}
                 </span>
               </div>
 

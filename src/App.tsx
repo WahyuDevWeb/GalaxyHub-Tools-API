@@ -199,7 +199,7 @@ export default function App() {
   const [globalKeyReady, setGlobalKeyReady] = useState(false);
   const [snippetCount, setSnippetCount] = useState<number>(NEXA_BASELINE_SNIPPETS.length);
   const [adminOnline24h, setAdminOnline24h] = useState<boolean>(true);
-  const [aiAutoReplyEnabled, setAiAutoReplyEnabled] = useState<boolean>(true);
+  const [aiAutoReplyEnabled, setAiAutoReplyEnabled] = useState<boolean>(false);
   const [adminLimit, setAdminLimit] = useState<{
     total: number;
     used: number;
@@ -228,8 +228,10 @@ export default function App() {
         const sData = await sResp.json();
         if (typeof sData.totalSnippets === 'number') setSnippetCount(sData.totalSnippets);
         if (typeof sData.globalKeyReady === 'boolean') setGlobalKeyReady(sData.globalKeyReady);
-        if (typeof sData.adminOnline24h === 'boolean') setAdminOnline24h(sData.adminOnline24h);
-        if (typeof sData.aiAutoReplyEnabled === 'boolean') setAiAutoReplyEnabled(sData.aiAutoReplyEnabled);
+        if (typeof sData.adminOnline24h === 'boolean') {
+          setAdminOnline24h(sData.adminOnline24h);
+          setAiAutoReplyEnabled(!sData.adminOnline24h);
+        }
       }
     } catch {
       // Ignore
@@ -250,8 +252,10 @@ export default function App() {
         if (!resp.ok) return;
         const data = await resp.json();
         if (!active) return;
-        if (typeof data.adminOnline24h === 'boolean') setAdminOnline24h(data.adminOnline24h);
-        if (typeof data.aiAutoReplyEnabled === 'boolean') setAiAutoReplyEnabled(data.aiAutoReplyEnabled);
+        if (typeof data.adminOnline24h === 'boolean') {
+          setAdminOnline24h(data.adminOnline24h);
+          setAiAutoReplyEnabled(!data.adminOnline24h);
+        }
       } catch {
         // Ignore transient errors
       }
@@ -686,12 +690,17 @@ export default function App() {
         method: 'POST',
         credentials: 'same-origin',
         headers,
-        body: JSON.stringify({ adminOnline24h: nextOnline }),
+        body: JSON.stringify({
+          adminOnline24h: nextOnline,
+          aiAutoReplyEnabled: !nextOnline,
+        }),
       });
       if (resp.ok) {
         const data = await resp.json().catch(() => ({}));
-        if (typeof data.adminOnline24h === 'boolean') setAdminOnline24h(data.adminOnline24h);
-        if (typeof data.aiAutoReplyEnabled === 'boolean') setAiAutoReplyEnabled(data.aiAutoReplyEnabled);
+        if (typeof data.adminOnline24h === 'boolean') {
+          setAdminOnline24h(data.adminOnline24h);
+          setAiAutoReplyEnabled(!data.adminOnline24h);
+        }
       }
     },
     [authHeader]
@@ -1725,9 +1734,9 @@ export default function App() {
                   setChatOpen(true);
                 }}
                 onCatalogUpdated={refreshCatalog}
-                onLiveStatusChanged={({ adminOnline24h: nextOn, aiAutoReplyEnabled: nextAi }) => {
+                onLiveStatusChanged={({ adminOnline24h: nextOn }) => {
                   setAdminOnline24h(nextOn);
-                  setAiAutoReplyEnabled(nextAi);
+                  setAiAutoReplyEnabled(!nextOn);
                 }}
                 onAdminLimitChanged={(nextLimit) => setAdminLimit(nextLimit)}
                 onNotificationsChanged={fetchNotifications}

@@ -54,7 +54,7 @@ export function LiveChatDrawer({
   authHeader,
   initialTargetEmail,
   adminOnline24h = true,
-  aiAutoReplyEnabled = true,
+  aiAutoReplyEnabled = !adminOnline24h,
   onToggleAdminOnline,
   onClose,
   onChatRead,
@@ -294,12 +294,13 @@ export function LiveChatDrawer({
                     />
                     <span className="truncate">
                       {isAdmin
-                        ? activeEmail || 'Pilih user (termasuk log AI)'
+                        ? activeEmail ||
+                          (adminOnline24h
+                            ? 'Admin ON · AI Auto-Reply OFF'
+                            : 'Admin OFF · AI Auto-Reply ON')
                         : adminOnline24h
-                        ? 'Admin Online 24 Jam · Bisa Kirim Foto'
-                        : aiAutoReplyEnabled
-                        ? 'Admin Offline · AI Auto-Reply Aktif'
-                        : 'Admin Offline'}
+                        ? 'Admin Online 24 Jam · AI OFF · Bisa Kirim Foto'
+                        : 'Admin Offline · AI Auto-Reply ON'}
                     </span>
                   </div>
                 </div>
@@ -311,9 +312,13 @@ export function LiveChatDrawer({
                     disabled={togglingOnline}
                     onClick={handleToggleOnline}
                     className={`px-2.5 py-1.5 font-mono text-[10px] font-bold border-2 border-white/50 inline-flex items-center gap-1 cursor-pointer ${
-                      adminOnline24h ? 'bg-[#0F7B53] text-white' : 'bg-[#52504A] text-white'
+                      adminOnline24h ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
                     }`}
-                    title="Ubah status Admin Online / Offline"
+                    title={
+                      adminOnline24h
+                        ? 'Admin ON (AI OFF) — klik untuk matikan Admin agar AI ON'
+                        : 'Admin OFF (AI ON) — klik untuk aktifkan Admin agar AI OFF'
+                    }
                   >
                     <Power className="w-3 h-3" />
                     <span>{adminOnline24h ? 'ON' : 'OFF'}</span>
@@ -506,7 +511,7 @@ export function LiveChatDrawer({
                 {/* Quick Chips (User only — includes instant zero-key AI GalaxyHub) */}
                 {!isAdmin && (
                   <div className="px-3 py-2 border-t-2 border-[#0A0A0A] bg-[#ECEAE3] flex items-center gap-2 overflow-x-auto shrink-0">
-                    {aiAutoReplyEnabled && (
+                    {!adminOnline24h && aiAutoReplyEnabled && (
                       <button
                         type="button"
                         disabled={sending}

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
-  Bot,
   Check,
   CheckCircle2,
   Coins,
@@ -213,13 +212,10 @@ export function AdminDashboardView({
         setUsers((data.users || []) as AdminUserRow[]);
         setTopupOrders((data.topupOrders || []) as AdminTopUpOrder[]);
         setRecentNotifications((data.recentNotifications || []) as AdminNotificationRow[]);
-        if (
-          typeof nextStats?.adminOnline24h === 'boolean' &&
-          typeof nextStats?.aiAutoReplyEnabled === 'boolean'
-        ) {
+        if (typeof nextStats?.adminOnline24h === 'boolean') {
           onLiveStatusChanged?.({
             adminOnline24h: nextStats.adminOnline24h,
-            aiAutoReplyEnabled: nextStats.aiAutoReplyEnabled,
+            aiAutoReplyEnabled: !nextStats.adminOnline24h,
           });
         }
         if (
@@ -258,10 +254,7 @@ export function AdminDashboardView({
     return () => window.clearInterval(timer);
   }, [loadOverview, loadNexaConfig]);
 
-  const handleToggleLiveStatus = async (patch: {
-    adminOnline24h?: boolean;
-    aiAutoReplyEnabled?: boolean;
-  }) => {
+  const handleToggleAdminOnline = async (nextAdminOnline: boolean) => {
     setTogglingStatus(true);
     setBanner(null);
     try {
@@ -272,31 +265,34 @@ export function AdminDashboardView({
           ...buildHeaders(),
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(patch),
+        body: JSON.stringify({
+          adminOnline24h: nextAdminOnline,
+          aiAutoReplyEnabled: !nextAdminOnline,
+        }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok) {
         setBanner({ type: 'err', text: data.error || 'Gagal mengubah status live Admin.' });
         return;
       }
+      const nextOnline = Boolean(data.adminOnline24h);
+      const nextAi = !nextOnline;
       setStats((prev) =>
         prev
           ? {
               ...prev,
-              adminOnline24h: Boolean(data.adminOnline24h),
-              aiAutoReplyEnabled: Boolean(data.aiAutoReplyEnabled),
+              adminOnline24h: nextOnline,
+              aiAutoReplyEnabled: nextAi,
             }
           : prev
       );
       onLiveStatusChanged?.({
-        adminOnline24h: Boolean(data.adminOnline24h),
-        aiAutoReplyEnabled: Boolean(data.aiAutoReplyEnabled),
+        adminOnline24h: nextOnline,
+        aiAutoReplyEnabled: nextAi,
       });
       setBanner({
         type: 'ok',
-        text: `Status diperbarui: Admin 24J ${data.adminOnline24h ? 'ONLINE' : 'OFFLINE'} · AI Auto-Reply ${
-          data.aiAutoReplyEnabled ? 'AKTIF' : 'NONAKTIF'
-        }.`,
+        text: `Status diperbarui: Admin ${nextOnline ? 'ON (AI Auto-Reply otomatis OFF)' : 'OFF (AI Auto-Reply otomatis ON)'}.`,
       });
     } catch {
       setBanner({ type: 'err', text: 'Koneksi gagal saat mengubah status live.' });
@@ -693,7 +689,7 @@ export function AdminDashboardView({
   }
 
   const adminOnline = Boolean(stats?.adminOnline24h ?? true);
-  const aiAutoReply = Boolean(stats?.aiAutoReplyEnabled ?? true);
+  const aiAutoReply = !adminOnline;
 
   return (
     <div className="space-y-8">
@@ -708,7 +704,7 @@ export function AdminDashboardView({
             Manajemen User, Limit, TopUp &amp; Update
           </h1>
           <p className="text-sm text-[#52504A] font-medium max-w-2xl">
-            Atur status Admin 24 Jam &amp; AI Auto-Reply, setujui TopUp SeaBank, kelola limit user, kirim/hapus notifikasi global, atur 1 API Key NexaDev (/home), dan cek update 2 sumber.
+            Atur status Admin Online &amp; AI Auto-Reply dalam 1 tombol, setujui TopUp SeaBank, kelola limit user, kirim/hapus notifikasi global, atur 1 API Key NexaDev (/home), dan cek update 2 sumber.
           </p>
         </div>
 
@@ -759,56 +755,54 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* Admin Online 24H + AI Auto-Reply Toggle Panel */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="manga-panel p-5 flex items-center justify-between gap-4 bg-[#FFFFFF]">
-          <div className="space-y-1">
+      {/* Unified Admin Online + AI Auto-Reply Single Toggle Panel */}
+      <section>
+        <div className="manga-panel p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FFFFFF]">
+          <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-[#52504A]">
               <Radio className={`w-3.5 h-3.5 ${adminOnline ? 'text-[#0F7B53]' : 'text-[#D61F26]'}`} />
-              <span>Status Admin Online 24 Jam</span>
+              <span>STATUS ADMIN ONLINE &amp; AI AUTO-REPLY (1 KONTROL)</span>
             </div>
-            <div className="font-display text-xl text-[#0A0A0A]">
-              {adminOnline ? 'ADMIN ONLINE 24 JAM' : 'ADMIN SEDANG OFFLINE'}
+            <div className="font-display text-xl sm:text-2xl text-[#0A0A0A]">
+              {adminOnline
+                ? 'ADMIN ONLINE 24 JAM · AI AUTO-REPLY OFF'
+                : 'ADMIN SEDANG OFF · AI AUTO-REPLY ON'}
             </div>
-            <p className="text-xs text-[#52504A] font-medium">
-              Tampil real-time di Live Chat semua user. Saat OFF, AI otomatis membalas pesan user.
+            <p className="text-xs text-[#52504A] font-medium max-w-2xl leading-relaxed">
+              {adminOnline
+                ? 'Admin aktif di Live Chat semua user dan AI Auto-Reply otomatis nonaktif. Klik tombol ke OFF jika Admin sedang istirahat agar AI otomatis membalas chat user.'
+                : 'Admin sedang offline — AI Auto-Reply otomatis aktif membalas pertanyaan seputar GalaxyHub (dan mengarahkan ke Telegram @WahyuDevWeb). Klik ke ON saat Admin kembali online.'}
             </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span
+                className={`px-2 py-0.5 border-2 border-[#0A0A0A] font-mono text-[10px] font-bold ${
+                  adminOnline ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
+                }`}
+              >
+                ADMIN: {adminOnline ? 'ON' : 'OFF'}
+              </span>
+              <span
+                className={`px-2 py-0.5 border-2 border-[#0A0A0A] font-mono text-[10px] font-bold ${
+                  aiAutoReply ? 'bg-[#1D9BF0] text-white' : 'bg-[#ECEAE3] text-[#52504A]'
+                }`}
+              >
+                AI AUTO-REPLY: {aiAutoReply ? 'ON' : 'OFF'}
+              </span>
+            </div>
           </div>
-          <button
+
+          <motion.button
             type="button"
             disabled={togglingStatus}
-            onClick={() => handleToggleLiveStatus({ adminOnline24h: !adminOnline })}
-            className={`px-5 py-3 text-xs font-mono font-bold border-[3px] border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 ${
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.94 }}
+            onClick={() => handleToggleAdminOnline(!adminOnline)}
+            className={`px-6 py-3.5 text-xs sm:text-sm font-mono font-bold border-[3px] border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors ${
               adminOnline ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
             }`}
           >
-            {adminOnline ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        <div className="manga-panel p-5 flex items-center justify-between gap-4 bg-[#FFFFFF]">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-[#52504A]">
-              <Bot className={`w-3.5 h-3.5 ${aiAutoReply ? 'text-[#1D9BF0]' : 'text-[#52504A]'}`} />
-              <span>AI Auto-Reply Web (Tanpa API Key)</span>
-            </div>
-            <div className="font-display text-xl text-[#0A0A0A]">
-              {aiAutoReply ? 'AI AUTO-REPLY AKTIF' : 'AI AUTO-REPLY NONAKTIF'}
-            </div>
-            <p className="text-xs text-[#52504A] font-medium">
-              Hanya menjawab topik website GalaxyHub, menolak pertanyaan pribadi, &amp; mengarahkan ke Telegram @WahyuDevWeb.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={togglingStatus}
-            onClick={() => handleToggleLiveStatus({ aiAutoReplyEnabled: !aiAutoReply })}
-            className={`px-5 py-3 text-xs font-mono font-bold border-[3px] border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 ${
-              aiAutoReply ? 'bg-[#1D9BF0] text-white' : 'bg-[#ECEAE3] text-[#0A0A0A]'
-            }`}
-          >
-            {aiAutoReply ? 'ON' : 'OFF'}
-          </button>
+            {adminOnline ? 'ADMIN ON' : 'ADMIN OFF'}
+          </motion.button>
         </div>
       </section>
 

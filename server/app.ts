@@ -254,7 +254,7 @@ const globalConfig: GlobalConfig = {
   upstreamLimitUsed: 0,
   defaultSignupLimit: 50,
   adminOnline24h: true,
-  aiAutoReplyEnabled: true,
+  aiAutoReplyEnabled: false,
   updatedAt: new Date().toISOString(),
 };
 const chatMessages: ChatMessage[] = [];
@@ -420,9 +420,7 @@ function loadStoreFromDisk(): void {
       if (typeof gc.adminOnline24h === 'boolean') {
         globalConfig.adminOnline24h = gc.adminOnline24h;
       }
-      if (typeof gc.aiAutoReplyEnabled === 'boolean') {
-        globalConfig.aiAutoReplyEnabled = gc.aiAutoReplyEnabled;
-      }
+      globalConfig.aiAutoReplyEnabled = !globalConfig.adminOnline24h;
       if (typeof gc.upstreamLimitSyncedAt === 'string') {
         globalConfig.upstreamLimitSyncedAt = gc.upstreamLimitSyncedAt;
       }
@@ -601,9 +599,7 @@ async function ensureDbHydrated(): Promise<void> {
           if (typeof parsed.adminOnline24h === 'boolean') {
             globalConfig.adminOnline24h = parsed.adminOnline24h;
           }
-          if (typeof parsed.aiAutoReplyEnabled === 'boolean') {
-            globalConfig.aiAutoReplyEnabled = parsed.aiAutoReplyEnabled;
-          }
+          globalConfig.aiAutoReplyEnabled = !globalConfig.adminOnline24h;
           if (Number.isFinite(parsed.upstreamLimitTotal) && Number(parsed.upstreamLimitTotal) >= 0) {
             globalConfig.upstreamLimitTotal = Math.floor(Number(parsed.upstreamLimitTotal));
           }
@@ -3741,7 +3737,6 @@ export function createApp() {
     }
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     const imageUrl = sanitizeImageDataUrl(req.body?.imageUrl);
-    const askAi = Boolean(req.body?.askAi);
     if (!text && !imageUrl) {
       res.status(400).json({ error: 'Pesan atau foto lampiran tidak boleh kosong.' });
       return;
@@ -3775,7 +3770,7 @@ export function createApp() {
         previewText.slice(0, 180),
         'chat'
       );
-      if (text && globalConfig.aiAutoReplyEnabled && (!globalConfig.adminOnline24h || askAi)) {
+      if (text && !globalConfig.adminOnline24h && globalConfig.aiAutoReplyEnabled) {
         const replyText = generateWebsiteAiReply(text, globalConfig.adminOnline24h);
         aiReply = addChatMessage(
           targetEmail,
@@ -4005,14 +4000,14 @@ export function createApp() {
     res.json({ ok: true, deletedCount });
   });
 
-  // Admin-only: Toggle Admin Online 24H & AI Auto-Reply status
+  // Admin-only: Single unified toggle (Admin ON => AI OFF, Admin OFF => AI ON)
   app.post('/api/admin/live-status', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
     if (typeof req.body?.adminOnline24h === 'boolean') {
       globalConfig.adminOnline24h = req.body.adminOnline24h;
+    } else if (typeof req.body?.aiAutoReplyEnabled === 'boolean') {
+      globalConfig.adminOnline24h = !req.body.aiAutoReplyEnabled;
     }
-    if (typeof req.body?.aiAutoReplyEnabled === 'boolean') {
-      globalConfig.aiAutoReplyEnabled = req.body.aiAutoReplyEnabled;
-    }
+    globalConfig.aiAutoReplyEnabled = !globalConfig.adminOnline24h;
     globalConfig.updatedAt = new Date().toISOString();
     persistAdminLiveConfigToDb();
     flushStoreSync();

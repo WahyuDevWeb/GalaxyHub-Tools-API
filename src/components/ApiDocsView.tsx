@@ -85,15 +85,10 @@ export function ApiDocsView({
   upstreamLimitRemaining = null,
   upstreamLimitTotal = null,
   onRegenerateKey,
-  onSaveCustomKey,
   onOpenTool,
   onOpenTopUp,
 }: ApiDocsViewProps) {
   const [copied, setCopied] = useState(false);
-  const [editingKey, setEditingKey] = useState(false);
-  const [customKeyDraft, setCustomKeyDraft] = useState('');
-  const [savingCustom, setSavingCustom] = useState(false);
-  const [keyFeedback, setKeyFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'free' | 'key'>('all');
   const [results, setResults] = useState<Record<string, EndpointCheckResult>>({});
   const [isCheckingAll, setIsCheckingAll] = useState(false);
@@ -139,26 +134,6 @@ export function ApiDocsView({
     navigator.clipboard?.writeText(apiKey).catch(() => {});
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
-  };
-
-  const handleCustomKeySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!onSaveCustomKey) return;
-    setSavingCustom(true);
-    setKeyFeedback(null);
-    try {
-      await onSaveCustomKey(customKeyDraft.trim());
-      setKeyFeedback({ type: 'ok', text: 'API Key bot pribadi berhasil diperbarui!' });
-      setEditingKey(false);
-      setCustomKeyDraft('');
-    } catch (err) {
-      setKeyFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal mengubah API Key pribadi.',
-      });
-    } finally {
-      setSavingCustom(false);
-    }
   };
 
   const buildHeaders = async (): Promise<Record<string, string>> => {
@@ -412,7 +387,7 @@ export function ApiDocsView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#0A0A0A]">
                 <Bot className="w-4 h-4" />
-                <span>API Key Bot Pribadi (Bebas Ubah)</span>
+                <span>API Key Bot Pribadi</span>
               </div>
               <span className="font-mono text-[11px] text-[#0F7B53] font-bold tabular-nums">
                 {limitDisplayText}
@@ -428,68 +403,23 @@ export function ApiDocsView({
               </code>
             </div>
 
-            {keyFeedback && (
-              <div
-                className={`text-xs font-bold px-3 py-2 border-2 border-[#0A0A0A] ${
-                  keyFeedback.type === 'ok'
-                    ? 'bg-[#E9F7F1] text-[#0F7B53]'
-                    : 'bg-[#D61F26] text-white'
-                }`}
-              >
-                {keyFeedback.text}
-              </div>
-            )}
-
-            {editingKey && onSaveCustomKey && (
-              <form onSubmit={handleCustomKeySubmit} className="flex flex-col sm:flex-row gap-2 pt-1">
-                <input
-                  type="text"
-                  value={customKeyDraft}
-                  onChange={(e) => setCustomKeyDraft(e.target.value)}
-                  placeholder="Contoh: WahyuBot_2026 (8-64 karakter)"
-                  className="manga-input flex-1 px-3 py-2 font-mono text-xs"
-                  required
-                />
-                <button
-                  type="submit"
-                  disabled={savingCustom}
-                  className="manga-btn-crimson px-4 py-2 text-xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                >
-                  {savingCustom ? 'Menyimpan...' : 'Simpan Custom'}
-                </button>
-              </form>
-            )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handleCopyKey}
-              className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="manga-btn-ink px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Disalin' : 'Salin Key'}</span>
             </button>
-            {onSaveCustomKey && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingKey((v) => !v);
-                  setKeyFeedback(null);
-                  setCustomKeyDraft(apiKey);
-                }}
-                className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>{editingKey ? 'Batal Ubah' : 'Ubah Custom Key'}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={onRegenerateKey}
-              className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Acak Key</span>
+              <span>Ganti Key</span>
             </button>
           </div>
         </motion.div>

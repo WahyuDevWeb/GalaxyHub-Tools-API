@@ -1315,11 +1315,11 @@ export default function App() {
                       GalaxyHub Tools &amp; API
                     </span>
                     <span className="block mt-2 text-[1.15rem] sm:text-[1.6rem] lg:text-[1.8rem] leading-[1.2] text-[#D61F26] text-balance">
-                      Pusat API Cepat untuk Website &amp; Bot
+                      Pusat API Cepat Untuk Website &amp; Bot
                     </span>
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    Endpoint API Gratis Yang Siap Pakai Buat Project Website, bot Wa Dan Lain-lain. Download, AI, Islami, Tools, Canvas Semua Sudah Ada
+                    Endpoint API Gratis Yang Siap Pakai Buat Project Website, Bot Wa Dan Lain-lain. Download, AI, Islami, Tools, Canvas Semua Sudah Ada
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <motion.button

@@ -50,7 +50,7 @@ export const TOPUP_PACKAGES: TopUpPackage[] = [
       '10.000 Limit Request API',
       'Paling Hemat untuk Bot WA Skala Besar',
       'Pakai 1 Jalur API Key Server Admin',
-      'Akses Penuh 149+ Endpoint & Update',
+      'Akses Penuh 151+ Endpoint & Update',
     ],
   },
 ];

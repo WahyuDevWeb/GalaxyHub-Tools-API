@@ -2,7 +2,7 @@
 
 # GALAXYHUB
 
-**Portal 149 Endpoint REST API (`api.nexadev.my.id`), Sinkronisasi Kuota Real-Time, dan Cek Update Akurat dalam Tema Manga Jepang Penuh.**
+**Portal 151 Endpoint REST API (`api.nexadev.my.id`), Sinkronisasi Kuota Real-Time, dan Cek Update Akurat dalam Tema Manga Jepang Penuh.**
 
 [![React 19](https://img.shields.io/badge/React-19-0A0A0A?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-0A0A0A?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -13,7 +13,7 @@
 
 <br />
 
-**149 Endpoint Aktif** &nbsp;&middot;&nbsp; **13 Kategori** &nbsp;&middot;&nbsp; **1 Jalur API Key NexaDev (`/home`)**
+**151 Endpoint Aktif** &nbsp;&middot;&nbsp; **13 Kategori** &nbsp;&middot;&nbsp; **1 Jalur API Key NexaDev (`/home`)**
 
 [Fitur](#fitur-utama) &nbsp;&middot;&nbsp; [Panduan `.env`](#panduan-lengkap-environment-variables-env) &nbsp;&middot;&nbsp; [API Backend](#referensi-api-backend) &nbsp;&middot;&nbsp; [Lokal](#menjalankan-secara-lokal) &nbsp;&middot;&nbsp; [Deploy Vercel](#deploy-ke-github--vercel)
 
@@ -25,7 +25,7 @@
 
 **GalaxyHub Tools & API** adalah markas developer bertema **komik Manga Jepang penuh** dari halaman masuk, login/daftar, dashboard, dokumentasi API, notifikasi, Live Chat, Panel Admin, hingga halaman About creator dengan centang biru terverifikasi.
 
-Website ini terhubung langsung ke **[https://api.nexadev.my.id](https://api.nexadev.my.id)** — seluruh **149 endpoint aktif** di **13 kategori** (**129 endpoint publik** dan **20 endpoint ber-key** satu jalur lewat **[https://api.nexadev.my.id/home](https://api.nexadev.my.id/home)**). Alur kuota berjalan satu arah: **`api.nexadev.my.id` → GalaxyHub → User**, sehingga user biasa hanya memakai **API Key GalaxyHub (`glx_...`)** dan tidak pernah melihat API Key upstream server.
+Website ini terhubung langsung ke **[https://api.nexadev.my.id](https://api.nexadev.my.id)** — seluruh **151 endpoint aktif** di **13 kategori** (**131 endpoint publik** dan **20 endpoint ber-key** satu jalur lewat **[https://api.nexadev.my.id/home](https://api.nexadev.my.id/home)**). Alur kuota berjalan satu arah: **`api.nexadev.my.id` → GalaxyHub → User**, sehingga user biasa hanya memakai **API Key GalaxyHub (`glx_...`)** dan tidak pernah melihat API Key upstream server.
 
 Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuDevWeb)).
 
@@ -36,9 +36,9 @@ Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuD
 | Modul | Ringkasan |
 | :--- | :--- |
 | **Tema Manga Penuh & Tanpa Teks Terpotong** | Panel tinta `#0A0A0A`, bayangan komik tegas, pola halftone, aksen `#D61F26`, dan layout responsif sehingga tidak ada teks yang terpotong di layar HP maupun desktop. |
-| **149 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser beserta tab contoh kode **cURL, JS, Python, dan PHP**. |
+| **151 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser beserta tab contoh kode **cURL, JS, Python, dan PHP**. |
 | **1 Jalur API Key Server (`NEXA_API_KEY`)** | Cukup 1 API Key milik Admin dari `/home` untuk seluruh `20` endpoint ber-key. User cukup memakai API Key GalaxyHub (`glx_...`) pribadi dengan tombol **Salin Key** & **Ganti Key** di menu **API Docs**. |
-| **Auto-Login & Sinkron Limit Real-Time (`/home`)** | Di Panel Admin tersedia **Opsi 1 Auto-Login** (Username & Password terenkripsi) yang otomatis login ulang saat sesi `PHPSESSID` kedaluwarsa (~30 jam), serta **Opsi 2 Cache `PHPSESSID` / Limit Manual** untuk memantau sisa limit server real-time. |
+| **Auto-Login & Sinkron Limit Real-Time (`/home`)** | Di Panel Admin tersedia satu form terpadu Auto-Login (`login.php`) & baca limit real-time (`dashboard.php`) yang otomatis memperbarui `PHPSESSID`, sisa limit, dan total kuota lewat tombol **Login & Sinkron** serta **Simpan**. |
 | **Cek Update Micro-Diff & Salin Update** | Khusus Admin. Menggunakan fingerprint **SHA-256** tanpa cache untuk mendeteksi perubahan sekecil apa pun (endpoint baru, perubahan parameter/field sebelum → sesudah, dan endpoint dihapus). Tombol **Salin Update** dan **Update Sekarang** hanya muncul setelah **Cek Update** diklik dan perubahan benar-benar terdeteksi. |
 | **TopUp Limit & Kontrol Penuh Admin** | Paket **Plus** (`3.000` limit / `Rp 10.800`), **Pro** (`5.000` limit / `Rp 15.800`), **Max** (`10.000` limit / `Rp 20.800`). Manual **SeaBank** (`901590547224` a.n. `Wahyu Ramadhan`) aktif; QRIS otomatis berstatus *Maintenance*. |
 | **Admin Online / AI Auto-Reply Terpadu** | Satu toggle ON/OFF real-time: saat **Admin ON**, AI Auto-Reply otomatis **OFF** dan sebaliknya. AI berbasis aturan lokal (**tanpa API Key eksternal**) yang hanya menjawab seputar website GalaxyHub dan mengarahkan ke Telegram `@WahyuDevWeb`. |
@@ -115,14 +115,14 @@ Daftar/Login Email+Password dan Login Google **sudah berjalan tanpa ini**. Isi h
 +-------------------------------------------------------------------+
 |                Express API Gateway (server/app.ts)                |
 |  • Vercel Handler (api/index.ts)      • 1 Jalur NEXA_API_KEY      |
-|  • 149 Allowlisted Endpoints (13 Kat.)• SHA-256 Micro-Diff Sync   |
+|  • 151 Allowlisted Endpoints (13 Kat.)• SHA-256 Micro-Diff Sync   |
 |  • Auto-Login /home (AES-256-GCM)     • Retry PG Drizzle Cause    |
 +-----------+-----------------------+-----------------------+-------+
             |                       |                       |
             v                       v                       v
 +-----------------------+ +--------------------+ +------------------+
 |  PostgreSQL / CloudSQL| |   api.nexadev.my.id| |  Firebase Auth   |
-|  • users              | | • 149 Endpoint API | |  (Google Login)  |
+|  • users              | | • 151 Endpoint API | |  (Google Login)  |
 |  • chat_messages      | | • /home Auto-Login | |                  |
 |  • notifications      | |   & Limit Real-Time| |                  |
 |  • app_settings       | |                    | |                  |
@@ -136,7 +136,7 @@ Daftar/Login Email+Password dan Login Google **sudah berjalan tanpa ini**. Isi h
 ### Autentikasi & Akun
 | Method &amp; Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
-| `GET /api/auth/status` | Publik | Status email OTP, Firebase, database, total endpoint (`149`), &amp; `globalKeyReady` |
+| `GET /api/auth/status` | Publik | Status email OTP, Firebase, database, total endpoint (`151`), &amp; `globalKeyReady` |
 | `POST /api/auth/register` | Publik | Daftar langsung dengan Nama, Email, &amp; Password |
 | `POST /api/auth/login` | Publik | Login email + password |
 | `POST /api/auth/google` | Publik | Verifikasi token Google Firebase &amp; buat sesi server |
@@ -151,7 +151,7 @@ Daftar/Login Email+Password dan Login Google **sudah berjalan tanpa ini**. Isi h
 ### Katalog, Proxy, Auto-Login &amp; Cek Update Real-Time
 | Method &amp; Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
-| `GET /api/gateway/catalog` | Publik | Daftar 149+ endpoint aktif, 13+ kategori, &amp; status `globalKeyReady` |
+| `GET /api/gateway/catalog` | Publik | Daftar 151+ endpoint aktif, 13+ kategori, &amp; status `globalKeyReady` |
 | `GET/POST /api/gateway/proxy` | Wajib | Proxy allowlist (otomatis menyisipkan `NEXA_API_KEY`, cek kuota server, &amp; potong limit user) |
 | `GET /api/updates/check` | **Admin** | Cek update real-time (hash SHA-256, diff per-field, endpoint baru/diperbarui/dihapus, &amp; `reportText` untuk **Salin Update**) |
 | `POST /api/updates/apply` | **Admin** | Terapkan &amp; simpan seluruh pembaruan endpoint ke database &amp; katalog aktif |

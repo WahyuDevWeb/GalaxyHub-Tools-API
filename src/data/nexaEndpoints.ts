@@ -1,6 +1,6 @@
 // Full endpoint catalog exclusively synced from https://api.nexadev.my.id
-// Total: 149 endpoints (129 public free, 20 needKey via /home)
-// Last auto-sync: 2026-12-22T20:06:29.787Z
+// Total: 151 endpoints (131 public free, 20 needKey via /home)
+// Last auto-sync: 2026-12-22T22:20:57.367Z
 
 export interface NexaEndpointParam {
   name: string;
@@ -4080,5 +4080,60 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
       }
     ],
     "updatedAt": "2026-12-21T21:11:34+00:00"
+  },
+  {
+    "id": "custom_1797976023_6865",
+    "name": "fakeffold",
+    "method": "GET",
+    "path": "/api/ffold",
+    "folder": "Canvas",
+    "subfolder": "ffold",
+    "description": "buat lobby canvas ff old",
+    "outputType": "image",
+    "needKey": false,
+    "keyParam": "key",
+    "keyDesc": "Gratis 100% publik tanpa API key",
+    "example": "",
+    "params": [
+      {
+        "name": "username",
+        "type": "text",
+        "required": false,
+        "placeholder": "",
+        "defaultValue": ""
+      }
+    ],
+    "updatedAt": "2026-12-22T21:47:03+00:00"
+  },
+  {
+    "id": "custom_1797976413_4868",
+    "name": "fakeml",
+    "method": "GET",
+    "path": "/api/fakeml",
+    "folder": "Canvas",
+    "subfolder": "fakeml",
+    "description": "fakeml",
+    "outputType": "image",
+    "needKey": false,
+    "keyParam": "key",
+    "keyDesc": "Gratis 100% publik tanpa API key",
+    "example": "",
+    "params": [
+      {
+        "name": "username",
+        "type": "text",
+        "required": false,
+        "placeholder": "",
+        "defaultValue": ""
+      },
+      {
+        "name": "avatar",
+        "type": "text",
+        "required": false,
+        "placeholder": "",
+        "defaultValue": ""
+      }
+    ],
+    "updatedAt": "2026-12-22T21:53:33+00:00"
   }
 ];

@@ -192,7 +192,7 @@ export function buildCategories(folders: string[]): Array<{
 
 export const CATEGORIES = buildCategories(NEXA_FOLDERS);
 
-// Baseline full catalog: ALL 149 endpoints across 13 categories from api.nexadev.my.id
+// Baseline full catalog: ALL 151 endpoints across 13 categories from api.nexadev.my.id
 export const TOOLS_CATALOG: ToolDef[] = NEXA_ENDPOINTS.map(mapNexaEndpointToTool);
 
 export { NEXA_API_BASE, NEXA_DASHBOARD_URL, NEXA_ENDPOINTS, NEXA_FOLDERS };

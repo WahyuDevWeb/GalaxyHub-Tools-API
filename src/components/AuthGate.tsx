@@ -487,7 +487,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     </div>
   );
 
-  const epCount = serverStatus?.totalEndpoints || 149;
+  const epCount = serverStatus?.totalEndpoints || 151;
   const catCount = serverStatus?.totalCategories || 13;
   const adminClaimAvailable = serverStatus && !serverStatus.adminPasswordConfigured;
 

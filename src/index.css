@@ -467,11 +467,6 @@ a:focus-visible {
   80% { transform: translateX(4px); }
 }
 
-@keyframes manga-marquee {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
-}
-
 @keyframes manga-speed-spin {
   0% { transform: rotate(0deg) scale(1.35); }
   100% { transform: rotate(360deg) scale(1.35); }
@@ -497,23 +492,6 @@ a:focus-visible {
 
 .manga-shake {
   animation: manga-shake 380ms ease-in-out;
-}
-
-.manga-marquee-wrap {
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.manga-marquee-track {
-  display: inline-flex;
-  align-items: center;
-  gap: 2.25rem;
-  min-width: max-content;
-  animation: manga-marquee 22s linear infinite;
-}
-
-.manga-marquee-wrap:hover .manga-marquee-track {
-  animation-play-state: paused;
 }
 
 /* Crisp radial Manga ink speedlines drifting strictly behind hero content */
@@ -549,7 +527,7 @@ a:focus-visible {
   .manga-tap, .manga-panel, .manga-panel-ink, .manga-card, .manga-btn-ink, .manga-btn-paper, .manga-btn-crimson, .comic-card, .comic-btn-gold, .comic-btn-cobalt, .comic-btn-dark, .neon-cta {
     transition: none;
   }
-  .manga-pop-in, .manga-float, .manga-pulse-dot, .manga-stamp, .manga-shake, .manga-marquee-track, .manga-speedlines, .screentone-animated, .gh-alert-progress {
+  .manga-pop-in, .manga-float, .manga-pulse-dot, .manga-stamp, .manga-shake, .manga-speedlines, .screentone-animated, .gh-alert-progress {
     animation: none;
   }
 }

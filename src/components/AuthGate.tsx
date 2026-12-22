@@ -586,7 +586,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
             <div className="absolute top-3 left-3 manga-stamp px-2.5 py-0.5 text-[10px] shadow-[3px_3px_0px_#0A0A0A] -rotate-2">
               CH. 01 · VOL. 01
             </div>
-            <div className="absolute bottom-3 left-3 right-3 bg-[#FAF8F3] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] px-3 py-1.5 font-mono text-[10px] font-bold text-[#0A0A0A] truncate">
+            <div className="absolute bottom-3 left-3 right-3 bg-[#FAF8F3] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] px-3 py-1.5 font-mono text-[10px] font-bold text-[#0A0A0A] leading-snug text-center">
               {epCount} REST API · {catCount} Kategori · 1 Jalur Server
             </div>
           </motion.div>

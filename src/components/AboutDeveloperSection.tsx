@@ -317,7 +317,7 @@ export function AboutDeveloperSection({
                   <div className="font-mono text-[10px] font-bold text-[#52504A] uppercase">
                     {link.label}
                   </div>
-                  <div className="text-xs sm:text-sm font-bold text-[#0A0A0A] truncate">
+                  <div className="text-xs sm:text-sm font-bold text-[#0A0A0A] break-all sm:break-words">
                     {link.value}
                   </div>
                 </div>

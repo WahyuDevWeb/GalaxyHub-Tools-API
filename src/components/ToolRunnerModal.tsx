@@ -233,9 +233,9 @@ export function ToolRunnerModal({
                     {tool.method}
                   </span>
                   <span className="text-[#DCDAD2] uppercase">{tool.folder}</span>
-                  <span className="text-[#FF6B6B]">{tool.upstreamPath}</span>
+                  <span className="text-[#FF6B6B] break-all">{tool.upstreamPath}</span>
                 </div>
-                <h2 className="font-display text-xl sm:text-2xl text-[#FAF8F3] leading-snug truncate">
+                <h2 className="font-display text-xl sm:text-2xl text-[#FAF8F3] leading-snug break-words">
                   {tool.name}
                 </h2>
               </div>

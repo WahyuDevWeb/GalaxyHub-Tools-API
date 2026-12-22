@@ -1367,31 +1367,28 @@ export default function App() {
                 </motion.div>
               </section>
 
-              {/* Crisp Scrolling Manga Ticker Strip */}
+              {/* Crisp Manga Highlight Strip — Full Text Always Visible (No Clipping) */}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.25 }}
                 transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-                aria-hidden="true"
-                className="manga-marquee-wrap bg-[#0A0A0A] text-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] py-2.5 font-mono text-xs font-bold tracking-wider uppercase"
+                className="bg-[#0A0A0A] text-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] px-4 py-3 font-mono text-[11px] sm:text-xs font-bold tracking-wide uppercase flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-6 gap-y-2 text-center"
               >
-                <div className="manga-marquee-track">
-                  {[0, 1].map((dup) => (
-                    <span key={dup} className="inline-flex items-center gap-8">
-                      <span>★ {toolsCatalog.length} ENDPOINT API AKTIF</span>
-                      <span className="text-[#FF6B6B]">◆</span>
-                      <span>{categoriesList.length - 1} KATEGORI LENGKAP</span>
-                      <span className="text-[#FF6B6B]">◆</span>
-                      <span>1 JALUR API KEY SERVER</span>
-                      <span className="text-[#FF6B6B]">◆</span>
-                      <span>LIVE CHAT &amp; AI 24 JAM</span>
-                      <span className="text-[#FF6B6B]">◆</span>
-                      <span>TOPUP LIMIT RESMI</span>
-                      <span className="text-[#FF6B6B]">◆</span>
+                {[
+                  `${toolsCatalog.length} Endpoint API Aktif`,
+                  `${categoriesList.length - 1} Kategori Lengkap`,
+                  '1 Jalur API Key Server',
+                  'Live Chat & AI 24 Jam',
+                  'TopUp Limit Resmi',
+                ].map((label, idx) => (
+                  <span key={label} className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <span className={idx === 0 ? 'text-[#FAF8F3]' : 'text-[#FF6B6B]'}>
+                      {idx === 0 ? '★' : '◆'}
                     </span>
-                  ))}
-                </div>
+                    <span>{label}</span>
+                  </span>
+                ))}
               </motion.div>
 
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1919,13 +1916,13 @@ function ToolCard({
             <Bookmark className={`w-3.5 h-3.5 ${isFavorite ? 'fill-white' : ''}`} />
           </motion.button>
         </div>
-        <p className="text-xs text-[#52504A] leading-relaxed line-clamp-2 font-medium">
+        <p className="text-xs text-[#52504A] leading-relaxed font-medium break-words">
           {tool.description}
         </p>
       </div>
 
       <div className="flex items-center justify-between gap-2 text-xs pt-2.5 border-t border-[#0A0A0A]/20">
-        <span className={`font-mono text-[11px] truncate ${tool.needKey ? 'text-[#D61F26] font-bold' : 'text-[#52504A]'}`}>
+        <span className={`font-mono text-[11px] break-words ${tool.needKey ? 'text-[#D61F26] font-bold' : 'text-[#52504A]'}`}>
           {tool.unlimitedLabel}
         </span>
         <span className="font-display text-xs text-[#0A0A0A] inline-flex items-center gap-0.5 shrink-0">

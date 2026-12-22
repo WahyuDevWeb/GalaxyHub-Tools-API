@@ -746,7 +746,7 @@ export function ApiDocsView({
                       {rowResult &&
                         (rowResult.state === 'error' || rowResult.state === 'limit') &&
                         rowResult.message && (
-                          <div className="font-mono text-[10px] font-normal text-[#D61F26] max-w-[260px] truncate mt-0.5">
+                          <div className="font-mono text-[10px] font-normal text-[#D61F26] max-w-[300px] break-words mt-0.5">
                             [{rowResult.category || 'Error'}] {rowResult.message}
                           </div>
                         )}

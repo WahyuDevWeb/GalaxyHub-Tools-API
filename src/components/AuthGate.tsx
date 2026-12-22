@@ -41,11 +41,10 @@ export interface PendingGoogleAuth {
   idToken: string;
   email: string;
   name: string;
-  deliveryMode: 'email' | 'visual';
-  visualChallengeImage?: string;
   otpToken: string;
   cooldownSeconds: number;
   message?: string;
+  errorMessage?: string;
   isAdminLogin?: boolean;
 }
 
@@ -58,7 +57,7 @@ interface AuthGateProps {
 
 interface ServerStatus {
   emailProviderConfigured: boolean;
-  emailProvider: 'resend' | 'none';
+  emailProvider: 'smtp' | 'resend' | 'none';
   totalEndpoints?: number;
   totalCategories?: number;
   adminEmail?: string;
@@ -76,8 +75,6 @@ export function AuthGate({
   const [screen, setScreen] = useState<Screen>('intro');
   const [otpStep, setOtpStep] = useState<'email' | 'code'>('email');
   const [otpToken, setOtpToken] = useState('');
-  const [otpDeliveryMode, setOtpDeliveryMode] = useState<'email' | 'visual'>('email');
-  const [visualOtpImage, setVisualOtpImage] = useState('');
   const [localGooglePending, setLocalGooglePending] = useState<PendingGoogleAuth | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -100,11 +97,16 @@ export function AuthGate({
   useEffect(() => {
     if (pendingGoogleAuth) {
       setOtpDigits(['', '', '', '', '', '']);
-      setError('');
-      setNotice(
-        pendingGoogleAuth.message ||
-          'Pendaftaran akun baru dengan Google wajib verifikasi kode OTP.'
-      );
+      if (pendingGoogleAuth.errorMessage) {
+        setError(pendingGoogleAuth.errorMessage);
+        setNotice('');
+      } else {
+        setError('');
+        setNotice(
+          pendingGoogleAuth.message ||
+            `Kode verifikasi 6 digit telah dikirim ke email ${pendingGoogleAuth.email}. Cek inbox atau folder spam.`
+        );
+      }
       setCooldown(pendingGoogleAuth.cooldownSeconds || 60);
       window.setTimeout(() => otpRefs.current[0]?.focus(), 140);
     }
@@ -155,8 +157,6 @@ export function AuthGate({
     if (next === 'register' || next === 'reset') {
       setOtpStep('email');
       setOtpToken('');
-      setVisualOtpImage('');
-      setOtpDeliveryMode('email');
       setOtpDigits(['', '', '', '', '', '']);
     }
     if ((next === 'admin-claim' || next === 'admin-login') && serverStatus?.adminEmail) {
@@ -204,14 +204,10 @@ export function AuthGate({
         return;
       }
       setOtpToken(typeof data.otpToken === 'string' ? data.otpToken : '');
-      setOtpDeliveryMode(data.deliveryMode === 'visual' ? 'visual' : 'email');
-      setVisualOtpImage(
-        typeof data.visualChallengeImage === 'string' ? data.visualChallengeImage : ''
-      );
       setOtpDigits(['', '', '', '', '', '']);
       setOtpStep('code');
       setCooldown(data.cooldownSeconds || 60);
-      setNotice(data.message || 'Kode verifikasi 6 digit telah disiapkan.');
+      setNotice(data.message || `Kode verifikasi 6 digit telah dikirim ke email ${email.trim()}.`);
       window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
     } catch {
       setError('Tidak dapat terhubung ke server. Periksa koneksi Anda.');
@@ -386,17 +382,12 @@ export function AuthGate({
         setCooldown(Number(data.cooldownSeconds || 60));
         setNotice(
           data.message ||
-            'Pendaftaran baru dengan Google wajib memasukkan kode OTP verifikasi.'
+            `Kode verifikasi 6 digit telah dikirim ke email ${String(data.email || fbUser.email || '')}. Cek inbox atau folder spam.`
         );
         setLocalGooglePending({
           idToken,
           email: String(data.email || fbUser.email || ''),
           name: String(data.name || fbUser.displayName || 'Developer'),
-          deliveryMode: data.deliveryMode === 'email' ? 'email' : 'visual',
-          visualChallengeImage:
-            typeof data.visualChallengeImage === 'string'
-              ? data.visualChallengeImage
-              : undefined,
           otpToken: String(data.otpToken || ''),
           cooldownSeconds: Number(data.cooldownSeconds || 60),
           message: typeof data.message === 'string' ? data.message : undefined,
@@ -461,17 +452,13 @@ export function AuthGate({
       }
       setLocalGooglePending({
         ...activeGooglePending,
-        deliveryMode: data.deliveryMode === 'email' ? 'email' : 'visual',
-        visualChallengeImage:
-          typeof data.visualChallengeImage === 'string'
-            ? data.visualChallengeImage
-            : undefined,
         otpToken: String(data.otpToken || activeGooglePending.otpToken),
         cooldownSeconds: Number(data.cooldownSeconds || 60),
+        errorMessage: undefined,
       });
       setOtpDigits(['', '', '', '', '', '']);
       setCooldown(Number(data.cooldownSeconds || 60));
-      setNotice(data.message || 'Kode verifikasi baru telah disiapkan.');
+      setNotice(data.message || `Kode verifikasi baru telah dikirim ke email ${activeGooglePending.email}.`);
       window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
     } catch {
       setError('Gagal menghubungi server. Silakan coba lagi.');
@@ -761,14 +748,14 @@ export function AuthGate({
 
                 <div className="space-y-1 border-b-2 border-[#0A0A0A] pb-3">
                   <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A]">
-                    Verifikasi Kode OTP
+                    Verifikasi OTP Email
                   </h2>
                   <p className="text-xs text-[#52504A] font-medium leading-relaxed">
-                    Pendaftaran akun baru lewat Google (
+                    Masukkan kode 6 digit yang dikirim ke kotak masuk email{' '}
                     <span className="font-bold text-[#0A0A0A]">
                       {activeGooglePending.email}
-                    </span>
-                    ) wajib memasukkan kode OTP 6 digit untuk memastikan bukan bot.
+                    </span>{' '}
+                    (cek juga folder Spam) untuk menyelesaikan pendaftaran akun Google Anda.
                   </p>
                 </div>
 
@@ -776,6 +763,7 @@ export function AuthGate({
                   show={Boolean(error)}
                   messageKey={error}
                   variant="err"
+                  durationMs={8000}
                   onDismiss={() => setError('')}
                 >
                   {error}
@@ -789,30 +777,10 @@ export function AuthGate({
                   {notice}
                 </AutoDismissAlert>
 
-                {activeGooglePending.deliveryMode === 'visual' &&
-                  activeGooglePending.visualChallengeImage && (
-                    <div className="bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] p-3.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold uppercase text-[#D61F26]">
-                          KODE VERIFIKASI ANTI-BOT
-                        </span>
-                        <span className="font-mono text-[10px] font-bold text-[#52504A]">
-                          6 DIGIT ANGKA
-                        </span>
-                      </div>
-                      <img
-                        src={activeGooglePending.visualChallengeImage}
-                        alt="Kode Verifikasi OTP 6 Digit"
-                        className="w-full max-w-[300px] h-auto mx-auto block select-none"
-                        draggable={false}
-                      />
-                    </div>
-                  )}
-
                 <form onSubmit={handleVerifyGoogleOtp} className="space-y-4">
                   <div className="space-y-1.5">
                     <label className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
-                      Masukkan Kode 6 Digit
+                      Kode OTP dari Email ({activeGooglePending.email})
                     </label>
                     <div className="grid grid-cols-6 gap-2">
                       {otpDigits.map((digit, i) => (
@@ -1477,28 +1445,9 @@ export function AuthGate({
                   </form>
                 ) : (
                   <form onSubmit={handleVerifyOtp} className="space-y-4">
-                    {otpDeliveryMode === 'visual' && visualOtpImage && (
-                      <div className="bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] p-3.5 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[10px] font-bold uppercase text-[#D61F26]">
-                            KODE VERIFIKASI ANTI-BOT
-                          </span>
-                          <span className="font-mono text-[10px] font-bold text-[#52504A]">
-                            6 DIGIT ANGKA
-                          </span>
-                        </div>
-                        <img
-                          src={visualOtpImage}
-                          alt="Kode Verifikasi OTP 6 Digit"
-                          className="w-full max-w-[300px] h-auto mx-auto block select-none"
-                          draggable={false}
-                        />
-                      </div>
-                    )}
-
                     <div className="space-y-1.5">
                       <label className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
-                        Kode 6 Digit ({email})
+                        Kode 6 Digit dari Email ({email})
                       </label>
                       <div className="grid grid-cols-6 gap-2">
                         {otpDigits.map((digit, i) => (

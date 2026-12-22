@@ -497,7 +497,7 @@ export default function App() {
 
           if (!active) return;
 
-          // New Google account: MUST verify 6-digit OTP in AuthGate before entering dashboard!
+          // New Google account: MUST verify 6-digit email OTP in AuthGate before entering dashboard!
           if (googleData?.requiresOtp) {
             clearLocalSession();
             setOtpToken('');
@@ -506,16 +506,15 @@ export default function App() {
               idToken,
               email: String(googleData.email || fbUser.email || ''),
               name: String(googleData.name || fbUser.displayName || 'Developer'),
-              deliveryMode: googleData.deliveryMode === 'email' ? 'email' : 'visual',
-              visualChallengeImage:
-                typeof googleData.visualChallengeImage === 'string'
-                  ? googleData.visualChallengeImage
-                  : undefined,
               otpToken: String(googleData.otpToken || ''),
               cooldownSeconds: Number(googleData.cooldownSeconds || 60),
               message:
                 typeof googleData.message === 'string'
                   ? googleData.message
+                  : undefined,
+              errorMessage:
+                googleResp.status >= 400 && typeof googleData.error === 'string'
+                  ? googleData.error
                   : undefined,
             });
             setAuthReady(true);

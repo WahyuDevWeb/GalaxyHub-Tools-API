@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import nodemailer from 'nodemailer';
 import {
   NEXA_API_BASE,
   NEXA_DASHBOARD_URL,
@@ -115,8 +116,6 @@ interface OtpRecord {
   purpose: 'register' | 'reset' | 'google-register';
   codeHash: string;
   otpToken: string;
-  deliveryMode: 'email' | 'visual';
-  visualChallengeImage?: string;
   expiresAt: number;
   attempts: number;
   lastSentAt: number;
@@ -1063,8 +1062,31 @@ function getFirebaseWebApiKey(): string | null {
   return process.env.VITE_FIREBASE_API_KEY || null;
 }
 
-// Email provider check (Resend API)
-function getEmailProvider(): 'resend' | 'none' {
+function getSmtpConfig(): {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  from: string;
+} | null {
+  const user = (process.env.SMTP_USER || process.env.GMAIL_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim();
+  if (!user || !pass) return null;
+  const isGmail = user.toLowerCase().endsWith('@gmail.com') || Boolean(process.env.GMAIL_USER);
+  const host = (process.env.SMTP_HOST || (isGmail ? 'smtp.gmail.com' : '')).trim();
+  if (!host) return null;
+  const port = Number(process.env.SMTP_PORT || 465) || 465;
+  const secure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465;
+  const from = (process.env.SMTP_FROM || process.env.EMAIL_FROM || `GalaxyHub <${user}>`).trim();
+  return { host, port, secure, user, pass, from };
+}
+
+// Email provider check (SMTP or Resend API)
+function getEmailProvider(): 'smtp' | 'resend' | 'none' {
+  if (getSmtpConfig()) {
+    return 'smtp';
+  }
   if (process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 5) {
     return 'resend';
   }
@@ -1162,94 +1184,7 @@ function verifyOtpChallengeToken(token: string): OtpChallengePayload | null {
   }
 }
 
-// Render 6-digit anti-bot visual OTP using randomized vector <path> strokes (NEVER embeds plaintext <text> digits)
-function generateVisualOtpSvgDataUri(code: string): string {
-  const strokesByDigit: Record<string, number[][][]> = {
-    '0': [[[2, 1], [8, 1], [9.5, 3], [9.5, 13], [8, 15], [2, 15], [0.5, 13], [0.5, 3], [2, 1]]],
-    '1': [
-      [[2.5, 3.5], [5.5, 1], [5.5, 15]],
-      [[2, 15], [9, 15]],
-    ],
-    '2': [[[1, 3.5], [3, 1], [7.5, 1], [9.5, 3], [9.5, 6.5], [1, 15], [9.5, 15]]],
-    '3': [
-      [[1.5, 2.5], [3.5, 1], [7.5, 1], [9.5, 3], [8.5, 6.5], [4.5, 7.5]],
-      [[4.5, 7.5], [9, 8.5], [9.5, 13], [7.5, 15], [3, 15], [1, 13]],
-    ],
-    '4': [
-      [[7.5, 15], [7.5, 1], [0.5, 10.5], [9.5, 10.5]],
-    ],
-    '5': [[[9, 1], [2, 1], [1.5, 7], [7.5, 7], [9.5, 9], [9.5, 13], [7.5, 15], [2.5, 15], [1, 13.5]]],
-    '6': [[[8.5, 1.5], [3, 1], [1, 3], [1, 13.5], [3, 15], [7.5, 15], [9.5, 13], [9.5, 9], [7.5, 7.5], [1, 7.5]]],
-    '7': [[[1, 1], [9.5, 1], [3.5, 15]]],
-    '8': [
-      [[3, 7.5], [1, 6], [1, 2.5], [3, 1], [7.5, 1], [9.5, 2.5], [9.5, 6], [7.5, 7.5], [3, 7.5]],
-      [[3, 7.5], [1, 9], [1, 13.5], [3, 15], [7.5, 15], [9.5, 13.5], [9.5, 9], [7.5, 7.5]],
-    ],
-    '9': [[[9, 8.5], [2.5, 8.5], [1, 7], [1, 2.5], [3, 1], [7.5, 1], [9.5, 2.5], [9.5, 13], [7.5, 15], [2, 15]]],
-  };
-
-  const randFloat = (min: number, max: number): number =>
-    min + (crypto.randomInt(0, 1000) / 1000) * (max - min);
-
-  const width = 300;
-  const height = 88;
-  const paths: string[] = [];
-
-  // Background screentone dots and decoy curves
-  for (let i = 0; i < 6; i += 1) {
-    const x1 = randFloat(0, 60).toFixed(1);
-    const y1 = randFloat(8, height - 8).toFixed(1);
-    const cx = randFloat(90, 210).toFixed(1);
-    const cy = randFloat(4, height - 4).toFixed(1);
-    const x2 = randFloat(width - 60, width).toFixed(1);
-    const y2 = randFloat(8, height - 8).toFixed(1);
-    const strokeCol = i % 2 === 0 ? '#0A0A0A' : '#D61F26';
-    const op = randFloat(0.14, 0.28).toFixed(2);
-    paths.push(
-      `<path d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${strokeCol}" stroke-width="1.3" stroke-opacity="${op}" />`
-    );
-  }
-  for (let i = 0; i < 24; i += 1) {
-    const dx = randFloat(8, width - 8).toFixed(1);
-    const dy = randFloat(8, height - 8).toFixed(1);
-    const r = randFloat(1, 2.2).toFixed(1);
-    paths.push(`<circle cx="${dx}" cy="${dy}" r="${r}" fill="#0A0A0A" fill-opacity="0.18" />`);
-  }
-
-  // Render the 6 digits as jittered vector stroke paths
-  const digits = code.slice(0, 6).split('');
-  digits.forEach((ch, idx) => {
-    const polylines = strokesByDigit[ch] || strokesByDigit['0'];
-    const baseX = 24 + idx * 44 + randFloat(-2.5, 2.5);
-    const baseY = 20 + randFloat(-4, 4);
-    const scaleX = 2.65;
-    const scaleY = 3.05;
-    const angle = randFloat(-10, 10).toFixed(1);
-    const cx = (baseX + 5 * scaleX).toFixed(1);
-    const cy = (baseY + 8 * scaleY).toFixed(1);
-    const color = idx % 2 === 1 && crypto.randomInt(0, 3) === 0 ? '#D61F26' : '#0A0A0A';
-    const strokeW = randFloat(3.8, 4.5).toFixed(2);
-
-    const dJoined = polylines
-      .map((pts) =>
-        pts
-          .map(([px, py], pIdx) => {
-            const jx = (baseX + (px + randFloat(-0.35, 0.35)) * scaleX).toFixed(1);
-            const jy = (baseY + (py + randFloat(-0.35, 0.35)) * scaleY).toFixed(1);
-            return `${pIdx === 0 ? 'M' : 'L'} ${jx} ${jy}`;
-          })
-          .join(' ')
-      )
-      .join(' ');
-
-    paths.push(
-      `<g transform="rotate(${angle} ${cx} ${cy})"><path d="${dJoined}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" /></g>`
-    );
-  });
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#FAF8F3" stroke="#0A0A0A" stroke-width="4" />${paths.join('')}</svg>`;
-  return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf-8').toString('base64')}`;
-}
+// (Visual OTP removed: all OTP verification codes are sent strictly via email)
 
 function timingSafeHexEqual(a: string, b: string): boolean {
   try {
@@ -1479,14 +1414,13 @@ function isSafeCookieMutation(req: Request): boolean {
   }
 }
 
-// Send real HTML OTP email via Resend or SMTP
+// Send real HTML OTP email strictly to the user's inbox via SMTP (Gmail/Custom) or Resend API
 async function sendVerificationEmail(
   toEmail: string,
   code: string,
   name?: string,
   purpose: 'register' | 'reset' = 'register'
 ): Promise<void> {
-  const provider = getEmailProvider();
   const safeName = (name || 'Developer').replace(/[<>]/g, '').slice(0, 60);
   const titleText =
     purpose === 'reset' ? 'Reset Password Akun GalaxyHub' : 'Kode Verifikasi GalaxyHub Tools';
@@ -1515,8 +1449,41 @@ async function sendVerificationEmail(
     </div>
   `;
 
-  if (provider === 'resend') {
-    const from = process.env.EMAIL_FROM || 'GalaxyHub <onboarding@resend.dev>';
+  const smtp = getSmtpConfig();
+  const hasResend = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 5);
+
+  if (smtp) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.secure,
+        auth: {
+          user: smtp.user,
+          pass: smtp.pass,
+        },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      });
+      await transporter.sendMail({
+        from: smtp.from,
+        to: toEmail,
+        subject,
+        text: textBody,
+        html: htmlBody,
+      });
+      return;
+    } catch (smtpErr) {
+      if (!hasResend) {
+        const msg = smtpErr instanceof Error ? smtpErr.message : 'SMTP error';
+        throw new Error(`Gagal mengirim email OTP via SMTP: ${msg.slice(0, 180)}`);
+      }
+    }
+  }
+
+  if (hasResend) {
+    const from = (process.env.EMAIL_FROM || 'GalaxyHub <onboarding@resend.dev>').trim();
     const resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -1533,6 +1500,11 @@ async function sendVerificationEmail(
     });
     if (!resp.ok) {
       const errText = await resp.text().catch(() => 'Resend error');
+      if (resp.status === 403 || /testing emails|verify a domain/i.test(errText)) {
+        throw new Error(
+          'Resend mode gratis (onboarding@resend.dev) hanya bisa mengirim OTP ke email pemilik akun Resend, bukan ke email user lain. Isi SMTP_USER & SMTP_PASS (Gmail App Password) di Environment Variables Vercel agar OTP masuk ke semua email user.'
+        );
+      }
       throw new Error(`Gagal mengirim email via Resend: ${errText.slice(0, 180)}`);
     }
     return;
@@ -1913,8 +1885,6 @@ export function createApp() {
   ): Promise<
     | {
         ok: true;
-        deliveryMode: 'email' | 'visual';
-        visualChallengeImage?: string;
         otpToken: string;
         message: string;
         expiresInSeconds: number;
@@ -1938,15 +1908,10 @@ export function createApp() {
         ) {
           return {
             ok: true,
-            deliveryMode: prev.deliveryMode,
-            visualChallengeImage: prev.visualChallengeImage,
             otpToken: prev.otpToken,
             expiresInSeconds: Math.max(30, Math.ceil((prev.expiresAt - now) / 1000)),
             cooldownSeconds: waitSec,
-            message:
-              prev.deliveryMode === 'email'
-                ? `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`
-                : 'Masukkan 6 digit kode verifikasi anti-bot yang tersedia untuk menyelesaikan pendaftaran.',
+            message: `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`,
           };
         }
         return { ok: false, status: 429, error: `Tunggu ${waitSec} detik sebelum mengirim ulang kode.` };
@@ -1958,6 +1923,17 @@ export function createApp() {
           error: 'Batas maksimal permintaan kode per jam tercapai demi keamanan akun. Silakan tunggu beberapa saat.',
         };
       }
+    }
+
+    const provider = getEmailProvider();
+    if (provider === 'none') {
+      return {
+        ok: false,
+        status: 503,
+        code: 'EMAIL_NOT_CONFIGURED',
+        error:
+          'Server email OTP belum dikonfigurasi. Isi SMTP_USER & SMTP_PASS (Gmail App Password) atau RESEND_API_KEY (domain terverifikasi) di Environment Variables Vercel agar kode OTP dikirim ke email.',
+      };
     }
 
     const clientIp = req.ip || 'unknown';
@@ -1982,44 +1958,21 @@ export function createApp() {
       exp,
     });
 
-    const provider = getEmailProvider();
-    let deliveryMode: 'email' | 'visual' = 'email';
-    let visualChallengeImage: string | undefined;
-
-    if (provider === 'resend') {
-      try {
-        await sendVerificationEmail(
-          normalizedEmail,
-          code,
-          displayName,
-          otpPurpose === 'reset' ? 'reset' : 'register'
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '';
-        // For reset password, never fall back to on-screen visual OTP
-        if (otpPurpose === 'reset') {
-          return {
-            ok: false,
-            status: 502,
-            error: msg || 'Gagal mengirim email reset password.',
-          };
-        }
-        // If Resend rejects unverified domain / sandbox recipient, use anti-bot Visual OTP challenge
-        deliveryMode = 'visual';
-        visualChallengeImage = generateVisualOtpSvgDataUri(code);
-      }
-    } else {
-      if (otpPurpose === 'reset') {
-        return {
-          ok: false,
-          status: 503,
-          code: 'EMAIL_NOT_CONFIGURED',
-          error:
-            'Server email OTP belum dikonfigurasi untuk reset password. Hubungi Admin atau gunakan Login Google.',
-        };
-      }
-      deliveryMode = 'visual';
-      visualChallengeImage = generateVisualOtpSvgDataUri(code);
+    try {
+      await sendVerificationEmail(
+        normalizedEmail,
+        code,
+        displayName,
+        otpPurpose === 'reset' ? 'reset' : 'register'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      return {
+        ok: false,
+        status: 502,
+        code: 'EMAIL_DELIVERY_FAILED',
+        error: msg || 'Gagal mengirim kode OTP ke email. Periksa konfigurasi email server.',
+      };
     }
 
     otpByEmail.set(normalizedEmail, {
@@ -2028,8 +1981,6 @@ export function createApp() {
       purpose: otpPurpose,
       codeHash,
       otpToken,
-      deliveryMode,
-      visualChallengeImage,
       expiresAt: exp,
       attempts: 0,
       lastSentAt: now,
@@ -2044,15 +1995,10 @@ export function createApp() {
 
     return {
       ok: true,
-      deliveryMode,
-      visualChallengeImage,
       otpToken,
       expiresInSeconds: 600,
       cooldownSeconds: 60,
-      message:
-        deliveryMode === 'email'
-          ? `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`
-          : 'Masukkan 6 digit kode verifikasi anti-bot yang tampil di layar untuk memastikan Anda bukan bot.',
+      message: `Kode verifikasi 6 digit telah dikirim ke email ${normalizedEmail}. Cek inbox atau folder spam.`,
     };
   }
 
@@ -2193,8 +2139,6 @@ export function createApp() {
           ok: true,
           purpose: 'google-register',
           email: fbUser.email.toLowerCase(),
-          deliveryMode: challenge.deliveryMode,
-          visualChallengeImage: challenge.visualChallengeImage,
           otpToken: challenge.otpToken,
           message: challenge.message,
           expiresInSeconds: challenge.expiresInSeconds,
@@ -2253,8 +2197,6 @@ export function createApp() {
       res.json({
         ok: true,
         purpose: otpPurpose,
-        deliveryMode: challenge.deliveryMode,
-        visualChallengeImage: challenge.visualChallengeImage,
         otpToken: challenge.otpToken,
         message: challenge.message,
         expiresInSeconds: challenge.expiresInSeconds,
@@ -2680,8 +2622,6 @@ export function createApp() {
           code: 'OTP_REQUIRED',
           email: normalizedEmail,
           name: fbUser.name,
-          deliveryMode: challenge.deliveryMode,
-          visualChallengeImage: challenge.visualChallengeImage,
           otpToken: challenge.otpToken,
           cooldownSeconds: challenge.cooldownSeconds,
           expiresInSeconds: challenge.expiresInSeconds,

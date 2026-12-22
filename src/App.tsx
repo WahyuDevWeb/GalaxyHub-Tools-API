@@ -189,7 +189,7 @@ export default function App() {
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const notifBootstrappedRef = useRef(false);
 
-  // Dynamic synced catalog (ALL 145+ NexaDev endpoints exclusively from api.nexadev.my.id)
+  // Dynamic synced catalog (ALL 149+ NexaDev endpoints exclusively from api.nexadev.my.id)
   const [toolsCatalog, setToolsCatalog] = useState<ToolDef[]>(TOOLS_CATALOG);
   const [categoriesList, setCategoriesList] = useState(CATEGORIES);
   const [globalKeyReady, setGlobalKeyReady] = useState(false);

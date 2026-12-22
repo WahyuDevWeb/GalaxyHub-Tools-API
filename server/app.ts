@@ -2311,7 +2311,7 @@ export function createApp() {
     })),
   });
 
-  // Return live synced API catalog (ALL 145+ endpoints across 13+ categories) — ZERO source URL exposure to users
+  // Return live synced API catalog (ALL 149+ endpoints across 13+ categories) — ZERO source URL exposure to users
   const handlePublicCatalog = async (_req: Request, res: Response) => {
     await refreshSharedServerConfigIfStale();
     setNoStoreHeaders(res);
@@ -2766,7 +2766,7 @@ export function createApp() {
       changes.push(`Key Param: "${existing.keyParam || 'key'}" → "${rep.keyParam || 'key'}"`);
     }
     if ((existing.description || '') !== (rep.description || '')) {
-      changes.push(`Deskripsi: "${shorten(existing.description || '-', 42)}" → "${shorten(rep.description || '-', 42)}"`);
+      changes.push(`Deskripsi: "${shorten(existing.description || '-', 120)}" → "${shorten(rep.description || '-', 120)}"`);
     }
 
     const oldParams = new Map((existing.params || []).map((p) => [p.name, p]));
@@ -3229,7 +3229,7 @@ export function createApp() {
           const epPath = path.resolve(process.cwd(), 'src', 'data', 'nexaEndpoints.ts');
           const freeCount = dynamicEndpoints.filter((e) => !e.needKey).length;
           const needKeyCount = dynamicEndpoints.length - freeCount;
-          const epContent = `// Full endpoint catalog exclusively synced from https://api.nexadev.my.id\n// Total: ${dynamicEndpoints.length} endpoints (${freeCount} public free, ${needKeyCount} needKey via /home)\n// Last auto-sync: ${nowIso}\n\nexport interface NexaParamDef {\n  name: string;\n  type: 'text' | 'number' | 'boolean';\n  required: boolean;\n  placeholder: string;\n  defaultValue: string;\n}\n\nexport interface NexaEndpointDef {\n  id: string;\n  name: string;\n  method: 'GET' | 'POST';\n  path: string;\n  folder: string;\n  subfolder: string;\n  description: string;\n  outputType: string;\n  needKey: boolean;\n  keyParam: string;\n  keyDesc: string;\n  example: string;\n  params: NexaParamDef[];\n  updatedAt: string;\n}\n\nexport const NEXA_API_BASE = 'https://api.nexadev.my.id';\nexport const NEXA_DASHBOARD_URL = 'https://api.nexadev.my.id/home';\n\nexport const NEXA_FOLDERS: string[] = ${JSON.stringify(dynamicFolders, null, 2)};\n\nexport const NEXA_ENDPOINTS: NexaEndpointDef[] = ${JSON.stringify(dynamicEndpoints, null, 2)};\n`;
+          const epContent = `// Full endpoint catalog exclusively synced from https://api.nexadev.my.id\n// Total: ${dynamicEndpoints.length} endpoints (${freeCount} public free, ${needKeyCount} needKey via /home)\n// Last auto-sync: ${nowIso}\n\nexport interface NexaEndpointParam {\n  name: string;\n  type: 'text' | 'number' | 'boolean';\n  required: boolean;\n  placeholder: string;\n  defaultValue: string;\n}\n\nexport interface NexaEndpointDef {\n  id: string;\n  name: string;\n  method: 'GET' | 'POST';\n  path: string;\n  folder: string;\n  subfolder: string;\n  description: string;\n  outputType: string;\n  needKey: boolean;\n  keyParam: string;\n  keyDesc: string;\n  example: string;\n  params: NexaEndpointParam[];\n  updatedAt: string;\n}\n\nexport const NEXA_API_BASE = 'https://api.nexadev.my.id';\nexport const NEXA_DASHBOARD_URL = 'https://api.nexadev.my.id/home';\n\nexport const NEXA_FOLDERS: string[] = ${JSON.stringify(dynamicFolders, null, 2)};\n\nexport const NEXA_ENDPOINTS: NexaEndpointDef[] = ${JSON.stringify(dynamicEndpoints, null, 2)};\n`;
           fs.writeFileSync(epPath, epContent, 'utf8');
         } catch {
           // Ignore read-only filesystem errors

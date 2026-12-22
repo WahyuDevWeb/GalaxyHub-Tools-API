@@ -41,6 +41,9 @@ interface AdminStats {
   upstreamLimitRemaining?: number;
   upstreamLimitSyncedAt?: string | null;
   nexaCookieConfigured?: boolean;
+  nexaLoginConfigured?: boolean;
+  nexaAuthSource?: string;
+  databaseConnected?: boolean;
   totalUserLimitsDistributed?: number;
   totalUserLimitsUsed?: number;
   unreadAdminChats: number;
@@ -147,6 +150,11 @@ export function AdminDashboardView({
   // Real-time Upstream Limit Tracker (api.nexadev.my.id/home)
   const [limitTotalInput, setLimitTotalInput] = useState('');
   const [limitRemainingInput, setLimitRemainingInput] = useState('');
+  const [nexaUsernameInput, setNexaUsernameInput] = useState('');
+  const [nexaPasswordInput, setNexaPasswordInput] = useState('');
+  const [showNexaPassword, setShowNexaPassword] = useState(false);
+  const [savingNexaLogin, setSavingNexaLogin] = useState(false);
+  const [clearingNexaAuth, setClearingNexaAuth] = useState(false);
   const [nexaCookieInput, setNexaCookieInput] = useState('');
   const [showCookie, setShowCookie] = useState(false);
   const [savingUpstreamLimit, setSavingUpstreamLimit] = useState(false);
@@ -460,7 +468,7 @@ export function AdminDashboardView({
       setLimitRemainingInput(String(data.remaining));
       setLimitTrackerMsg({
         type: 'ok',
-        text: `Sinkron berhasil dari /home! Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
+        text: data.message || `Sinkron berhasil dari /home! Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
       });
       onAdminLimitChanged?.({
         total: Number(data.total),
@@ -472,6 +480,94 @@ export function AdminDashboardView({
       setLimitTrackerMsg({ type: 'err', text: 'Gagal menghubungi endpoint sinkronisasi.' });
     } finally {
       setSyncingUpstreamLimit(false);
+    }
+  };
+
+  const handleSaveNexaAutoLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nexaUsernameInput.trim() || !nexaPasswordInput) {
+      setLimitTrackerMsg({
+        type: 'err',
+        text: 'Isi username dan password akun api.nexadev.my.id/home terlebih dahulu.',
+      });
+      return;
+    }
+    setSavingNexaLogin(true);
+    setLimitTrackerMsg(null);
+    try {
+      const resp = await fetch('/api/admin/nexa-limit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          nexaUsername: nexaUsernameInput.trim(),
+          nexaPassword: nexaPasswordInput,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setLimitTrackerMsg({
+          type: 'err',
+          text: data.error || 'Auto-Login gagal. Periksa username dan password Anda.',
+        });
+        return;
+      }
+      setNexaUsernameInput('');
+      setNexaPasswordInput('');
+      setLimitTotalInput(String(data.total));
+      setLimitRemainingInput(String(data.remaining));
+      setLimitTrackerMsg({
+        type: 'ok',
+        text:
+          data.message ||
+          `Auto-Login aktif! Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
+      });
+      onAdminLimitChanged?.({
+        total: Number(data.total),
+        used: Number(data.used),
+        remaining: Number(data.remaining),
+      });
+      await loadOverview(true);
+    } catch {
+      setLimitTrackerMsg({ type: 'err', text: 'Gagal terhubung ke server saat proses Auto-Login.' });
+    } finally {
+      setSavingNexaLogin(false);
+    }
+  };
+
+  const handleClearNexaAuth = async () => {
+    setClearingNexaAuth(true);
+    setLimitTrackerMsg(null);
+    try {
+      const resp = await fetch('/api/admin/nexa-limit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...buildHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ clearAuth: true }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        setLimitTrackerMsg({ type: 'err', text: data.error || 'Gagal memutuskan sesi.' });
+        return;
+      }
+      setNexaUsernameInput('');
+      setNexaPasswordInput('');
+      setNexaCookieInput('');
+      setLimitTrackerMsg({
+        type: 'ok',
+        text: data.message || 'Sesi Auto-Login & cache PHPSESSID berhasil dihapus.',
+      });
+      await loadOverview(true);
+    } catch {
+      setLimitTrackerMsg({ type: 'err', text: 'Gagal terhubung ke server.' });
+    } finally {
+      setClearingNexaAuth(false);
     }
   };
 
@@ -984,11 +1080,37 @@ export function AdminDashboardView({
         <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[#52504A]">
           <span
             className={`px-2 py-0.5 border border-[#0A0A0A] font-bold ${
-              stats?.nexaCookieConfigured ? 'bg-[#E9F7F1] text-[#0F7B53]' : 'bg-[#FFF9E6] text-[#0A0A0A]'
+              stats?.nexaLoginConfigured ? 'bg-[#E9F7F1] text-[#0F7B53]' : 'bg-[#FFF9E6] text-[#0A0A0A]'
             }`}
           >
-            {stats?.nexaCookieConfigured ? 'PHPSESSID: TERPASANG' : 'PHPSESSID: OPSIONAL'}
+            {stats?.nexaLoginConfigured ? 'AUTO-LOGIN: AKTIF' : 'AUTO-LOGIN: BELUM DIATUR'}
           </span>
+          <span
+            className={`px-2 py-0.5 border border-[#0A0A0A] font-bold ${
+              stats?.nexaCookieConfigured ? 'bg-[#E9F7F1] text-[#0F7B53]' : 'bg-[#FAF8F3] text-[#52504A]'
+            }`}
+          >
+            {stats?.nexaCookieConfigured ? 'PHPSESSID: TERPASANG' : 'PHPSESSID: KOSONG'}
+          </span>
+          {stats?.databaseConnected !== undefined && (
+            <span
+              className={`px-2 py-0.5 border border-[#0A0A0A] font-bold ${
+                stats.databaseConnected ? 'bg-[#E9F7F1] text-[#0F7B53]' : 'bg-[#FEE2E2] text-[#991B1B]'
+              }`}
+            >
+              {stats.databaseConnected ? 'DB: TERHUBUNG' : 'DB: BELUM DIATUR (SQL_*)'}
+            </span>
+          )}
+          {(stats?.nexaLoginConfigured || stats?.nexaCookieConfigured) && (
+            <button
+              type="button"
+              disabled={clearingNexaAuth}
+              onClick={handleClearNexaAuth}
+              className="px-2 py-0.5 border border-[#D61F26] text-[#D61F26] font-bold hover:bg-[#D61F26] hover:text-white transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {clearingNexaAuth ? 'Menghapus...' : 'Putuskan Sesi'}
+            </button>
+          )}
           {stats?.upstreamLimitSyncedAt && (
             <span>
               Terakhir diperbarui: {new Date(stats.upstreamLimitSyncedAt).toLocaleString('id-ID')}
@@ -1005,7 +1127,75 @@ export function AdminDashboardView({
           {limitTrackerMsg?.text}
         </AutoDismissAlert>
 
-        <form onSubmit={handleSaveUpstreamLimit} className="space-y-3">
+        {/* Option 1: Auto-Login Username & Password (Recommended) */}
+        <form
+          onSubmit={handleSaveNexaAutoLogin}
+          className="border-2 border-[#0A0A0A] bg-[#FAF8F3] p-4 space-y-3"
+        >
+          <div className="space-y-0.5">
+            <div className="font-mono text-[10px] font-bold text-[#0F7B53] uppercase">
+              Opsi 1 · Disarankan (Otomatis Login Ulang Saat Sesi Habis)
+            </div>
+            <div className="font-display text-sm text-[#0A0A0A]">
+              Auto-Login Akun api.nexadev.my.id/home
+            </div>
+            <p className="text-[11px] text-[#52504A] font-medium">
+              Password disimpan terenkripsi di server. Saat sesi PHPSESSID kedaluwarsa, server otomatis login ulang dan menarik sisa limit real-time tanpa perlu isi ulang cookie.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+                USERNAME NEXA API
+              </label>
+              <input
+                type="text"
+                autoComplete="off"
+                value={nexaUsernameInput}
+                onChange={(e) => setNexaUsernameInput(e.target.value)}
+                placeholder={stats?.nexaLoginConfigured ? 'Isi ulang untuk ganti akun...' : 'Username akun Nexa'}
+                className="manga-input w-full px-3 py-2 font-mono text-xs bg-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+                PASSWORD NEXA API
+              </label>
+              <div className="relative">
+                <input
+                  type={showNexaPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={nexaPasswordInput}
+                  onChange={(e) => setNexaPasswordInput(e.target.value)}
+                  placeholder={stats?.nexaLoginConfigured ? 'Tersimpan terenkripsi' : 'Password akun Nexa'}
+                  className="manga-input w-full pl-3 pr-9 py-2 font-mono text-xs bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNexaPassword((s) => !s)}
+                  aria-label="Tampilkan password Nexa"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#52504A] cursor-pointer"
+                >
+                  {showNexaPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={savingNexaLogin || syncingUpstreamLimit}
+            className="w-full manga-btn-ink py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            {savingNexaLogin ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
+            <span>{savingNexaLogin ? 'Menghubungkan...' : 'Hubungkan Auto-Login & Sinkron'}</span>
+          </button>
+        </form>
+
+        {/* Option 2: Cache PHPSESSID Cookie & Manual Override */}
+        <form onSubmit={handleSaveUpstreamLimit} className="space-y-3 pt-1">
+          <div className="font-mono text-[10px] font-bold text-[#52504A] uppercase">
+            Opsi 2 · Cache Cookie PHPSESSID / Atur Limit Manual
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="space-y-1">
               <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
@@ -1016,7 +1206,7 @@ export function AdminDashboardView({
                 min={0}
                 value={limitRemainingInput}
                 onChange={(e) => setLimitRemainingInput(e.target.value)}
-                placeholder="Contoh: 205"
+                placeholder="Contoh: 196"
                 className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
               />
             </div>
@@ -1060,7 +1250,7 @@ export function AdminDashboardView({
           <div className="flex flex-col gap-2.5 pt-0.5">
             <button
               type="submit"
-              disabled={savingUpstreamLimit || syncingUpstreamLimit}
+              disabled={savingUpstreamLimit || syncingUpstreamLimit || savingNexaLogin}
               className="w-full manga-btn-ink py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {savingUpstreamLimit ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
@@ -1068,7 +1258,7 @@ export function AdminDashboardView({
             </button>
             <button
               type="button"
-              disabled={syncingUpstreamLimit || savingUpstreamLimit}
+              disabled={syncingUpstreamLimit || savingUpstreamLimit || savingNexaLogin}
               onClick={handleSyncUpstreamLimit}
               className="w-full manga-btn-crimson py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >

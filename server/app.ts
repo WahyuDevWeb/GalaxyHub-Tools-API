@@ -62,6 +62,8 @@ interface GlobalConfig {
   upstreamLimitRemaining?: number;
   upstreamLimitSyncedAt?: string;
   nexaSessionCookie?: string;
+  nexaHomeUsername?: string;
+  nexaHomePasswordEnc?: string;
   defaultSignupLimit: number;
   adminOnline24h: boolean;
   aiAutoReplyEnabled: boolean;
@@ -285,6 +287,53 @@ async function persistOrdersToDb(): Promise<void> {
   }
 }
 
+const ephemeralNexaKeySeed = crypto.randomBytes(32);
+
+function getNexaCipherKey(): Buffer {
+  const envSeed =
+    (process.env.SESSION_SECRET || '').trim() ||
+    (process.env.NEXA_CRYPTO_KEY || '').trim() ||
+    (process.env.SQL_PASSWORD || '').trim();
+  if (envSeed) {
+    return crypto.createHash('sha256').update(`gh_nexa_v1:${envSeed}`).digest();
+  }
+  return ephemeralNexaKeySeed;
+}
+
+function encryptNexaSecret(plain: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getNexaCipherKey(), iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('base64')}:${tag.toString('base64')}:${enc.toString('base64')}`;
+}
+
+function decryptNexaSecret(encoded?: string): string {
+  if (!encoded || !encoded.startsWith('v1:')) return '';
+  try {
+    const parts = encoded.split(':');
+    if (parts.length !== 4) return '';
+    const iv = Buffer.from(parts[1], 'base64');
+    const tag = Buffer.from(parts[2], 'base64');
+    const data = Buffer.from(parts[3], 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getNexaCipherKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function normalizePhpSessIdCookie(raw: string): string {
+  const clean = raw.trim().replace(/^["']|["']$/g, '').replace(/;\s*.*$/, '').trim().slice(0, 400);
+  if (!clean) return '';
+  if (/^PHPSESSID=/i.test(clean)) {
+    const val = clean.slice('PHPSESSID='.length).trim();
+    return val ? `PHPSESSID=${val}` : '';
+  }
+  return `PHPSESSID=${clean}`;
+}
+
 async function persistAdminLiveConfigToDb(): Promise<void> {
   if (!isSqlConfigured()) return;
   try {
@@ -301,6 +350,8 @@ async function persistAdminLiveConfigToDb(): Promise<void> {
             : null,
         upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || '',
         nexaSessionCookie: globalConfig.nexaSessionCookie || '',
+        nexaHomeUsername: globalConfig.nexaHomeUsername || '',
+        nexaHomePasswordEnc: globalConfig.nexaHomePasswordEnc || '',
       })
     );
   } catch (err) {
@@ -435,6 +486,12 @@ function loadStoreFromDisk(): void {
       }
       if (typeof gc.nexaSessionCookie === 'string') {
         globalConfig.nexaSessionCookie = gc.nexaSessionCookie;
+      }
+      if (typeof gc.nexaHomeUsername === 'string') {
+        globalConfig.nexaHomeUsername = gc.nexaHomeUsername;
+      }
+      if (typeof gc.nexaHomePasswordEnc === 'string') {
+        globalConfig.nexaHomePasswordEnc = gc.nexaHomePasswordEnc;
       }
       if (typeof gc.updatedAt === 'string') {
         globalConfig.updatedAt = gc.updatedAt;
@@ -602,6 +659,8 @@ async function ensureDbHydrated(): Promise<void> {
             upstreamLimitRemaining?: number | null;
             upstreamLimitSyncedAt?: string;
             nexaSessionCookie?: string;
+            nexaHomeUsername?: string;
+            nexaHomePasswordEnc?: string;
           };
           if (typeof parsed.adminOnline24h === 'boolean') {
             globalConfig.adminOnline24h = parsed.adminOnline24h;
@@ -621,6 +680,12 @@ async function ensureDbHydrated(): Promise<void> {
           }
           if (typeof parsed.nexaSessionCookie === 'string') {
             globalConfig.nexaSessionCookie = parsed.nexaSessionCookie;
+          }
+          if (typeof parsed.nexaHomeUsername === 'string') {
+            globalConfig.nexaHomeUsername = parsed.nexaHomeUsername;
+          }
+          if (typeof parsed.nexaHomePasswordEnc === 'string') {
+            globalConfig.nexaHomePasswordEnc = parsed.nexaHomePasswordEnc;
           }
         } catch {
           // Ignore malformed live config
@@ -814,6 +879,8 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
             upstreamLimitRemaining?: number | null;
             upstreamLimitSyncedAt?: string;
             nexaSessionCookie?: string;
+            nexaHomeUsername?: string;
+            nexaHomePasswordEnc?: string;
           };
           if (typeof parsed.adminOnline24h === 'boolean') {
             globalConfig.adminOnline24h = parsed.adminOnline24h;
@@ -837,6 +904,12 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
           }
           if (typeof parsed.nexaSessionCookie === 'string') {
             globalConfig.nexaSessionCookie = parsed.nexaSessionCookie;
+          }
+          if (typeof parsed.nexaHomeUsername === 'string') {
+            globalConfig.nexaHomeUsername = parsed.nexaHomeUsername;
+          }
+          if (typeof parsed.nexaHomePasswordEnc === 'string') {
+            globalConfig.nexaHomePasswordEnc = parsed.nexaHomePasswordEnc;
           }
         } catch {
           // Ignore malformed live config
@@ -3574,26 +3647,159 @@ export function createApp() {
   };
 
   let lastNexaAutoSyncAttemptAt = 0;
+  let lastNexaAutoLoginFailAt = 0;
 
-  const syncNexaLimitFromUpstream = async (
-    cookie: string
-  ): Promise<
-    | { ok: true; total: number; used: number; remaining: number; syncedAt: string; message: string }
-    | { ok: false; status: number; needsCookie?: boolean; error: string }
-  > => {
-    const cleanCookie = cookie.trim();
-    if (!cleanCookie) {
+  const extractPhpSessIdFromHeaders = (headers: Headers): string => {
+    const anyHeaders = headers as unknown as { getSetCookie?: () => string[] };
+    const list: string[] = [];
+    if (typeof anyHeaders.getSetCookie === 'function') {
+      list.push(...anyHeaders.getSetCookie());
+    } else {
+      const single = headers.get('set-cookie');
+      if (single) list.push(single);
+    }
+    for (const raw of list) {
+      const match = raw.match(/PHPSESSID=([^;,\s]+)/i);
+      if (match && match[1]) {
+        return `PHPSESSID=${match[1].trim()}`;
+      }
+    }
+    return '';
+  };
+
+  const getEffectiveNexaAuth = () => {
+    const envUser = (process.env.NEXA_HOME_USERNAME || '').trim();
+    const envPass = process.env.NEXA_HOME_PASSWORD || '';
+    const envCookie = normalizePhpSessIdCookie(process.env.NEXA_HOME_PHPSESSID || '');
+
+    const dbUser = (globalConfig.nexaHomeUsername || '').trim();
+    const dbPass = decryptNexaSecret(globalConfig.nexaHomePasswordEnc);
+    const dbCookie = normalizePhpSessIdCookie(globalConfig.nexaSessionCookie || '');
+
+    const username = envUser || dbUser;
+    const password = envPass || dbPass;
+    const cookie = dbCookie || envCookie;
+    const loginSource: 'env' | 'panel' | 'none' =
+      envUser && envPass ? 'env' : dbUser && dbPass ? 'panel' : 'none';
+    const cookieSource: 'env' | 'panel' | 'none' = dbCookie ? 'panel' : envCookie ? 'env' : 'none';
+
+    return {
+      username,
+      password,
+      cookie,
+      loginConfigured: Boolean(username && password),
+      cookieConfigured: Boolean(cookie),
+      loginSource,
+      cookieSource,
+      authSource:
+        loginSource !== 'none'
+          ? `${loginSource}-login`
+          : cookieSource !== 'none'
+          ? `${cookieSource}-cookie`
+          : 'none',
+    };
+  };
+
+  const loginToNexaHome = async (
+    username: string,
+    password: string
+  ): Promise<{ ok: true; cookie: string } | { ok: false; error: string }> => {
+    const cleanUser = username.trim();
+    if (!cleanUser || !password) {
+      return { ok: false, error: 'Username dan password akun Nexa API wajib diisi.' };
+    }
+    const loginUrl = `${NEXA_DASHBOARD_URL}/login.php`;
+    const ua = 'Mozilla/5.0 (compatible; GalaxyHub-Gateway/3.0)';
+
+    try {
+      // 1. Prime PHP session cookie from login page
+      const initResp = await fetch(loginUrl, {
+        headers: {
+          'User-Agent': ua,
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+      });
+      let cookie = extractPhpSessIdFromHeaders(initResp.headers);
+
+      // 2. Submit username & password via standard form POST
+      const body = new URLSearchParams({
+        username: cleanUser,
+        password,
+      }).toString();
+
+      const postResp = await fetch(loginUrl, {
+        method: 'POST',
+        headers: {
+          'User-Agent': ua,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'text/html,application/xhtml+xml',
+          Origin: NEXA_API_BASE,
+          Referer: loginUrl,
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+        body,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(12_000),
+      });
+
+      const rotatedCookie = extractPhpSessIdFromHeaders(postResp.headers);
+      if (rotatedCookie) cookie = rotatedCookie;
+
+      if (postResp.status >= 300 && postResp.status < 400) {
+        const loc = postResp.headers.get('location') || '';
+        if (/login\.php/i.test(loc)) {
+          return {
+            ok: false,
+            error: 'Login ditolak oleh api.nexadev.my.id/home. Periksa kembali username dan password Anda.',
+          };
+        }
+        if (!cookie) {
+          return {
+            ok: false,
+            error: 'Login berhasil dialihkan tetapi server tidak mengembalikan cookie PHPSESSID.',
+          };
+        }
+        return { ok: true, cookie };
+      }
+
+      const html = await postResp.text().catch(() => '');
+      const hasDashboardMarker = /id=["']limitValue["']|ajax=realtime_traffic/i.test(html);
+      if (hasDashboardMarker && cookie) {
+        return { ok: true, cookie };
+      }
+
+      const errMatch = html.match(/class=["'][^"']*(?:alert|error|msg)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+      const extractedErr = errMatch
+        ? errMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)
+        : '';
+
       return {
         ok: false,
-        status: 400,
-        needsCookie: true,
         error:
-          'Dashboard api.nexadev.my.id/home memerlukan login sesi. Tempel PHPSESSID dari browser (atau atur angka Sisa Limit langsung) di kartu Limit Upstream Admin.',
+          extractedErr ||
+          'Login ke api.nexadev.my.id/home gagal. Periksa username/password atau gunakan cache PHPSESSID.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? `Gagal menghubungi halaman login Nexa API: ${err.message}`
+            : 'Gagal menghubungi halaman login api.nexadev.my.id/home.',
       };
     }
+  };
 
+  const fetchNexaDashboardQuota = async (
+    cookie: string
+  ): Promise<
+    | { ok: true; remaining?: number; total?: number; used?: number }
+    | { ok: false; authExpired?: boolean; status: number; error: string }
+  > => {
     const baseHeaders = {
-      Cookie: cleanCookie,
+      Cookie: cookie,
       'User-Agent': 'Mozilla/5.0 (compatible; GalaxyHub-Gateway/3.0)',
       Accept: 'application/json, text/html;q=0.9',
     };
@@ -3611,6 +3817,8 @@ export function createApp() {
         signal: AbortSignal.timeout(8_000),
       });
       if (rtResp.status >= 300 && rtResp.status < 400 && /login/i.test(rtResp.headers.get('location') || '')) {
+        authRejected = true;
+      } else if (rtResp.status === 401 || rtResp.status === 403) {
         authRejected = true;
       } else if (rtResp.ok) {
         const text = await rtResp.text();
@@ -3635,13 +3843,13 @@ export function createApp() {
     if (authRejected) {
       return {
         ok: false,
+        authExpired: true,
         status: 401,
-        needsCookie: true,
-        error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php). Silakan perbarui PHPSESSID dari api.nexadev.my.id/home.',
+        error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php).',
       };
     }
 
-    // 2. Fetch dashboard.php HTML to get daily base total (e.g. "205 / 5") or fallback if AJAX failed
+    // 2. Fetch dashboard.php HTML to get daily base total (e.g. "196 / 5") or fallback if AJAX failed
     if (remaining === undefined || total === undefined) {
       const htmlResp = await fetch(`${NEXA_DASHBOARD_URL}/dashboard.php`, {
         headers: {
@@ -3656,9 +3864,9 @@ export function createApp() {
         if (/login/i.test(loc)) {
           return {
             ok: false,
+            authExpired: true,
             status: 401,
-            needsCookie: true,
-            error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php). Silakan perbarui PHPSESSID dari api.nexadev.my.id/home.',
+            error: 'Sesi PHPSESSID sudah kedaluwarsa (dialihkan ke login.php).',
           };
         }
       }
@@ -3670,9 +3878,9 @@ export function createApp() {
       if (!hasDashboardMarker && looksLikeLoginPage) {
         return {
           ok: false,
+          authExpired: true,
           status: 401,
-          needsCookie: true,
-          error: 'Sesi PHPSESSID belum login atau kedaluwarsa. Perbarui PHPSESSID dari browser Anda.',
+          error: 'Sesi PHPSESSID belum login atau kedaluwarsa.',
         };
       }
       const parsed = parseNexaDashboardLimit(html);
@@ -3685,20 +3893,108 @@ export function createApp() {
       return {
         ok: false,
         status: 422,
-        error: 'Halaman dashboard berhasil dibuka, tetapi angka limit belum terbaca otomatis. Anda dapat mengatur angka limit manual di kolom di bawah.',
+        error:
+          'Halaman dashboard berhasil dibuka, tetapi angka limit belum terbaca otomatis. Anda dapat mengatur angka limit manual di kolom di bawah.',
       };
     }
 
-    if (total !== undefined) globalConfig.upstreamLimitTotal = Math.max(0, total);
-    if (used !== undefined) globalConfig.upstreamLimitUsed = Math.max(0, used);
-    if (remaining !== undefined) {
-      globalConfig.upstreamLimitRemaining = Math.max(0, remaining);
-    } else if (total !== undefined && used !== undefined) {
-      globalConfig.upstreamLimitRemaining = Math.max(0, total - used);
+    return { ok: true, remaining, total, used };
+  };
+
+  const syncNexaLimitFromUpstream = async (
+    options?: { cookieOverride?: string; allowAutoLogin?: boolean }
+  ): Promise<
+    | {
+        ok: true;
+        total: number;
+        used: number;
+        remaining: number;
+        syncedAt: string;
+        autoLoggedIn: boolean;
+        message: string;
+      }
+    | { ok: false; status: number; needsCookie?: boolean; error: string }
+  > => {
+    const auth = getEffectiveNexaAuth();
+    let activeCookie = normalizePhpSessIdCookie(options?.cookieOverride ?? auth.cookie);
+    const allowAutoLogin = options?.allowAutoLogin !== false;
+    let autoLoggedIn = false;
+
+    const tryAutoLogin = async (): Promise<{ ok: true; cookie: string } | { ok: false; error: string }> => {
+      if (!allowAutoLogin || !auth.loginConfigured) {
+        return {
+          ok: false,
+          error:
+            'Isi Username & Password akun Nexa API untuk Auto-Login otomatis, atau tempel cache cookie PHPSESSID.',
+        };
+      }
+      if (Date.now() - lastNexaAutoLoginFailAt < 15_000) {
+        return {
+          ok: false,
+          error: 'Auto-Login baru saja gagal. Tunggu sebentar atau periksa username/password akun Nexa API.',
+        };
+      }
+      const loginRes = await loginToNexaHome(auth.username, auth.password);
+      if (!loginRes.ok) {
+        lastNexaAutoLoginFailAt = Date.now();
+        return loginRes;
+      }
+      lastNexaAutoLoginFailAt = 0;
+      globalConfig.nexaSessionCookie = loginRes.cookie;
+      autoLoggedIn = true;
+      return loginRes;
+    };
+
+    if (!activeCookie) {
+      const loginRes = await tryAutoLogin();
+      if (!loginRes.ok) {
+        return {
+          ok: false,
+          status: 400,
+          needsCookie: true,
+          error: loginRes.error,
+        };
+      }
+      activeCookie = loginRes.cookie;
+    }
+
+    let quota = await fetchNexaDashboardQuota(activeCookie);
+    if (!quota.ok && quota.authExpired && auth.loginConfigured && allowAutoLogin) {
+      const loginRes = await tryAutoLogin();
+      if (loginRes.ok) {
+        activeCookie = loginRes.cookie;
+        quota = await fetchNexaDashboardQuota(activeCookie);
+      } else {
+        return {
+          ok: false,
+          status: 401,
+          needsCookie: true,
+          error: `${quota.error} Auto-Login gagal: ${loginRes.error}`,
+        };
+      }
+    }
+
+    if (!quota.ok) {
+      return {
+        ok: false,
+        status: quota.status,
+        needsCookie: Boolean(quota.authExpired),
+        error: quota.authExpired
+          ? `${quota.error} Isi Username & Password Auto-Login atau perbarui PHPSESSID dari api.nexadev.my.id/home.`
+          : quota.error,
+      };
+    }
+
+    if (quota.total !== undefined) globalConfig.upstreamLimitTotal = Math.max(0, quota.total);
+    if (quota.used !== undefined) globalConfig.upstreamLimitUsed = Math.max(0, quota.used);
+    if (quota.remaining !== undefined) {
+      globalConfig.upstreamLimitRemaining = Math.max(0, quota.remaining);
+    } else if (quota.total !== undefined && quota.used !== undefined) {
+      globalConfig.upstreamLimitRemaining = Math.max(0, quota.total - quota.used);
     }
     globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
     globalConfig.updatedAt = globalConfig.upstreamLimitSyncedAt;
-    persistAdminLiveConfigToDb();
+    await persistAdminLiveConfigToDb();
     flushStoreSync();
 
     const snap = getAdminLimitSnapshot();
@@ -3706,43 +4002,141 @@ export function createApp() {
       ok: true,
       ...snap,
       syncedAt: globalConfig.upstreamLimitSyncedAt,
-      message: `Berhasil sinkron dari api.nexadev.my.id/home: sisa ${snap.remaining.toLocaleString('id-ID')} / ${snap.total.toLocaleString('id-ID')} (hari ini: ${snap.used.toLocaleString('id-ID')} req).`,
+      autoLoggedIn,
+      message: `${autoLoggedIn ? 'Auto-Login berhasil & ' : 'Berhasil '}sinkron dari api.nexadev.my.id/home: sisa ${snap.remaining.toLocaleString('id-ID')} / ${snap.total.toLocaleString('id-ID')} (hari ini: ${snap.used.toLocaleString('id-ID')} req).`,
     };
   };
 
   app.get('/api/admin/nexa-limit', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
-    const cookie = (globalConfig.nexaSessionCookie || '').trim();
+    await refreshSharedServerConfigIfStale();
+    setNoStoreHeaders(res);
+    const auth = getEffectiveNexaAuth();
     const lastSyncMs = globalConfig.upstreamLimitSyncedAt ? Date.parse(globalConfig.upstreamLimitSyncedAt) : 0;
     const isStale = !lastSyncMs || Date.now() - lastSyncMs > 15_000 || typeof globalConfig.upstreamLimitRemaining !== 'number';
-    if (cookie && isStale && Date.now() - lastNexaAutoSyncAttemptAt > 12_000) {
+    if ((auth.cookieConfigured || auth.loginConfigured) && isStale && Date.now() - lastNexaAutoSyncAttemptAt > 12_000) {
       lastNexaAutoSyncAttemptAt = Date.now();
       try {
-        await syncNexaLimitFromUpstream(cookie);
+        await syncNexaLimitFromUpstream();
       } catch {
         // Return cached snapshot gracefully on transient error
       }
     }
+    const updatedAuth = getEffectiveNexaAuth();
     const snap = getAdminLimitSnapshot();
     res.json({
       ok: true,
       ...snap,
       syncedAt: globalConfig.upstreamLimitSyncedAt || null,
-      cookieConfigured: Boolean(cookie),
+      cookieConfigured: updatedAuth.cookieConfigured,
+      loginConfigured: updatedAuth.loginConfigured,
+      authSource: updatedAuth.authSource,
+      persistedToDb: isSqlConfigured(),
       dashboardUrl: NEXA_DASHBOARD_URL,
     });
   });
 
   app.post('/api/admin/nexa-limit', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    await refreshSharedServerConfigIfStale(true);
+    setNoStoreHeaders(res);
+
     const rawTotal = req.body?.total;
     const rawUsed = req.body?.used;
     const rawRemaining = req.body?.remaining;
     const rawCookie = req.body?.sessionCookie;
+    const rawUsername = req.body?.nexaUsername;
+    const rawPassword = req.body?.nexaPassword;
+    const clearAuth = req.body?.clearAuth === true;
 
+    if (clearAuth) {
+      globalConfig.nexaSessionCookie = '';
+      globalConfig.nexaHomeUsername = '';
+      globalConfig.nexaHomePasswordEnc = '';
+      globalConfig.updatedAt = new Date().toISOString();
+      await persistAdminLiveConfigToDb();
+      flushStoreSync();
+      const updatedAuth = getEffectiveNexaAuth();
+      res.json({
+        ok: true,
+        ...getAdminLimitSnapshot(),
+        syncedAt: globalConfig.upstreamLimitSyncedAt || null,
+        cookieConfigured: updatedAuth.cookieConfigured,
+        loginConfigured: updatedAuth.loginConfigured,
+        authSource: updatedAuth.authSource,
+        persistedToDb: isSqlConfigured(),
+        message: 'Sesi Auto-Login dan cache PHPSESSID berhasil dihapus dari panel Admin.',
+      });
+      return;
+    }
+
+    // 1. Handle Auto-Login Username + Password (recommended)
+    if (typeof rawUsername === 'string' && typeof rawPassword === 'string' && (rawUsername.trim() || rawPassword)) {
+      const cleanUser = rawUsername.trim().slice(0, 120);
+      const cleanPass = rawPassword.slice(0, 200);
+      if (!cleanUser || !cleanPass) {
+        res.status(400).json({
+          ok: false,
+          error: 'Username dan password akun api.nexadev.my.id/home harus diisi keduanya.',
+        });
+        return;
+      }
+
+      const loginRes = await loginToNexaHome(cleanUser, cleanPass);
+      if (!loginRes.ok) {
+        res.status(401).json({
+          ok: false,
+          error: loginRes.error,
+        });
+        return;
+      }
+
+      globalConfig.nexaHomeUsername = cleanUser;
+      globalConfig.nexaHomePasswordEnc = encryptNexaSecret(cleanPass);
+      globalConfig.nexaSessionCookie = loginRes.cookie;
+      lastNexaAutoLoginFailAt = 0;
+
+      const synced = await syncNexaLimitFromUpstream({ cookieOverride: loginRes.cookie, allowAutoLogin: false });
+      const updatedAuth = getEffectiveNexaAuth();
+      if (synced.ok) {
+        res.json({
+          ok: true,
+          total: synced.total,
+          used: synced.used,
+          remaining: synced.remaining,
+          syncedAt: synced.syncedAt,
+          cookieConfigured: updatedAuth.cookieConfigured,
+          loginConfigured: updatedAuth.loginConfigured,
+          authSource: updatedAuth.authSource,
+          persistedToDb: isSqlConfigured(),
+          autoLoggedIn: true,
+          message: `Auto-Login aktif! Sisa limit real-time: ${synced.remaining.toLocaleString('id-ID')} / ${synced.total.toLocaleString('id-ID')} (hari ini: ${synced.used.toLocaleString('id-ID')} req).`,
+        });
+        return;
+      }
+
+      await persistAdminLiveConfigToDb();
+      flushStoreSync();
+      res.json({
+        ok: true,
+        ...getAdminLimitSnapshot(),
+        syncedAt: globalConfig.upstreamLimitSyncedAt || null,
+        cookieConfigured: updatedAuth.cookieConfigured,
+        loginConfigured: updatedAuth.loginConfigured,
+        authSource: updatedAuth.authSource,
+        persistedToDb: isSqlConfigured(),
+        autoLoggedIn: true,
+        message: 'Auto-Login berhasil tersimpan dan PHPSESSID aktif! Silakan klik Sinkron dari /home jika angka belum berubah.',
+      });
+      return;
+    }
+
+    // 2. Handle PHPSESSID cache cookie
     let cookieUpdated = false;
-    if (typeof rawCookie === 'string') {
-      const c = rawCookie.trim().slice(0, 400);
-      globalConfig.nexaSessionCookie = c.startsWith('PHPSESSID=') ? c : c ? `PHPSESSID=${c}` : '';
-      cookieUpdated = Boolean(globalConfig.nexaSessionCookie);
+    if (typeof rawCookie === 'string' && rawCookie.trim() !== '') {
+      const normalized = normalizePhpSessIdCookie(rawCookie);
+      if (normalized) {
+        globalConfig.nexaSessionCookie = normalized;
+        cookieUpdated = true;
+      }
     }
 
     const hasManualNumbers =
@@ -3752,7 +4146,8 @@ export function createApp() {
 
     // If admin pasted a new PHPSESSID without manually overriding numbers, sync immediately!
     if (cookieUpdated && !hasManualNumbers && globalConfig.nexaSessionCookie) {
-      const synced = await syncNexaLimitFromUpstream(globalConfig.nexaSessionCookie);
+      const synced = await syncNexaLimitFromUpstream({ cookieOverride: globalConfig.nexaSessionCookie });
+      const updatedAuth = getEffectiveNexaAuth();
       if (synced.ok) {
         res.json({
           ok: true,
@@ -3760,11 +4155,22 @@ export function createApp() {
           used: synced.used,
           remaining: synced.remaining,
           syncedAt: synced.syncedAt,
-          cookieConfigured: true,
+          cookieConfigured: updatedAuth.cookieConfigured,
+          loginConfigured: updatedAuth.loginConfigured,
+          authSource: updatedAuth.authSource,
+          persistedToDb: isSqlConfigured(),
           message: synced.message,
         });
         return;
       }
+      await persistAdminLiveConfigToDb();
+      flushStoreSync();
+      res.status(synced.status).json({
+        ok: false,
+        needsCookie: Boolean(synced.needsCookie),
+        error: synced.error,
+      });
+      return;
     }
 
     if (rawTotal !== undefined && rawTotal !== '' && Number.isFinite(Number(rawTotal))) {
@@ -3781,23 +4187,29 @@ export function createApp() {
 
     globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
     globalConfig.updatedAt = globalConfig.upstreamLimitSyncedAt;
-    persistAdminLiveConfigToDb();
+    await persistAdminLiveConfigToDb();
     flushStoreSync();
 
+    const updatedAuth = getEffectiveNexaAuth();
     const snap = getAdminLimitSnapshot();
     res.json({
       ok: true,
       ...snap,
       syncedAt: globalConfig.upstreamLimitSyncedAt,
-      cookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
+      cookieConfigured: updatedAuth.cookieConfigured,
+      loginConfigured: updatedAuth.loginConfigured,
+      authSource: updatedAuth.authSource,
+      persistedToDb: isSqlConfigured(),
       message: `Limit Admin diperbarui: sisa ${snap.remaining.toLocaleString('id-ID')} dari ${snap.total.toLocaleString('id-ID')}.`,
     });
   });
 
   app.post('/api/admin/nexa-limit/sync', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
-    const cookie = (globalConfig.nexaSessionCookie || '').trim();
+    await refreshSharedServerConfigIfStale(true);
+    setNoStoreHeaders(res);
     try {
-      const result = await syncNexaLimitFromUpstream(cookie);
+      const result = await syncNexaLimitFromUpstream();
+      const updatedAuth = getEffectiveNexaAuth();
       if (!result.ok) {
         res.status(result.status).json({
           ok: false,
@@ -3812,6 +4224,11 @@ export function createApp() {
         used: result.used,
         remaining: result.remaining,
         syncedAt: result.syncedAt,
+        autoLoggedIn: result.autoLoggedIn,
+        cookieConfigured: updatedAuth.cookieConfigured,
+        loginConfigured: updatedAuth.loginConfigured,
+        authSource: updatedAuth.authSource,
+        persistedToDb: isSqlConfigured(),
         message: result.message,
       });
     } catch (err) {
@@ -4174,13 +4591,13 @@ export function createApp() {
   app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
     await refreshSharedServerConfigIfStale(true);
     setNoStoreHeaders(res);
-    const cookie = (globalConfig.nexaSessionCookie || '').trim();
+    const nexaAuth = getEffectiveNexaAuth();
     const lastSyncMs = globalConfig.upstreamLimitSyncedAt ? Date.parse(globalConfig.upstreamLimitSyncedAt) : 0;
     const isStale = !lastSyncMs || Date.now() - lastSyncMs > 15_000 || typeof globalConfig.upstreamLimitRemaining !== 'number';
-    if (cookie && isStale && Date.now() - lastNexaAutoSyncAttemptAt > 12_000) {
+    if ((nexaAuth.cookieConfigured || nexaAuth.loginConfigured) && isStale && Date.now() - lastNexaAutoSyncAttemptAt > 12_000) {
       lastNexaAutoSyncAttemptAt = Date.now();
       try {
-        await syncNexaLimitFromUpstream(cookie);
+        await syncNexaLimitFromUpstream();
       } catch {
         // Return cached snapshot gracefully on transient error
       }
@@ -4241,7 +4658,10 @@ export function createApp() {
         upstreamLimitUsed: getAdminLimitSnapshot().used,
         upstreamLimitRemaining: getAdminLimitSnapshot().remaining,
         upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || null,
-        nexaCookieConfigured: Boolean((globalConfig.nexaSessionCookie || '').trim()),
+        nexaCookieConfigured: getEffectiveNexaAuth().cookieConfigured,
+        nexaLoginConfigured: getEffectiveNexaAuth().loginConfigured,
+        nexaAuthSource: getEffectiveNexaAuth().authSource,
+        databaseConnected: isSqlConfigured(),
         totalUserLimitsDistributed,
         totalUserLimitsUsed,
         defaultSignupLimit: globalConfig.defaultSignupLimit,

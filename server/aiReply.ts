@@ -30,7 +30,7 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
   if (personalPatterns.some((re) => re.test(q))) {
     return (
       'Maaf ya, saya AI asisten khusus panduan **website GalaxyHub** dan tidak dapat menjawab informasi pribadi pemilik website maupun kredensial rahasia server.\n\n' +
-      'Silakan tanyakan seputar cara menggunakan **Tools API**, **Snippet Library**, **API Key Bot pribadi**, atau **TopUp Limit**.' +
+      'Silakan tanyakan seputar cara menggunakan **Tools API**, **API Key Bot pribadi**, atau **TopUp Limit**.' +
       TELEGRAM_TIP
     );
   }
@@ -61,13 +61,13 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
     );
   }
 
-  // 4. Snippets / Kode Bot WA
-  if (/\b(snippet|kode|script|bot wa|whatsapp|scraper|download kode|salin kode)\b/.test(q)) {
+  // 4. Contoh Kode Bot WA / Integrasi API
+  if (/\b(kode|script|bot wa|whatsapp|curl|fetch|integrasi|salin kode)\b/.test(q)) {
     return (
-      '**Cara Menggunakan Snippet Library & Kode Bot:**\n' +
-      '1. Buka menu **Snippets** (atau tab **Snippet Library** di dalam menu **Tools**).\n' +
-      '2. Cari snippet berdasarkan nama atau filter kategori (AI, Downloader, Canvas, Search, Komik, Tools, dll.).\n' +
-      '3. Klik kartu snippet untuk membuka isi kode lengkap, lalu tekan **Salin Kode** atau **Unduh**.' +
+      '**Cara Memasang Endpoint ke Bot WhatsApp:**\n' +
+      '1. Buka menu **Tools** lalu pilih endpoint yang ingin dipasang.\n' +
+      '2. Di dalam modal endpoint, buka tab **Kode Bot / API**.\n' +
+      '3. Pilih bahasa (**cURL, JavaScript, Python, atau PHP**) lalu klik **Salin Kode**.' +
       TELEGRAM_TIP
     );
   }
@@ -117,7 +117,6 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
       'Saya bisa membantu seputar website **GalaxyHub**:\n' +
       '• Cara pakai **Tools / REST API**\n' +
       '• **API Key Bot Pribadi** & cara ubah custom key\n' +
-      '• **Snippet Library** & kode Bot WA\n' +
       '• **TopUp Limit** (Paket Plus, Pro, Max & SeaBank)\n' +
       '• Laporan **error endpoint** atau kendala akun' +
       TELEGRAM_TIP
@@ -130,7 +129,7 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
     : 'Pesan Anda sudah dicatat di inbox Admin dan akan dibaca begitu Admin online.';
   return (
     `Terima kasih atas pesannya! ${statusNote}\n\n` +
-    'Sebagai **AI Auto-Reply GalaxyHub**, saya hanya menjawab pertanyaan seputar penggunaan website ini (Tools API, Snippet, API Key Bot, TopUp Limit, Akun, dan laporan error).' +
+    'Sebagai **AI Auto-Reply GalaxyHub**, saya hanya menjawab pertanyaan seputar penggunaan website ini (Tools API, API Key Bot, TopUp Limit, Akun, dan laporan error).' +
     TELEGRAM_TIP
   );
 }

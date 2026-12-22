@@ -4,7 +4,6 @@
 
 export const NEXA_API_BASE = "https://api.nexadev.my.id";
 export const NEXA_DASHBOARD_URL = "https://api.nexadev.my.id/home";
-export const NEXA_CODE_BASE = "https://code.nexadev.my.id";
 
 export interface NexaEndpointParam {
   name: string;

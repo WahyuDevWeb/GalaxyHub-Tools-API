@@ -2,7 +2,7 @@
 
 # GALAXYHUB
 
-**Portal 145 Endpoint REST API (`api.nexadev.my.id`), Snippet Library (`code.nexadev.my.id`), dan Cek Update Real-Time dalam Tema Manga Jepang Penuh.**
+**Portal 145 Endpoint REST API (`api.nexadev.my.id`) dan Cek Update Real-Time dalam Tema Manga Jepang Penuh.**
 
 [![React 19](https://img.shields.io/badge/React-19-0A0A0A?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-0A0A0A?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -13,7 +13,7 @@
 
 <br />
 
-**145 Endpoint Aktif** &nbsp;&middot;&nbsp; **13 Kategori** &nbsp;&middot;&nbsp; **28 Snippet Library** &nbsp;&middot;&nbsp; **1 Jalur API Key NexaDev (`/home`)**
+**145 Endpoint Aktif** &nbsp;&middot;&nbsp; **13 Kategori** &nbsp;&middot;&nbsp; **1 Jalur API Key NexaDev (`/home`)**
 
 [Fitur](#fitur-utama) &nbsp;&middot;&nbsp; [Environment Variables](#panduan-lengkap-environment-variables-env) &nbsp;&middot;&nbsp; [API Backend](#referensi-api-backend) &nbsp;&middot;&nbsp; [Instalasi](#menjalankan-secara-lokal) &nbsp;&middot;&nbsp; [Deploy Vercel](#deploy-ke-github--vercel) &nbsp;&middot;&nbsp; [Keamanan](#keamanan)
 
@@ -25,9 +25,7 @@
 
 **GalaxyHub Tools & API** adalah markas developer bertema **komik Manga Jepang penuh** dari halaman masuk, login/daftar, dashboard, dokumentasi API, notifikasi, Live Chat, hingga halaman About creator dengan centang biru terverifikasi.
 
-Website ini terhubung secara eksklusif ke **2 sumber NexaDev**:
-1. **[https://api.nexadev.my.id](https://api.nexadev.my.id)** — seluruh **145 endpoint aktif** di **13 kategori** (`73` endpoint bawaan + `72` endpoint kustom dari `index.php?action=endpoints`), terdiri dari **125 endpoint publik** dan **20 endpoint ber-key** yang terhubung satu jalur lewat **[https://api.nexadev.my.id/home](https://api.nexadev.my.id/home)**.
-2. **[https://code.nexadev.my.id/?view=snippets](https://code.nexadev.my.id/?view=snippets)** — seluruh koleksi **Snippet Library** (`28` snippet unik) lengkap dengan tombol **Cek Update** dan **Update Sekarang** real-time.
+Website ini terhubung secara eksklusif ke **[https://api.nexadev.my.id](https://api.nexadev.my.id)** — seluruh **145 endpoint aktif** di **13 kategori** (`73` endpoint bawaan + `72` endpoint kustom dari `index.php?action=endpoints`), terdiri dari **125 endpoint publik** dan **20 endpoint ber-key** yang terhubung satu jalur lewat **[https://api.nexadev.my.id/home](https://api.nexadev.my.id/home)**.
 
 Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuDevWeb)).
 
@@ -40,12 +38,11 @@ Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuD
 | **Tema Manga Penuh** | Panel tinta tebal `#0A0A0A`, bayangan komik tegas, pola halftone/screentone, stempel hanko merah `#D61F26`, dan tipografi kontras tinggi di seluruh halaman termasuk layar masuk, Login, Daftar, Admin, Notifikasi, &amp; Live Chat. |
 | **145 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser. |
 | **1 Jalur API Key NexaDev (`/home`)** | Cukup isi `NEXA_API_KEY` di `.env` atau tempel di **Panel Admin**. Server otomatis menyisipkan key ke semua `20` endpoint ber-key tanpa membocorkan key ke user biasa. |
-| **Snippet Library Terpadu** | Tersedia langsung di menu **Snippets** maupun tab di dalam **Tools**, lengkap dengan pencarian, filter kategori, pratinjau kode penuh, tombol salin, dan unduh file. |
-| **Cek Update 2 Sumber (Khusus Admin)** | Hanya tampil di **Panel Admin**. Jika tidak ada update, tombol **Update Sekarang** tidak muncul. Jika ada update, daftar endpoint/snippet baru ditampilkan dan klik **Update Sekarang** langsung memperbarui seluruh endpoint &amp; snippet di website dan database. |
+| **Cek Update Real-Time (Khusus Admin)** | Hanya tampil di **Panel Admin**. Jika tidak ada update, tombol **Update Sekarang** tidak muncul. Jika ada update dari `api.nexadev.my.id`, daftar endpoint baru ditampilkan dan klik **Update Sekarang** langsung memperbarui seluruh endpoint di website dan database. |
 | **Login Khusus Admin &amp; Peran Terpisah** | Tombol **Login Khusus Admin / Pemilik** tersedia tepat di bawah *Daftar Akun Baru*. Tidak ada tautan Admin di halaman *About*. User biasa memiliki akses terbatas (Live Chat, Custom Bot API Key, TopUp &amp; sisa limit), sementara Admin memiliki akses tanpa batas. |
 | **TopUp Limit &amp; 1 Key Bersama** | Paket **Plus** (`3.000` limit / `Rp 10.800`), **Pro** (`5.000` limit / `Rp 15.800`), **Max** (`10.000` limit / `Rp 20.800`). Metode **Manual SeaBank** (`901590547224` a.n. `Wahyu Ramadhan`) aktif, sementara **Otomatis QRIS 24 Jam** dalam status *Maintenance*. |
-| **Admin Online 24 Jam + AI Auto-Reply** | Toggle ON/OFF real-time di Live Chat &amp; Panel Admin. AI Auto-Reply berjalan **tanpa API Key** (rule-based), khusus menjawab topik website GalaxyHub, menolak pertanyaan pribadi/rahasia, dan selalu mengarahkan ke Telegram `@WahyuDevWeb`. |
-| **Notifikasi Global &amp; User Online Akurat** | Hanya Admin yang dapat menghapus notifikasi secara global (bersih di semua user &amp; Admin). Angka **Online** menampilkan total user terdaftar yang hanya berkurang jika ada akun dihapus permanen. |
+| **Admin Online / AI Auto-Reply Terpadu** | Satu toggle ON/OFF real-time: saat **Admin ON**, AI Auto-Reply otomatis **OFF**; saat **Admin OFF**, AI Auto-Reply otomatis **ON**. AI berjalan **tanpa API Key** (rule-based), khusus menjawab topik website GalaxyHub, menolak pertanyaan pribadi/rahasia, dan mengarahkan ke Telegram `@WahyuDevWeb`. |
+| **Notifikasi Global &amp; User Online Akurat** | Hanya Admin yang dapat menghapus notifikasi secara global (bersih di semua user &amp; Admin). Angka **Online** di bar atas menampilkan jumlah pengguna online real-time, dengan alert notifikasi otomatis menghilang dan beranimasi halus. |
 | **Daftar &amp; Login Ganda (Email + Google)** | Mendukung Daftar/Login langsung dengan Email &amp; Password maupun **Lanjutkan dengan Google** via Firebase Auth (dengan tombol cadangan *Mode Redirect* jika popup diblokir). |
 | **Halaman About Verified** | Profil kreator **Wahyu Ramadhan** bergaya manga dengan lencana **centang biru terverifikasi** (`#1D9BF0`) khusus pada username `@WahyuDevWeb` dan bagian Kontak &amp; Kanal Resmi. |
 
@@ -84,7 +81,7 @@ Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **ide
 ```text
 +-------------------------------------------------------------------+
 |                     Browser Client (React 19)                     |
-|  AuthGate | Overview | Tools | Snippets | API Docs | About | Admin|
+|    AuthGate | Overview | Tools | API Docs | About | Admin           |
 +-------------------------------+-----------------------------------+
                                 | HTTPS / Cookie HttpOnly / Bearer
                                 v
@@ -97,11 +94,11 @@ Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **ide
             |                       |                       |
             v                       v                       v
 +-----------------------+ +--------------------+ +------------------+
-|  Cloud SQL PostgreSQL | |   2 Sumber NexaDev | |  Firebase Auth   |
+|  Cloud SQL PostgreSQL | |   Sumber API Nexa  | |  Firebase Auth   |
 |  • users              | | • api.nexadev.my.id| |  (Google Login)  |
-|  • chat_messages      | |   (145 endpoint)   | |                  |
-|  • notifications      | | • code.nexadev.my.id| |                  |
-|  • app_settings       | |   (?view=snippets) | |                  |
+|  • chat_messages      | |   (145 endpoint,   | |                  |
+|  • notifications      | |    13 kategori,    | |                  |
+|  • app_settings       | |    1 jalur key)    | |                  |
 +-----------------------+ +--------------------+ +------------------+
 ```
 
@@ -112,7 +109,7 @@ Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **ide
 ### Autentikasi &amp; Akun
 | Method &amp; Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
-| `GET /api/auth/status` | Publik | Status penyedia OTP, Firebase, database, total endpoint (`145`), total snippet, &amp; status `globalKeyReady` |
+| `GET /api/auth/status` | Publik | Status penyedia OTP, Firebase, database, total endpoint (`145`), &amp; status `globalKeyReady` |
 | `POST /api/auth/register` | Publik | Daftar langsung menggunakan Nama, Email, &amp; Password |
 | `POST /api/auth/login` | Publik | Login email + password |
 | `POST /api/auth/google` | Publik | Verifikasi token Google Firebase &amp; buat sesi server |
@@ -123,15 +120,13 @@ Web API Key Firebase (`AIzaSy...`) di `firebase-applet-config.json` adalah **ide
 | `GET /api/auth/me` | Wajib | Profil akun aktif &amp; peran |
 | `DELETE /api/auth/account` | Wajib | Hapus akun sendiri permanen (`confirm: "HAPUS"`) |
 
-### Katalog, Proxy, Snippet Library &amp; Sinkronisasi Real-Time
+### Katalog, Proxy &amp; Sinkronisasi Real-Time
 | Method &amp; Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
 | `GET /api/gateway/catalog` | Publik | Daftar lengkap 145+ endpoint aktif, 13+ kategori, &amp; status `globalKeyReady` |
 | `GET/POST /api/gateway/proxy` | Wajib | Proxy allowlist (otomatis menyisipkan `NEXA_API_KEY` untuk endpoint ber-key &amp; potong limit user) |
-| `GET /api/snippets/catalog` | Wajib | Katalog Snippet Library dari `code.nexadev.my.id/?view=snippets` |
-| `GET /api/snippets/detail` | Wajib | Ambil isi kode lengkap berdasarkan `slug` tervalidasi |
-| `GET /api/updates/check` | **Admin** | Cek pembaruan real-time endpoint baru, parameter/fix endpoint, serta fix error kode snippet dari 2 sumber |
-| `POST /api/updates/apply` | **Admin** | Terapkan &amp; simpan otomatis semua pembaruan endpoint/snippet ke website dan database |
+| `GET /api/updates/check` | **Admin** | Cek pembaruan real-time endpoint baru serta parameter/fix endpoint dari `api.nexadev.my.id` |
+| `POST /api/updates/apply` | **Admin** | Terapkan &amp; simpan otomatis semua pembaruan endpoint ke website dan database |
 | `GET /api/admin/nexa-config` | **Admin** | Lihat status koneksi API Key satu jalur (`maskedKey`, `source`, statistik) |
 | `POST /api/admin/nexa-config/verify` | **Admin** | Cek keaslian API Key ke server sumber dan langsung simpan/aktifkan bila valid |
 | `GET/POST /api/admin/nexa-limit` | **Admin** | Kelola &amp; sinkronkan real-time sisa limit server dari dashboard `/home` |

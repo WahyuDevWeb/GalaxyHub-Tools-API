@@ -8,14 +8,12 @@ import {
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
-import { NEXA_API_BASE, NEXA_CODE_BASE } from '../data/toolsCatalog';
+import { NEXA_API_BASE } from '../data/toolsCatalog';
 import { AutoDismissAlert } from './AutoDismissAlert';
 
 interface UpdateDiff {
   newEndpoints: Array<{ id: string; name: string; path: string; folder: string; needKey: boolean; reason?: string }>;
   updatedEndpoints: Array<{ id: string; name: string; path: string; folder: string; reason?: string }>;
-  newSnippets: Array<{ slug: string; title: string; category: string; reason?: string }>;
-  updatedSnippets: Array<{ slug: string; title: string; category: string; reason?: string }>;
 }
 
 interface CheckResult {
@@ -26,8 +24,6 @@ interface CheckResult {
   totals: {
     localEndpoints: number;
     remoteEndpoints: number;
-    localSnippets: number;
-    remoteSnippets: number;
   };
   diff: UpdateDiff;
 }
@@ -100,7 +96,7 @@ export function UpdateCheckerBar({
         ? ` (${data.appliedNames.slice(0, 6).join(', ')}${data.appliedNames.length > 6 ? `, +${data.appliedNames.length - 6} lainnya` : ''})`
         : '';
       setAppliedMsg(
-        `Update selesai! +${data.addedEndpoints} endpoint baru, ${data.updatedEndpoints} diperbarui, +${data.addedSnippets} snippet baru, ${data.updatedSnippets} diperbarui${namesList}. Seluruh website sudah otomatis diperbarui.`
+        `Update selesai! +${data.addedEndpoints} endpoint baru, ${data.updatedEndpoints} diperbarui${namesList}. Seluruh website sudah otomatis diperbarui.`
       );
       setResult(null);
       onUpdated?.();
@@ -126,10 +122,7 @@ export function UpdateCheckerBar({
   };
 
   const totalChanges = result
-    ? result.diff.newEndpoints.length +
-      result.diff.updatedEndpoints.length +
-      result.diff.newSnippets.length +
-      result.diff.updatedSnippets.length
+    ? result.diff.newEndpoints.length + result.diff.updatedEndpoints.length
     : 0;
 
   return (
@@ -144,7 +137,7 @@ export function UpdateCheckerBar({
           <div className="flex flex-wrap items-center gap-2">
             <span className="manga-stamp px-2 py-0.5 text-[10px]">SYNC REAL-TIME</span>
             <span className="font-display text-sm sm:text-base text-[#0A0A0A]">
-              Cek Update 2 Sumber NexaDev
+              Cek Update REST API NexaDev
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#52504A]">
@@ -155,16 +148,6 @@ export function UpdateCheckerBar({
               className="inline-flex items-center gap-1 hover:text-[#D61F26] underline underline-offset-2"
             >
               <span>api.nexadev.my.id</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-            <span aria-hidden="true">+</span>
-            <a
-              href={`${NEXA_CODE_BASE}/?view=snippets`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 hover:text-[#D61F26] underline underline-offset-2"
-            >
-              <span>code.nexadev.my.id/?view=snippets</span>
               <ExternalLink className="w-3 h-3" />
             </a>
             <span className="text-[#7A7770]">
@@ -255,8 +238,7 @@ export function UpdateCheckerBar({
               )}
             </div>
             <span className="font-mono text-[11px] font-bold text-[#35332E]">
-              API {result.totals.localEndpoints}/{result.totals.remoteEndpoints} · Snippet{' '}
-              {result.totals.localSnippets}/{result.totals.remoteSnippets}
+              API {result.totals.localEndpoints}/{result.totals.remoteEndpoints}
             </span>
           </div>
 
@@ -271,16 +253,6 @@ export function UpdateCheckerBar({
                 {result.diff.updatedEndpoints.length > 0 && (
                   <span className="px-2 py-0.5 bg-[#0A0A0A] text-white border border-[#0A0A0A]">
                     {result.diff.updatedEndpoints.length} Endpoint Diperbarui
-                  </span>
-                )}
-                {result.diff.newSnippets.length > 0 && (
-                  <span className="px-2 py-0.5 bg-[#1D9BF0] text-white border border-[#0A0A0A]">
-                    +{result.diff.newSnippets.length} Snippet Baru
-                  </span>
-                )}
-                {result.diff.updatedSnippets.length > 0 && (
-                  <span className="px-2 py-0.5 bg-[#FFFFFF] text-[#0A0A0A] border border-[#0A0A0A]">
-                    {result.diff.updatedSnippets.length} Snippet Diperbarui
                   </span>
                 )}
               </div>
@@ -303,23 +275,6 @@ export function UpdateCheckerBar({
                     <span className="text-[#52504A] shrink-0">{ep.path}</span>
                   </div>
                 ))}
-                {result.diff.newSnippets.map((s) => (
-                  <div key={`ns-${s.slug}`} className="px-3 py-1.5 flex items-center justify-between gap-2 font-mono text-[11px]">
-                    <span className="font-bold text-[#1D9BF0] truncate">
-                      [SNIPPET BARU] {s.title}
-                    </span>
-                    <span className="text-[#52504A] shrink-0">{s.category}</span>
-                  </div>
-                ))}
-                {result.diff.updatedSnippets.map((s) => (
-                  <div key={`us-${s.slug}`} className="px-3 py-1.5 flex items-center justify-between gap-2 font-mono text-[11px]">
-                    <span className="font-bold text-[#D61F26] truncate">
-                      [FIX/UPDATE KODE] {s.title}
-                      {s.reason ? ` · ${s.reason}` : ''}
-                    </span>
-                    <span className="text-[#52504A] shrink-0">{s.category}</span>
-                  </div>
-                ))}
               </div>
 
               {!isAdmin && (
@@ -330,7 +285,7 @@ export function UpdateCheckerBar({
             </div>
           ) : (
             <p className="text-xs text-[#0F7B53] font-medium">
-              Seluruh endpoint di api.nexadev.my.id dan snippet di code.nexadev.my.id/?view=snippets sudah terpasang lengkap di website Anda.
+              Seluruh endpoint di api.nexadev.my.id sudah terpasang lengkap di website Anda.
             </p>
           )}
           </motion.div>

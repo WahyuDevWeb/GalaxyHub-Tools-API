@@ -34,13 +34,11 @@ function BlueVerifiedBadge({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
 interface AboutDeveloperSectionProps {
   totalEndpoints?: number;
   totalCategories?: number;
-  totalSnippets?: number;
 }
 
 export function AboutDeveloperSection({
   totalEndpoints = TOOLS_CATALOG.length,
   totalCategories = 13,
-  totalSnippets = 28,
 }: AboutDeveloperSectionProps) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
@@ -68,8 +66,8 @@ export function AboutDeveloperSection({
     },
     {
       index: '02',
-      title: 'Snippet Library Terpadu',
-      desc: `Seluruh ${totalSnippets}+ koleksi kode & scraper siap salin maupun unduh langsung untuk kebutuhan bot dan aplikasi Anda.`,
+      title: '1 Jalur API Key & Update Cepat',
+      desc: 'Cukup 1 API Key server yang dikelola Admin untuk seluruh user, lengkap dengan pengecekan update real-time langsung dari sumber utama.',
     },
     {
       index: '03',
@@ -205,9 +203,9 @@ export function AboutDeveloperSection({
               className="bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#D61F26] p-3 text-center cursor-default"
             >
               <div className="font-mono text-xl sm:text-2xl font-bold text-[#D61F26] tabular-nums">
-                {totalSnippets}+
+                24/7
               </div>
-              <div className="font-mono text-[10px] font-bold text-[#52504A]">SNIPPET</div>
+              <div className="font-mono text-[10px] font-bold text-[#52504A]">LIVE CHAT</div>
             </motion.div>
             <motion.div
               initial={{ opacity: 0, y: 12 }}
@@ -243,7 +241,7 @@ export function AboutDeveloperSection({
             Membangun markas developer yang cepat, rapi, dan penuh karakter Manga.
           </h2>
           <p className="text-xs sm:text-sm text-[#DCDAD2] leading-[1.7]">
-            {DEVELOPER.bio} GalaxyHub dirancang supaya setiap developer bisa menguji endpoint REST API, menyalin snippet kode, dan memeriksa update terbaru hanya dengan satu klik.
+            {DEVELOPER.bio} GalaxyHub dirancang supaya setiap developer bisa menguji endpoint REST API, memantau status jalur, dan menyalin contoh request hanya dengan satu klik.
           </p>
         </motion.div>
 

@@ -98,7 +98,6 @@ interface NexaConfigState {
   lastSyncAt: string | null;
   totalEndpoints: number;
   totalNeedKey: number;
-  totalSnippets: number;
 }
 
 interface AdminDashboardViewProps {
@@ -717,7 +716,7 @@ export function AdminDashboardView({
             Manajemen User, Limit, TopUp &amp; Update
           </h1>
           <p className="text-sm text-[#52504A] font-medium max-w-2xl">
-            Atur status Admin Online &amp; AI Auto-Reply dalam 1 tombol, setujui TopUp SeaBank, kelola limit user, kirim/hapus notifikasi global, atur 1 API Key NexaDev (/home), dan cek update 2 sumber.
+            Atur status Admin Online &amp; AI Auto-Reply dalam 1 tombol, setujui TopUp SeaBank, kelola limit user, kirim/hapus notifikasi global, atur 1 API Key NexaDev (/home), dan cek update dari api.nexadev.my.id.
           </p>
         </div>
 
@@ -808,7 +807,7 @@ export function AdminDashboardView({
         </div>
       </section>
 
-      {/* Real-time 2-Source Update Checker (ADMIN ONLY) */}
+      {/* Real-time API Update Checker (ADMIN ONLY) */}
       <UpdateCheckerBar
         authHeader={authHeader}
         isAdmin={true}

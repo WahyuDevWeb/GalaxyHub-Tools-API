@@ -45,7 +45,6 @@ interface ServerStatus {
   emailProviderConfigured: boolean;
   emailProvider: 'resend' | 'smtp' | 'none';
   totalEndpoints?: number;
-  totalSnippets?: number;
   totalCategories?: number;
   adminEmail?: string;
   adminPasswordConfigured?: boolean;
@@ -489,7 +488,6 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   );
 
   const epCount = serverStatus?.totalEndpoints || 145;
-  const snipCount = serverStatus?.totalSnippets || 28;
   const catCount = serverStatus?.totalCategories || 13;
   const adminClaimAvailable = serverStatus && !serverStatus.adminPasswordConfigured;
 
@@ -536,10 +534,10 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           <div className="bg-[#FAF8F3] text-[#0A0A0A] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-5 space-y-2">
             <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[#D61F26]">
               <span className="bg-[#0A0A0A] text-white px-2 py-0.5">CH. 01</span>
-              <span>GALAXYHUB API HUB · SNIPPET LIBRARY</span>
+              <span>GALAXYHUB REST API HUB</span>
             </div>
             <p className="font-display text-2xl xl:text-3xl leading-[1.1] text-[#0A0A0A]">
-              {epCount} Endpoint Aktif &amp; Koleksi Snippet dalam Satu Platform GalaxyHub.
+              {epCount} Endpoint Aktif dalam Satu Platform GalaxyHub.
             </p>
           </div>
         </motion.div>
@@ -589,7 +587,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
               CH. 01 · VOL. 01
             </div>
             <div className="absolute bottom-3 left-3 right-3 bg-[#FAF8F3] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] px-3 py-1.5 font-mono text-[10px] font-bold text-[#0A0A0A] truncate">
-              {epCount} REST API · {snipCount} Snippet · {catCount} Kategori
+              {epCount} REST API · {catCount} Kategori · 1 Jalur Server
             </div>
           </motion.div>
         )}
@@ -617,7 +615,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     GalaxyHub Tools &amp; API Untuk Kebutuhan Data Bot WhatsApp Kamu
                   </h1>
                   <p className="text-xs sm:text-sm text-[#35332E] leading-[1.65] font-medium">
-                    Akses seluruh {epCount} endpoint <span className="font-bold">REST API aktif</span> &amp; {snipCount} koleksi snippet siap pakai dalam satu platform developer terpadu.
+                    Akses seluruh {epCount} endpoint <span className="font-bold">REST API aktif</span> di {catCount} kategori dalam satu platform developer terpadu.
                   </p>
                 </div>
 
@@ -698,9 +696,9 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                     className="bg-[#FAF8F3] border-2 border-[#0A0A0A] p-2.5 text-center shadow-[2px_2px_0px_#D61F26]"
                   >
                     <div className="font-mono text-xl font-bold tabular-nums text-[#D61F26]">
-                      {snipCount}
+                      24/7
                     </div>
-                    <div className="font-mono text-[10px] font-bold text-[#52504A]">SNIPPET</div>
+                    <div className="font-mono text-[10px] font-bold text-[#52504A]">LIVE CHAT</div>
                   </motion.div>
                   <motion.div
                     whileHover={{ y: -3 }}

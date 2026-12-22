@@ -728,6 +728,7 @@ async function ensureDbHydrated(): Promise<void> {
         );
       }
       dbHydrated = true;
+      lastSharedConfigSyncMs = Date.now();
     } catch (err) {
       console.error('Lazy DB hydration skipped:', err);
     } finally {
@@ -735,6 +736,106 @@ async function ensureDbHydrated(): Promise<void> {
     }
   })();
   return dbHydrationPromise;
+}
+
+// Keep global API key, Admin Online/AI status, limit tracker, and catalog synced across ALL serverless instances
+const SHARED_CONFIG_SYNC_TTL_MS = 3000;
+let lastSharedConfigSyncMs = 0;
+let sharedConfigSyncPromise: Promise<void> | null = null;
+
+function setNoStoreHeaders(res: Response): void {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+}
+
+async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
+  if (!isSqlConfigured()) return;
+  if (!force && Date.now() - lastSharedConfigSyncMs < SHARED_CONFIG_SYNC_TTL_MS) return;
+  if (sharedConfigSyncPromise) return sharedConfigSyncPromise;
+
+  sharedConfigSyncPromise = (async () => {
+    try {
+      const [dbGlobalKey, dbLiveCfgRaw, dbLastSync] = await Promise.all([
+        getAppSetting('global_nexa_api_key'),
+        getAppSetting('admin_live_config'),
+        getAppSetting('last_catalog_sync_at'),
+      ]);
+
+      if (dbGlobalKey !== null) {
+        globalConfig.globalApiKey = dbGlobalKey.trim().slice(0, 160);
+      }
+
+      if (dbLiveCfgRaw) {
+        try {
+          const parsed = JSON.parse(dbLiveCfgRaw) as {
+            adminOnline24h?: boolean;
+            upstreamLimitTotal?: number;
+            upstreamLimitUsed?: number;
+            upstreamLimitRemaining?: number | null;
+            upstreamLimitSyncedAt?: string;
+            nexaSessionCookie?: string;
+          };
+          if (typeof parsed.adminOnline24h === 'boolean') {
+            globalConfig.adminOnline24h = parsed.adminOnline24h;
+            globalConfig.aiAutoReplyEnabled = !parsed.adminOnline24h;
+          }
+          if (Number.isFinite(parsed.upstreamLimitTotal) && Number(parsed.upstreamLimitTotal) >= 0) {
+            globalConfig.upstreamLimitTotal = Math.floor(Number(parsed.upstreamLimitTotal));
+          }
+          if (Number.isFinite(parsed.upstreamLimitUsed) && Number(parsed.upstreamLimitUsed) >= 0) {
+            globalConfig.upstreamLimitUsed = Math.floor(Number(parsed.upstreamLimitUsed));
+          }
+          if (
+            typeof parsed.upstreamLimitRemaining === 'number' &&
+            Number.isFinite(parsed.upstreamLimitRemaining) &&
+            parsed.upstreamLimitRemaining >= 0
+          ) {
+            globalConfig.upstreamLimitRemaining = Math.floor(parsed.upstreamLimitRemaining);
+          }
+          if (typeof parsed.upstreamLimitSyncedAt === 'string') {
+            globalConfig.upstreamLimitSyncedAt = parsed.upstreamLimitSyncedAt;
+          }
+          if (typeof parsed.nexaSessionCookie === 'string') {
+            globalConfig.nexaSessionCookie = parsed.nexaSessionCookie;
+          }
+        } catch {
+          // Ignore malformed live config
+        }
+      }
+
+      if (dbLastSync && dbLastSync !== lastCatalogSyncAt) {
+        const dbEndpointsRaw = await getAppSetting('synced_nexa_endpoints');
+        if (dbEndpointsRaw) {
+          try {
+            const parsedEps = JSON.parse(dbEndpointsRaw) as NexaEndpointDef[];
+            if (Array.isArray(parsedEps) && parsedEps.length > 0) {
+              const byId = new Map<string, NexaEndpointDef>();
+              for (const ep of NEXA_ENDPOINTS) byId.set(ep.id, ep);
+              for (const ep of parsedEps) {
+                if (ep && typeof ep.id === 'string' && typeof ep.path === 'string') {
+                  byId.set(ep.id, ep);
+                }
+              }
+              rebuildEndpointCatalog(Array.from(byId.values()));
+              responseCache.clear();
+            }
+          } catch {
+            // Ignore malformed endpoints snapshot
+          }
+        }
+        lastCatalogSyncAt = dbLastSync;
+      }
+
+      lastSharedConfigSyncMs = Date.now();
+    } catch {
+      // Keep last known good in-memory config on transient DB errors
+    } finally {
+      sharedConfigSyncPromise = null;
+    }
+  })();
+
+  return sharedConfigSyncPromise;
 }
 
 function syncAccountToDb(acc: StoredAccount): void {
@@ -1413,7 +1514,9 @@ export function createApp() {
   });
 
   // Public status (reveals only boolean configuration flags, never secrets)
-  app.get('/api/auth/status', (_req, res) => {
+  app.get('/api/auth/status', async (_req, res) => {
+    await refreshSharedServerConfigIfStale();
+    setNoStoreHeaders(res);
     const emailProvider = getEmailProvider();
     const envAdminSet = (process.env.ADMIN_PASSWORD || '').trim().length >= 6;
     res.json({
@@ -1429,15 +1532,22 @@ export function createApp() {
       adminEmail: getAdminEmail(),
       adminPasswordConfigured: envAdminSet || Boolean(claimedAdminPasswordHash),
       databaseConnected: isSqlConfigured(),
+      lastSyncAt: lastCatalogSyncAt || null,
     });
   });
 
-  // Real-time Admin Online 24H & AI Auto-Reply status
-  app.get('/api/status/admin-live', (_req, res) => {
+  // Real-time Admin Online 24H, AI Auto-Reply, Global Server Key readiness, & Catalog version
+  app.get('/api/status/admin-live', async (_req, res) => {
+    await refreshSharedServerConfigIfStale();
+    setNoStoreHeaders(res);
     res.json({
       ok: true,
       adminOnline24h: globalConfig.adminOnline24h,
       aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
+      globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
+      totalEndpoints: dynamicEndpoints.length,
+      totalCategories: dynamicFolders.length,
+      lastSyncAt: lastCatalogSyncAt || null,
     });
   });
 
@@ -2101,7 +2211,9 @@ export function createApp() {
   });
 
   // Return live synced API catalog (ALL 145+ endpoints across 13+ categories) — ZERO source URL exposure to users
-  const handlePublicCatalog = (_req: Request, res: Response) => {
+  const handlePublicCatalog = async (_req: Request, res: Response) => {
+    await refreshSharedServerConfigIfStale();
+    setNoStoreHeaders(res);
     const totalNeedKey = dynamicEndpoints.filter((e) => e.needKey).length;
     res.json({
       ok: true,
@@ -2191,6 +2303,7 @@ export function createApp() {
 
       // One-path API Key injection for key-required endpoints (from .env NEXA_API_KEY or Admin Panel)
       if (endpoint.needKey) {
+        await refreshSharedServerConfigIfStale();
         const effectiveKey = getEffectiveGlobalApiKey();
         if (!effectiveKey) {
           res.status(503).json({
@@ -2717,13 +2830,16 @@ export function createApp() {
   });
 
   // Admin One-Path NexaDev API Key Configuration (https://api.nexadev.my.id/home)
-  app.get('/api/admin/nexa-config', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+  app.get('/api/admin/nexa-config', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    await refreshSharedServerConfigIfStale();
+    setNoStoreHeaders(res);
     const effective = getEffectiveGlobalApiKey();
     const envSet = Boolean((process.env.NEXA_API_KEY || '').trim());
     const dbSet = Boolean(globalConfig.globalApiKey.trim());
     res.json({
       ok: true,
       configured: Boolean(effective),
+      globalKeyReady: Boolean(effective),
       maskedKey: effective,
       keyLength: effective.length,
       source: dbSet ? 'database' : envSet ? 'env' : 'none',
@@ -2905,7 +3021,12 @@ export function createApp() {
         if (isSqlConfigured()) {
           await setAppSetting('global_nexa_api_key', candidateKey);
         }
+        lastSharedConfigSyncMs = Date.now();
         saved = true;
+      } else if (isSqlConfigured() && targetKey) {
+        // Ensure already-active local/env key is mirrored into PostgreSQL so every serverless instance sees it
+        await setAppSetting('global_nexa_api_key', targetKey);
+        lastSharedConfigSyncMs = Date.now();
       }
 
       res.json({
@@ -2914,6 +3035,7 @@ export function createApp() {
         saved,
         status: 'connected',
         configured: true,
+        globalKeyReady: true,
         maskedKey: targetKey,
         scope: check.scope || 'all',
         latencyMs: check.latencyMs,
@@ -2953,6 +3075,7 @@ export function createApp() {
         if (isSqlConfigured()) {
           await setAppSetting('global_nexa_api_key', rawKey);
         }
+        lastSharedConfigSyncMs = Date.now();
         const masked =
           rawKey.length > 8 ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}` : '••••••••';
         res.json({
@@ -2980,6 +3103,7 @@ export function createApp() {
       if (isSqlConfigured()) {
         await setAppSetting('global_nexa_api_key', '');
       }
+      lastSharedConfigSyncMs = Date.now();
       const effective = getEffectiveGlobalApiKey();
       const masked =
         effective.length > 8

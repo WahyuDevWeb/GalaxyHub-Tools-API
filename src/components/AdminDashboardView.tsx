@@ -106,6 +106,7 @@ interface AdminDashboardViewProps {
   onCatalogUpdated?: () => void;
   onLiveStatusChanged?: (status: { adminOnline24h: boolean; aiAutoReplyEnabled: boolean }) => void;
   onAdminLimitChanged?: (limit: { total: number; used: number; remaining: number }) => void;
+  onGlobalKeyStatusChanged?: (ready: boolean) => void;
   onNotificationsChanged?: () => void;
 }
 
@@ -115,6 +116,7 @@ export function AdminDashboardView({
   onCatalogUpdated,
   onLiveStatusChanged,
   onAdminLimitChanged,
+  onGlobalKeyStatusChanged,
   onNotificationsChanged,
 }: AdminDashboardViewProps) {
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -176,6 +178,8 @@ export function AdminDashboardView({
   onLiveStatusChangedRef.current = onLiveStatusChanged;
   const onAdminLimitChangedRef = useRef(onAdminLimitChanged);
   onAdminLimitChangedRef.current = onAdminLimitChanged;
+  const onGlobalKeyStatusChangedRef = useRef(onGlobalKeyStatusChanged);
+  onGlobalKeyStatusChangedRef.current = onGlobalKeyStatusChanged;
   const hasLoadedOverviewRef = useRef(false);
   const overviewInFlightRef = useRef(false);
 
@@ -188,6 +192,7 @@ export function AdminDashboardView({
   const loadNexaConfig = useCallback(async () => {
     try {
       const resp = await fetch('/api/admin/nexa-config', {
+        cache: 'no-store',
         credentials: 'same-origin',
         headers: buildHeaders(),
       });
@@ -195,6 +200,7 @@ export function AdminDashboardView({
       const data = await resp.json();
       if (data?.ok) {
         setNexaConfig(data as NexaConfigState);
+        onGlobalKeyStatusChangedRef.current?.(Boolean(data.configured));
       }
     } catch {
       // Ignore transient error
@@ -357,12 +363,13 @@ export function AdminDashboardView({
           : ''
       }`;
       setKeyCheckMsg(okMsg);
+      onGlobalKeyStatusChangedRef.current?.(true);
       if (data.saved) {
         setNexaKeyInput('');
         setBanner({ type: 'ok', text: okMsg });
-        await loadNexaConfig();
-        onCatalogUpdated?.();
       }
+      await loadNexaConfig();
+      onCatalogUpdated?.();
     } catch {
       setKeyCheckState('invalid');
       setKeyCheckMsg('Gagal terhubung ke server untuk memeriksa API Key.');

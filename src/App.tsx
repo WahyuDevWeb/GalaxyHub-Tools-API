@@ -201,30 +201,48 @@ export default function App() {
     remaining: number;
   } | null>(null);
 
+  const lastCatalogSyncRef = useRef<string | null>(null);
+  const toolsCountRef = useRef<number>(TOOLS_CATALOG.length);
+  useEffect(() => {
+    toolsCountRef.current = toolsCatalog.length;
+  }, [toolsCatalog.length]);
+
   const refreshCatalog = useCallback(async () => {
     try {
-      const resp = await fetch('/api/gateway/catalog');
-      if (!resp.ok) return;
-      const data = await resp.json();
-      if (Array.isArray(data.endpoints) && data.endpoints.length > 0) {
-        const mapped = (data.endpoints as NexaEndpointDef[]).map(mapNexaEndpointToTool);
-        setToolsCatalog(mapped);
+      const resp = await fetch('/api/gateway/catalog', { cache: 'no-store' });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.endpoints) && data.endpoints.length > 0) {
+          const mapped = (data.endpoints as NexaEndpointDef[]).map(mapNexaEndpointToTool);
+          setToolsCatalog(mapped);
+          toolsCountRef.current = mapped.length;
+        }
+        if (Array.isArray(data.folders) && data.folders.length > 0) {
+          setCategoriesList(buildCategories(data.folders as string[]));
+        }
+        if (typeof data.globalKeyReady === 'boolean') {
+          setGlobalKeyReady((prev) => (prev === data.globalKeyReady ? prev : data.globalKeyReady));
+        }
+        if (typeof data.lastSyncAt === 'string' || data.lastSyncAt === null) {
+          lastCatalogSyncRef.current = data.lastSyncAt;
+        }
       }
-      if (Array.isArray(data.folders) && data.folders.length > 0) {
-        setCategoriesList(buildCategories(data.folders as string[]));
-      }
-      setGlobalKeyReady(Boolean(data.globalKeyReady));
     } catch {
       // Keep baseline catalog intact offline
     }
     try {
-      const sResp = await fetch('/api/auth/status');
+      const sResp = await fetch('/api/auth/status', { cache: 'no-store' });
       if (sResp.ok) {
         const sData = await sResp.json();
-        if (typeof sData.globalKeyReady === 'boolean') setGlobalKeyReady(sData.globalKeyReady);
+        if (typeof sData.globalKeyReady === 'boolean') {
+          setGlobalKeyReady((prev) => (prev === sData.globalKeyReady ? prev : sData.globalKeyReady));
+        }
         if (typeof sData.adminOnline24h === 'boolean') {
-          setAdminOnline24h(sData.adminOnline24h);
-          setAiAutoReplyEnabled(!sData.adminOnline24h);
+          setAdminOnline24h((prev) => (prev === sData.adminOnline24h ? prev : sData.adminOnline24h));
+          setAiAutoReplyEnabled((prev) => (prev === !sData.adminOnline24h ? prev : !sData.adminOnline24h));
+        }
+        if (typeof sData.lastSyncAt === 'string' || sData.lastSyncAt === null) {
+          lastCatalogSyncRef.current = sData.lastSyncAt;
         }
       }
     } catch {
@@ -236,14 +254,14 @@ export default function App() {
     refreshCatalog();
   }, [refreshCatalog]);
 
-  // Periodically keep Admin Online 24H & AI Auto-Reply indicator synced in real-time
+  // Real-time sync for Admin Online/AI status, Server API Key readiness, and catalog updates across ALL users & Admin tabs
   const sessionEmailKey = sessionUser?.email || '';
   useEffect(() => {
     if (!sessionEmailKey) return;
     let active = true;
     const pollAdminLive = async () => {
       try {
-        const resp = await fetch('/api/status/admin-live');
+        const resp = await fetch('/api/status/admin-live', { cache: 'no-store' });
         if (!resp.ok) return;
         const data = await resp.json();
         if (!active) return;
@@ -252,20 +270,43 @@ export default function App() {
           setAdminOnline24h((prev) => (prev === nextOnline ? prev : nextOnline));
           setAiAutoReplyEnabled((prev) => (prev === !nextOnline ? prev : !nextOnline));
         }
+        if (typeof data.globalKeyReady === 'boolean') {
+          setGlobalKeyReady((prev) => (prev === data.globalKeyReady ? prev : data.globalKeyReady));
+        }
+        const serverSyncAt = typeof data.lastSyncAt === 'string' ? data.lastSyncAt : null;
+        const countChanged =
+          typeof data.totalEndpoints === 'number' && data.totalEndpoints !== toolsCountRef.current;
+        const syncChanged =
+          serverSyncAt !== null && lastCatalogSyncRef.current !== null && serverSyncAt !== lastCatalogSyncRef.current;
+        if (countChanged || syncChanged) {
+          refreshCatalog();
+        } else if (serverSyncAt !== null && lastCatalogSyncRef.current === null) {
+          lastCatalogSyncRef.current = serverSyncAt;
+        }
       } catch {
         // Ignore transient errors
       }
     };
+    pollAdminLive();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         pollAdminLive();
       }
-    }, 25_000);
+    }, 12_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        pollAdminLive();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, [sessionEmailKey]);
+  }, [sessionEmailKey, refreshCatalog]);
 
   // Close 3-dot menu on outside click
   useEffect(() => {
@@ -747,6 +788,10 @@ export default function App() {
 
   const handleChatRead = useCallback(() => {
     setUnreadChatCount((prev) => (prev === 0 ? prev : 0));
+  }, []);
+
+  const handleGlobalKeyStatusChanged = useCallback((ready: boolean) => {
+    setGlobalKeyReady((prev) => (prev === ready ? prev : ready));
   }, []);
 
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
@@ -1710,6 +1755,7 @@ export default function App() {
                 onCatalogUpdated={refreshCatalog}
                 onLiveStatusChanged={handleLiveStatusChanged}
                 onAdminLimitChanged={handleAdminLimitChanged}
+                onGlobalKeyStatusChanged={handleGlobalKeyStatusChanged}
                 onNotificationsChanged={fetchNotifications}
               />
             </motion.div>

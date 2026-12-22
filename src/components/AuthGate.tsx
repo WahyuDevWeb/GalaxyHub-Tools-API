@@ -57,7 +57,7 @@ interface AuthGateProps {
 
 interface ServerStatus {
   emailProviderConfigured: boolean;
-  emailProvider: 'smtp' | 'resend' | 'none';
+  emailProvider: 'smtp' | 'none';
   totalEndpoints?: number;
   totalCategories?: number;
   adminEmail?: string;

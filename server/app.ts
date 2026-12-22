@@ -1078,19 +1078,13 @@ function getSmtpConfig(): {
   if (!host) return null;
   const port = Number(process.env.SMTP_PORT || 465) || 465;
   const secure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465;
-  const from = (process.env.SMTP_FROM || process.env.EMAIL_FROM || `GalaxyHub <${user}>`).trim();
+  const from = (process.env.SMTP_FROM || `GalaxyHub <${user}>`).trim();
   return { host, port, secure, user, pass, from };
 }
 
-// Email provider check (SMTP or Resend API)
-function getEmailProvider(): 'smtp' | 'resend' | 'none' {
-  if (getSmtpConfig()) {
-    return 'smtp';
-  }
-  if (process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 5) {
-    return 'resend';
-  }
-  return 'none';
+// Email provider check (SMTP / Gmail App Password)
+function getEmailProvider(): 'smtp' | 'none' {
+  return getSmtpConfig() ? 'smtp' : 'none';
 }
 
 function isValidEmail(email: string): boolean {
@@ -1414,7 +1408,7 @@ function isSafeCookieMutation(req: Request): boolean {
   }
 }
 
-// Send real HTML OTP email strictly to the user's inbox via SMTP (Gmail/Custom) or Resend API
+// Send real HTML OTP email strictly to the user's inbox via SMTP (Gmail App Password / Custom SMTP)
 async function sendVerificationEmail(
   toEmail: string,
   code: string,
@@ -1450,67 +1444,34 @@ async function sendVerificationEmail(
   `;
 
   const smtp = getSmtpConfig();
-  const hasResend = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 5);
-
-  if (smtp) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: smtp.host,
-        port: smtp.port,
-        secure: smtp.secure,
-        auth: {
-          user: smtp.user,
-          pass: smtp.pass,
-        },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-      });
-      await transporter.sendMail({
-        from: smtp.from,
-        to: toEmail,
-        subject,
-        text: textBody,
-        html: htmlBody,
-      });
-      return;
-    } catch (smtpErr) {
-      if (!hasResend) {
-        const msg = smtpErr instanceof Error ? smtpErr.message : 'SMTP error';
-        throw new Error(`Gagal mengirim email OTP via SMTP: ${msg.slice(0, 180)}`);
-      }
-    }
+  if (!smtp) {
+    throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
   }
 
-  if (hasResend) {
-    const from = (process.env.EMAIL_FROM || 'GalaxyHub <onboarding@resend.dev>').trim();
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
+  try {
+    const transporter = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: {
+        user: smtp.user,
+        pass: smtp.pass,
       },
-      body: JSON.stringify({
-        from,
-        to: [toEmail],
-        subject,
-        text: textBody,
-        html: htmlBody,
-      }),
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     });
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => 'Resend error');
-      if (resp.status === 403 || /testing emails|verify a domain/i.test(errText)) {
-        throw new Error(
-          'Resend mode gratis (onboarding@resend.dev) hanya bisa mengirim OTP ke email pemilik akun Resend, bukan ke email user lain. Isi SMTP_USER & SMTP_PASS (Gmail App Password) di Environment Variables Vercel agar OTP masuk ke semua email user.'
-        );
-      }
-      throw new Error(`Gagal mengirim email via Resend: ${errText.slice(0, 180)}`);
-    }
-    return;
+    await transporter.sendMail({
+      from: smtp.from,
+      to: toEmail,
+      subject,
+      text: textBody,
+      html: htmlBody,
+    });
+  } catch (smtpErr) {
+    const msg = smtpErr instanceof Error ? smtpErr.message : 'SMTP error';
+    throw new Error(`Gagal mengirim email OTP via SMTP: ${msg.slice(0, 180)}`);
   }
-
-  throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
 }
 
 function publicAccount(acc: StoredAccount): SessionUser {
@@ -1932,7 +1893,7 @@ export function createApp() {
         status: 503,
         code: 'EMAIL_NOT_CONFIGURED',
         error:
-          'Server email OTP belum dikonfigurasi. Isi SMTP_USER & SMTP_PASS (Gmail App Password) atau RESEND_API_KEY (domain terverifikasi) di Environment Variables Vercel agar kode OTP dikirim ke email.',
+          'Server email OTP belum dikonfigurasi. Isi SMTP_USER & SMTP_PASS (Gmail App Password) di Environment Variables Vercel agar kode OTP dikirim ke email.',
       };
     }
 

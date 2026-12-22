@@ -95,14 +95,13 @@ Tanpa variabel `SQL_*` di Vercel, API Key, perubahan limit user, TopUp, Live Cha
 
 **Wajib dicek saat deploy ke Vercel:** Buka **Firebase Console → Authentication → Settings → Authorized domains** lalu pastikan domain Vercel Anda (contoh: `galaxyhub-tools-api.vercel.app`) sudah terdaftar agar Login Google tidak gagal.
 
-### 5. Kirim Kode OTP 6 Digit ke Email *(Opsional — Pilih Opsi A atau Opsi B)*
+### 5. Kirim Kode OTP 6 Digit ke Email *(Opsional — Via Resend API)*
 
 Daftar/Login Email+Password dan Login Google **sudah berjalan tanpa ini**. Isi hanya jika ingin mengaktifkan OTP email:
 
-| Opsi | Variabel | Ambil Dari Web Mana & Langkahnya |
-| :--- | :--- | :--- |
-| **Opsi A: Resend API** *(Termudah di Vercel)* | `RESEND_API_KEY`, `EMAIL_FROM` | Daftar di **[resend.com](https://resend.com)** → menu **API Keys** → **Create API Key** → salin token `re_...`. `EMAIL_FROM` bisa memakai `"GalaxyHub <onboarding@resend.dev>"`. |
-| **Opsi B: SMTP Gmail** | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Aktifkan Verifikasi 2 Langkah di **[myaccount.google.com/security](https://myaccount.google.com/security)** → buka **[myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)** → buat App Password 16 digit. Isi `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER=emailanda@gmail.com`, `SMTP_PASS=16_digit_app_password`. |
+| Variabel | Ambil Dari Web Mana & Langkahnya |
+| :--- | :--- |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Daftar di **[resend.com](https://resend.com)** → menu **API Keys** → **Create API Key** → salin token `re_...`. `EMAIL_FROM` bisa memakai `"GalaxyHub <onboarding@resend.dev>"`. |
 
 ---
 

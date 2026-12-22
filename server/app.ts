@@ -1,6 +1,5 @@
 import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
-import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -984,13 +983,10 @@ function getFirebaseWebApiKey(): string | null {
   return process.env.VITE_FIREBASE_API_KEY || null;
 }
 
-// Email provider check
-function getEmailProvider(): 'resend' | 'smtp' | 'none' {
+// Email provider check (Resend API)
+function getEmailProvider(): 'resend' | 'none' {
   if (process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 5) {
     return 'resend';
-  }
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    return 'smtp';
   }
   return 'none';
 }
@@ -1330,27 +1326,6 @@ async function sendVerificationEmail(
       const errText = await resp.text().catch(() => 'Resend error');
       throw new Error(`Gagal mengirim email via Resend: ${errText.slice(0, 180)}`);
     }
-    return;
-  }
-
-  if (provider === 'smtp') {
-    const port = Number(process.env.SMTP_PORT || 465);
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port,
-      secure: port === 465,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-    });
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || `"GalaxyHub" <${process.env.SMTP_USER}>`,
-      to: toEmail,
-      subject,
-      text: textBody,
-      html: htmlBody,
-    });
     return;
   }
 
@@ -1705,7 +1680,7 @@ export function createApp() {
         res.status(503).json({
           code: 'EMAIL_NOT_CONFIGURED',
           error:
-            'Server email OTP belum dikonfigurasi. Gunakan tombol Masuk dengan Google agar akun tersimpan permanen di Cloud, atau isi RESEND_API_KEY / SMTP_* di Environment Variables.',
+            'Server email OTP belum dikonfigurasi. Gunakan tombol Masuk dengan Google agar akun tersimpan permanen di Cloud, atau isi RESEND_API_KEY di Environment Variables.',
         });
         return;
       }

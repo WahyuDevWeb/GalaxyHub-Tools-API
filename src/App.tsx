@@ -1339,19 +1339,6 @@ export default function App() {
                     >
                       API Docs
                     </motion.button>
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => setView('topup')}
-                      className="manga-btn-paper px-6 py-3 text-sm cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
-                    >
-                      <Coins className="w-4 h-4 text-[#D61F26]" />
-                      <span>
-                        {isAdmin
-                          ? `Limit: ${adminLimit ? adminLimit.remaining.toLocaleString('id-ID') : '—'}`
-                          : 'TopUp Limit'}
-                      </span>
-                    </motion.button>
                   </div>
                 </motion.div>
 

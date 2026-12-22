@@ -286,13 +286,72 @@ export default function App() {
       } catch {
         // Ignore transient errors
       }
+
+      // Sync active user's live limit balance & API key straight from server (reflects Admin add/subtract/set/reset immediately!)
+      try {
+        const meHeaders: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+        const storedTok = readStoredToken();
+        if (storedTok) {
+          meHeaders.Authorization = `Bearer ${storedTok}`;
+        } else if (auth.currentUser) {
+          const freshIdToken = await auth.currentUser.getIdToken().catch(() => '');
+          if (freshIdToken) meHeaders.Authorization = `Bearer ${freshIdToken}`;
+        }
+        const meResp = await fetch('/api/auth/me', {
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: meHeaders,
+        });
+        if (meResp.ok && active) {
+          const meData = await meResp.json();
+          if (meData?.user) {
+            const srv = meData.user as AuthSessionUser;
+            setSessionUser((prev) => {
+              if (!prev) return prev;
+              if (prev.email.toLowerCase() !== String(srv.email || '').toLowerCase()) return prev;
+              const nextLimit = srv.isAdmin ? 999999 : Math.max(0, Number(srv.limitBalance ?? 0));
+              const nextUsed = Math.max(0, Number(srv.totalLimitUsed ?? 0));
+              const nextReq = Math.max(0, Number(srv.totalRequests ?? prev.totalRequests ?? 0));
+              const nextApiKey = srv.apiKey || prev.apiKey;
+              const nextNexaKey = srv.isAdmin ? srv.nexaApiKey || prev.nexaApiKey : '';
+              const nextJoined = Boolean(srv.channelJoined || prev.channelJoined);
+              if (
+                prev.limitBalance === nextLimit &&
+                prev.totalLimitUsed === nextUsed &&
+                prev.totalRequests === nextReq &&
+                prev.apiKey === nextApiKey &&
+                prev.nexaApiKey === nextNexaKey &&
+                prev.channelJoined === nextJoined &&
+                prev.isAdmin === Boolean(srv.isAdmin)
+              ) {
+                return prev;
+              }
+              const merged: AuthSessionUser = {
+                ...prev,
+                apiKey: nextApiKey,
+                nexaApiKey: nextNexaKey,
+                channelJoined: nextJoined,
+                limitBalance: nextLimit,
+                totalLimitUsed: nextUsed,
+                totalRequests: nextReq,
+                isAdmin: Boolean(srv.isAdmin),
+                role: srv.role === 'admin' ? 'admin' : 'user',
+              };
+              persistSessionLocally(storedTok, merged);
+              return merged;
+            });
+          }
+        }
+      } catch {
+        // Ignore transient errors
+      }
     };
     pollAdminLive();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         pollAdminLive();
       }
-    }, 12_000);
+    }, 10_000);
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         pollAdminLive();
@@ -505,14 +564,9 @@ export default function App() {
       setFirebaseUser(null);
       setFirebaseToken('');
 
-      // Check persisted email-OTP/Admin/Google session token (survives Desktop Mode toggles & page reloads!)
+      // Check persisted email-OTP/Admin/Google session token and ALWAYS re-sync live limit & API key from server
       const storedToken = readStoredToken();
       const storedUser = readStoredUser();
-
-      if (sessionUserRef.current && storedToken && sessionUserRef.current.provider === 'email-otp') {
-        if (active) setAuthReady(true);
-        return;
-      }
 
       try {
         const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
@@ -520,6 +574,7 @@ export default function App() {
           headers.Authorization = `Bearer ${storedToken}`;
         }
         const resp = await fetch('/api/auth/me', {
+          cache: 'no-store',
           credentials: 'same-origin',
           headers,
         });
@@ -871,7 +926,12 @@ export default function App() {
     });
     const data = await resp.json();
     if (resp.ok && data?.user?.apiKey) {
-      setSessionUser((prev) => (prev ? { ...prev, apiKey: data.user.apiKey } : prev));
+      setSessionUser((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, apiKey: data.user.apiKey };
+        persistSessionLocally(otpToken || readStoredToken(), next);
+        return next;
+      });
       if (firebaseUser) {
         await saveUserApiKey(firebaseUser.uid, data.user.apiKey).catch(() => {});
       }

@@ -98,6 +98,7 @@ interface NexaConfigState {
   lastSyncAt: string | null;
   totalEndpoints: number;
   totalNeedKey: number;
+  persistedToDb?: boolean;
 }
 
 interface AdminDashboardViewProps {
@@ -888,6 +889,12 @@ export function AdminDashboardView({
               : 'Belum diatur'}
           </span>
         </div>
+
+        {nexaConfig && nexaConfig.persistedToDb === false && (
+          <div className="bg-[#FFD166] text-[#0A0A0A] border-2 border-[#0A0A0A] px-3.5 py-2.5 text-xs font-bold leading-relaxed">
+            Database PostgreSQL (<code>SQL_*</code>) belum terhubung di environment server ini. Tanpa PostgreSQL, API Key dan perubahan limit user tidak bisa tersimpan permanen saat refresh/redeploy di Vercel.
+          </div>
+        )}
 
         <AutoDismissAlert
           show={Boolean(keyCheckMsg)}

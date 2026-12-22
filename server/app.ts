@@ -258,7 +258,7 @@ const chatMessages: ChatMessage[] = [];
 const notifications: AppNotification[] = [];
 const topupOrders: TopUpOrder[] = [];
 
-function persistLimitsToDb(): void {
+async function persistLimitsToDb(): Promise<void> {
   if (!isSqlConfigured()) return;
   const map: Record<string, { limitBalance: number; totalLimitUsed: number }> = {};
   for (const acc of accountsByEmail.values()) {
@@ -269,31 +269,43 @@ function persistLimitsToDb(): void {
       };
     }
   }
-  void setAppSetting('user_limits_map', JSON.stringify(map)).catch(() => {});
+  try {
+    await setAppSetting('user_limits_map', JSON.stringify(map));
+  } catch (err) {
+    console.error('Failed to persist user_limits_map:', err);
+  }
 }
 
-function persistOrdersToDb(): void {
+async function persistOrdersToDb(): Promise<void> {
   if (!isSqlConfigured()) return;
-  void setAppSetting('topup_orders', JSON.stringify(topupOrders.slice(-300))).catch(() => {});
+  try {
+    await setAppSetting('topup_orders', JSON.stringify(topupOrders.slice(-300)));
+  } catch (err) {
+    console.error('Failed to persist topup_orders:', err);
+  }
 }
 
-function persistAdminLiveConfigToDb(): void {
+async function persistAdminLiveConfigToDb(): Promise<void> {
   if (!isSqlConfigured()) return;
-  void setAppSetting(
-    'admin_live_config',
-    JSON.stringify({
-      adminOnline24h: globalConfig.adminOnline24h,
-      aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
-      upstreamLimitTotal: globalConfig.upstreamLimitTotal,
-      upstreamLimitUsed: globalConfig.upstreamLimitUsed,
-      upstreamLimitRemaining:
-        typeof globalConfig.upstreamLimitRemaining === 'number'
-          ? globalConfig.upstreamLimitRemaining
-          : null,
-      upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || '',
-      nexaSessionCookie: globalConfig.nexaSessionCookie || '',
-    })
-  ).catch(() => {});
+  try {
+    await setAppSetting(
+      'admin_live_config',
+      JSON.stringify({
+        adminOnline24h: globalConfig.adminOnline24h,
+        aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
+        upstreamLimitTotal: globalConfig.upstreamLimitTotal,
+        upstreamLimitUsed: globalConfig.upstreamLimitUsed,
+        upstreamLimitRemaining:
+          typeof globalConfig.upstreamLimitRemaining === 'number'
+            ? globalConfig.upstreamLimitRemaining
+            : null,
+        upstreamLimitSyncedAt: globalConfig.upstreamLimitSyncedAt || '',
+        nexaSessionCookie: globalConfig.nexaSessionCookie || '',
+      })
+    );
+  } catch (err) {
+    console.error('Failed to persist admin_live_config:', err);
+  }
 }
 
 const VALID_IMAGE_DATA_URL = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i;
@@ -756,14 +768,41 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
 
   sharedConfigSyncPromise = (async () => {
     try {
-      const [dbGlobalKey, dbLiveCfgRaw, dbLastSync] = await Promise.all([
+      const [dbGlobalKey, dbLiveCfgRaw, dbLastSync, dbLimitsRaw] = await Promise.all([
         getAppSetting('global_nexa_api_key'),
         getAppSetting('admin_live_config'),
         getAppSetting('last_catalog_sync_at'),
+        getAppSetting('user_limits_map'),
       ]);
 
       if (dbGlobalKey !== null) {
         globalConfig.globalApiKey = dbGlobalKey.trim().slice(0, 160);
+      }
+
+      if (dbLimitsRaw) {
+        try {
+          const parsedLimits = JSON.parse(dbLimitsRaw) as Record<
+            string,
+            { limitBalance?: number; totalLimitUsed?: number }
+          >;
+          if (parsedLimits && typeof parsedLimits === 'object') {
+            for (const [rawEmail, v] of Object.entries(parsedLimits)) {
+              const email = rawEmail.trim().toLowerCase();
+              if (!email || isAdminEmail(email) || !v || typeof v !== 'object') continue;
+              const acc = accountsByEmail.get(email);
+              if (acc) {
+                if (Number.isFinite(v.limitBalance)) {
+                  acc.limitBalance = Math.max(0, Math.floor(Number(v.limitBalance)));
+                }
+                if (Number.isFinite(v.totalLimitUsed)) {
+                  acc.totalLimitUsed = Math.max(0, Math.floor(Number(v.totalLimitUsed)));
+                }
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed limits snapshot
+        }
       }
 
       if (dbLiveCfgRaw) {
@@ -2049,21 +2088,30 @@ export function createApp() {
     res.json({ ok: true });
   });
 
-  // Get current authenticated user info & personal API keys
-  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (req.authedUser && req.authedUser.emailVerified) {
-      markUserOnline(req.authedUser.email);
+  // Get current authenticated user info, live limit balance, & personal API keys
+  app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res: Response) => {
+    await refreshSharedServerConfigIfStale(true);
+    setNoStoreHeaders(res);
+    let currentUser = req.authedUser;
+    if (currentUser?.email) {
+      const freshAcc = accountsByEmail.get(currentUser.email.toLowerCase());
+      if (freshAcc) {
+        currentUser = publicAccount(freshAcc);
+      }
+    }
+    if (currentUser && currentUser.emailVerified) {
+      markUserOnline(currentUser.email);
       const token = signSessionToken({
-        userId: req.authedUser.id,
-        email: req.authedUser.email,
-        name: req.authedUser.name,
-        provider: req.authedUser.provider,
+        userId: currentUser.id,
+        email: currentUser.email,
+        name: currentUser.name,
+        provider: currentUser.provider,
         emailVerified: true,
         expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
       });
       setSessionCookie(res, token);
     }
-    res.json({ ok: true, user: req.authedUser, presence: getPresenceSnapshot() });
+    res.json({ ok: true, user: currentUser, presence: getPresenceSnapshot() });
   });
 
   // Accurate online presence heartbeat for registered/authenticated users
@@ -2108,7 +2156,7 @@ export function createApp() {
   });
 
   // Regenerate personal GalaxyHub API key (for WhatsApp/Telegram bots)
-  app.post('/api/auth/regenerate-key', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/auth/regenerate-key', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
@@ -2119,7 +2167,22 @@ export function createApp() {
     acc.apiKey = generateApiKey(acc.email);
     apiKeysToEmail.set(acc.apiKey, acc.email);
     flushStoreSync();
-    syncAccountToDb(acc);
+    if (isSqlConfigured()) {
+      await upsertDbUser({
+        id: acc.id,
+        email: acc.email,
+        name: acc.name,
+        provider: acc.provider,
+        emailVerified: acc.emailVerified,
+        role: acc.role,
+        isAdmin: acc.isAdmin,
+        apiKey: acc.apiKey,
+        channelJoined: acc.channelJoined,
+        totalRequests: acc.totalRequests,
+        passwordHash: acc.passwordHash,
+        lastSeenAt: acc.lastSeenAt,
+      }).catch(() => {});
+    }
     persistAccountToVault(req, res, acc);
     res.json({ ok: true, user: publicAccount(acc) });
   });
@@ -2271,6 +2334,7 @@ export function createApp() {
 
       // Enforce per-request limit for regular users (Admin is always Unlimited!)
       if (!probeMode && !rawMode && callingAcc && !callerIsAdmin) {
+        await refreshSharedServerConfigIfStale();
         const balance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0));
         if (balance <= 0) {
           res.status(402).json({
@@ -2331,7 +2395,7 @@ export function createApp() {
               callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
               callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
               remainingLimit = callingAcc.limitBalance;
-              persistLimitsToDb();
+              await persistLimitsToDb();
             }
             schedulePersist();
           }
@@ -2412,7 +2476,7 @@ export function createApp() {
             callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
             callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
             remainingLimit = callingAcc.limitBalance;
-            persistLimitsToDb();
+            await persistLimitsToDb();
           }
           schedulePersist();
         }
@@ -2534,13 +2598,13 @@ export function createApp() {
           if (typeof globalConfig.upstreamLimitRemaining === 'number') {
             globalConfig.upstreamLimitRemaining = Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining) - 1);
           }
-          persistAdminLiveConfigToDb();
+          await persistAdminLiveConfigToDb();
         }
         if (!callerIsAdmin) {
           callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
           callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
           remainingLimit = callingAcc.limitBalance;
-          persistLimitsToDb();
+          await persistLimitsToDb();
         } else {
           remainingLimit = currentAdminSnap().remaining;
         }
@@ -2840,6 +2904,7 @@ export function createApp() {
       ok: true,
       configured: Boolean(effective),
       globalKeyReady: Boolean(effective),
+      persistedToDb: isSqlConfigured(),
       maskedKey: effective,
       keyLength: effective.length,
       source: dbSet ? 'database' : envSet ? 'env' : 'none',
@@ -3036,11 +3101,14 @@ export function createApp() {
         status: 'connected',
         configured: true,
         globalKeyReady: true,
+        persistedToDb: isSqlConfigured(),
         maskedKey: targetKey,
         scope: check.scope || 'all',
         latencyMs: check.latencyMs,
         message: saved
-          ? `API Key AKTIF (${check.latencyMs}ms)! Otomatis langsung disimpan & mengganti key sebelumnya.`
+          ? isSqlConfigured()
+            ? `API Key AKTIF (${check.latencyMs}ms)! Otomatis langsung disimpan permanen & mengganti key sebelumnya.`
+            : `API Key AKTIF (${check.latencyMs}ms)! Catatan: Database PostgreSQL (SQL_*) belum disetel di server, jadi key bisa hilang saat redeploy/refresh serverless.`
           : check.message,
       });
     } catch (err) {
@@ -3628,7 +3696,8 @@ export function createApp() {
     res.status(201).json({ ok: true, order });
   });
 
-  app.post('/api/admin/topup/:id/approve', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+  app.post('/api/admin/topup/:id/approve', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    await refreshSharedServerConfigIfStale(true);
     const orderId = String(req.params.id || '').trim();
     const order = topupOrders.find((o) => o.id === orderId);
     if (!order) {
@@ -3645,8 +3714,8 @@ export function createApp() {
     if (userAcc && !isAdminEmail(userAcc.email)) {
       userAcc.limitBalance = Math.max(0, Math.floor(userAcc.limitBalance ?? 0)) + order.limitAmount;
     }
-    persistOrdersToDb();
-    persistLimitsToDb();
+    await Promise.all([persistOrdersToDb(), persistLimitsToDb()]);
+    lastSharedConfigSyncMs = Date.now();
     addNotification(
       order.email,
       `TopUp ${order.packageName} Disetujui!`,
@@ -3657,7 +3726,7 @@ export function createApp() {
     res.json({ ok: true, order, newBalance: userAcc?.limitBalance ?? null });
   });
 
-  app.post('/api/admin/topup/:id/reject', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+  app.post('/api/admin/topup/:id/reject', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
     const orderId = String(req.params.id || '').trim();
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 160) : '';
     const order = topupOrders.find((o) => o.id === orderId);
@@ -3671,7 +3740,7 @@ export function createApp() {
     }
     order.status = 'rejected';
     order.processedAt = new Date().toISOString();
-    persistOrdersToDb();
+    await persistOrdersToDb();
     addNotification(
       order.email,
       `TopUp ${order.packageName} Ditolak`,
@@ -3756,7 +3825,7 @@ export function createApp() {
   });
 
   // Admin-only: Single unified toggle (Admin ON => AI OFF, Admin OFF => AI ON)
-  app.post('/api/admin/live-status', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+  app.post('/api/admin/live-status', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
     if (typeof req.body?.adminOnline24h === 'boolean') {
       globalConfig.adminOnline24h = req.body.adminOnline24h;
     } else if (typeof req.body?.aiAutoReplyEnabled === 'boolean') {
@@ -3764,7 +3833,8 @@ export function createApp() {
     }
     globalConfig.aiAutoReplyEnabled = !globalConfig.adminOnline24h;
     globalConfig.updatedAt = new Date().toISOString();
-    persistAdminLiveConfigToDb();
+    await persistAdminLiveConfigToDb();
+    lastSharedConfigSyncMs = Date.now();
     flushStoreSync();
     res.json({
       ok: true,
@@ -3777,6 +3847,8 @@ export function createApp() {
   // ADMIN OWNER FULL CONTROL PANEL ROUTES
   // =========================================================================
   app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    await refreshSharedServerConfigIfStale(true);
+    setNoStoreHeaders(res);
     const cookie = (globalConfig.nexaSessionCookie || '').trim();
     const lastSyncMs = globalConfig.upstreamLimitSyncedAt ? Date.parse(globalConfig.upstreamLimitSyncedAt) : 0;
     const isStale = !lastSyncMs || Date.now() - lastSyncMs > 15_000 || typeof globalConfig.upstreamLimitRemaining !== 'number';
@@ -3862,7 +3934,8 @@ export function createApp() {
   });
 
   // Admin: Add / Subtract / Set / Reset User Limit
-  app.post('/api/admin/users/limit', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+  app.post('/api/admin/users/limit', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    await refreshSharedServerConfigIfStale(true);
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const action = String(req.body?.action || 'add').trim();
     const rawAmount = Number(req.body?.amount ?? 0);
@@ -3872,7 +3945,37 @@ export function createApp() {
       res.status(400).json({ error: 'Pilih akun user biasa yang valid (akun Admin selalu Unlimited).' });
       return;
     }
-    const acc = accountsByEmail.get(email);
+    let acc = accountsByEmail.get(email);
+    if (!acc && isSqlConfigured()) {
+      try {
+        const dbUsers = await listDbUsers();
+        const found = dbUsers.find((u) => u.email.trim().toLowerCase() === email);
+        if (found) {
+          acc = {
+            id: found.userId,
+            email,
+            name: found.name,
+            provider: found.provider === 'google' ? 'google' : 'email-otp',
+            emailVerified: Boolean(found.emailVerified),
+            role: 'user',
+            isAdmin: false,
+            apiKey: found.apiKey,
+            nexaApiKey: '',
+            channelJoined: Boolean(found.channelJoined),
+            limitBalance: globalConfig.defaultSignupLimit,
+            totalLimitUsed: 0,
+            createdAt: found.createdAt ? new Date(found.createdAt).toISOString() : new Date().toISOString(),
+            totalRequests: Number(found.totalRequests || 0),
+            passwordHash: found.passwordHash ?? undefined,
+            lastSeenAt: Number(found.lastSeenAt || 0),
+          };
+          accountsByEmail.set(email, acc);
+          await refreshSharedServerConfigIfStale(true);
+        }
+      } catch {
+        // Ignore transient lookup error
+      }
+    }
     if (!acc) {
       res.status(404).json({ error: 'Akun user tidak ditemukan.' });
       return;
@@ -3890,7 +3993,8 @@ export function createApp() {
     }
 
     acc.limitBalance = next;
-    persistLimitsToDb();
+    await persistLimitsToDb();
+    lastSharedConfigSyncMs = Date.now();
     flushStoreSync();
 
     const deltaLabel =
@@ -3904,7 +4008,7 @@ export function createApp() {
     addNotification(email, 'Perubahan Saldo Limit', deltaLabel, 'topup');
     flushStoreSync();
 
-    res.json({ ok: true, email, previousBalance: prev, limitBalance: next });
+    res.json({ ok: true, email, previousBalance: prev, limitBalance: next, persistedToDb: isSqlConfigured() });
   });
 
   app.post('/api/admin/users/notify', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {

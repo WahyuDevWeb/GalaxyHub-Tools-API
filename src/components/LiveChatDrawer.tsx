@@ -74,6 +74,8 @@ export function LiveChatDrawer({
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const onChatReadRef = useRef(onChatRead);
+  onChatReadRef.current = onChatRead;
 
   useEffect(() => {
     if (!open) return;
@@ -128,7 +130,7 @@ export function LiveChatDrawer({
         const data = await resp.json();
         if (Array.isArray(data.messages)) {
           setMessages(data.messages);
-          onChatRead?.();
+          onChatReadRef.current?.();
         }
       } catch {
         // Ignore transient error
@@ -136,7 +138,7 @@ export function LiveChatDrawer({
         if (!silent) setLoading(false);
       }
     },
-    [isAdmin, activeEmail, currentUserEmail, buildHeaders, onChatRead]
+    [isAdmin, activeEmail, currentUserEmail, buildHeaders]
   );
 
   useEffect(() => {

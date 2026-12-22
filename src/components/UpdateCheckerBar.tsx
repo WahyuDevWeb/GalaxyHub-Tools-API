@@ -134,10 +134,9 @@ export function UpdateCheckerBar({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+      initial={{ opacity: 0.92, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       className={`manga-panel bg-[#FFFFFF] ${compact ? 'p-4' : 'p-5'} space-y-3`}
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">

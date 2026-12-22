@@ -243,8 +243,9 @@ export default function App() {
   }, [refreshCatalog]);
 
   // Periodically keep Admin Online 24H & AI Auto-Reply indicator synced in real-time
+  const sessionEmailKey = sessionUser?.email || '';
   useEffect(() => {
-    if (!sessionUser) return;
+    if (!sessionEmailKey) return;
     let active = true;
     const pollAdminLive = async () => {
       try {
@@ -253,8 +254,9 @@ export default function App() {
         const data = await resp.json();
         if (!active) return;
         if (typeof data.adminOnline24h === 'boolean') {
-          setAdminOnline24h(data.adminOnline24h);
-          setAiAutoReplyEnabled(!data.adminOnline24h);
+          const nextOnline = data.adminOnline24h;
+          setAdminOnline24h((prev) => (prev === nextOnline ? prev : nextOnline));
+          setAiAutoReplyEnabled((prev) => (prev === !nextOnline ? prev : !nextOnline));
         }
       } catch {
         // Ignore transient errors
@@ -269,7 +271,7 @@ export default function App() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [sessionUser]);
+  }, [sessionEmailKey]);
 
   // Close 3-dot menu on outside click
   useEffect(() => {
@@ -285,7 +287,7 @@ export default function App() {
 
   // Real-time accurate presence heartbeat for registered authenticated users
   useEffect(() => {
-    if (!sessionUser) {
+    if (!sessionEmailKey) {
       setPresence(null);
       return;
     }
@@ -310,10 +312,16 @@ export default function App() {
         if (!resp.ok) return;
         const data = await resp.json();
         if (active && typeof data.onlineCount === 'number' && typeof data.totalRegistered === 'number') {
-          setPresence({
-            onlineCount: data.onlineCount,
-            totalRegistered: data.totalRegistered,
-          });
+          setPresence((prev) =>
+            prev &&
+            prev.onlineCount === data.onlineCount &&
+            prev.totalRegistered === data.totalRegistered
+              ? prev
+              : {
+                  onlineCount: data.onlineCount,
+                  totalRegistered: data.totalRegistered,
+                }
+          );
         }
       } catch {
         // Ignore transient offline errors
@@ -348,7 +356,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [sessionUser, otpToken, firebaseToken]);
+  }, [sessionEmailKey, otpToken, firebaseToken]);
 
   useEffect(() => {
     testConnection();
@@ -549,12 +557,19 @@ export default function App() {
       });
       if (!resp.ok) return;
       const data = await resp.json();
+      const nextTotal = Number(data.total);
+      const nextUsed = Number(data.used ?? 0);
+      const nextRem = Number(data.remaining);
       if (data?.ok && typeof data.remaining === 'number' && typeof data.total === 'number') {
-        setAdminLimit({
-          total: Number(data.total),
-          used: Number(data.used ?? 0),
-          remaining: Number(data.remaining),
-        });
+        setAdminLimit((prev) =>
+          prev && prev.total === nextTotal && prev.used === nextUsed && prev.remaining === nextRem
+            ? prev
+            : {
+                total: nextTotal,
+                used: nextUsed,
+                remaining: nextRem,
+              }
+        );
       }
     } catch {
       // Ignore transient error
@@ -584,8 +599,10 @@ export default function App() {
       const data = await resp.json();
       const list = (Array.isArray(data.notifications) ? data.notifications : []) as AppNotificationItem[];
       setNotifications(list);
-      setUnreadNotifCount(Number(data.unreadCount || 0));
-      setUnreadChatCount(Number(data.unreadChatCount || 0));
+      const nextUnreadNotif = Number(data.unreadCount || 0);
+      const nextUnreadChat = Number(data.unreadChatCount || 0);
+      setUnreadNotifCount((prev) => (prev === nextUnreadNotif ? prev : nextUnreadNotif));
+      setUnreadChatCount((prev) => (prev === nextUnreadChat ? prev : nextUnreadChat));
 
       // Trigger native browser notification for newly arrived unread items
       if (
@@ -619,7 +636,7 @@ export default function App() {
   }, [otpToken, firebaseToken]);
 
   useEffect(() => {
-    if (!sessionUser) {
+    if (!sessionEmailKey) {
       setNotifications([]);
       setUnreadNotifCount(0);
       setUnreadChatCount(0);
@@ -634,7 +651,7 @@ export default function App() {
       }
     }, 20_000);
     return () => window.clearInterval(timer);
-  }, [sessionUser, fetchNotifications]);
+  }, [sessionEmailKey, fetchNotifications]);
 
   const handleMarkNotificationRead = useCallback(
     async (id?: string, all?: boolean) => {
@@ -698,13 +715,45 @@ export default function App() {
       if (resp.ok) {
         const data = await resp.json().catch(() => ({}));
         if (typeof data.adminOnline24h === 'boolean') {
-          setAdminOnline24h(data.adminOnline24h);
-          setAiAutoReplyEnabled(!data.adminOnline24h);
+          const next = data.adminOnline24h;
+          setAdminOnline24h((prev) => (prev === next ? prev : next));
+          setAiAutoReplyEnabled((prev) => (prev === !next ? prev : !next));
         }
       }
     },
     [authHeader]
   );
+
+  const handleOpenChatWithUser = useCallback((email: string) => {
+    setChatTargetEmail(email);
+    setChatOpen(true);
+  }, []);
+
+  const handleLiveStatusChanged = useCallback(
+    ({ adminOnline24h: nextOn }: { adminOnline24h: boolean; aiAutoReplyEnabled: boolean }) => {
+      setAdminOnline24h((prev) => (prev === nextOn ? prev : nextOn));
+      setAiAutoReplyEnabled((prev) => (prev === !nextOn ? prev : !nextOn));
+    },
+    []
+  );
+
+  const handleAdminLimitChanged = useCallback(
+    (nextLimit: { total: number; used: number; remaining: number }) => {
+      setAdminLimit((prev) =>
+        prev &&
+        prev.total === nextLimit.total &&
+        prev.used === nextLimit.used &&
+        prev.remaining === nextLimit.remaining
+          ? prev
+          : nextLimit
+      );
+    },
+    []
+  );
+
+  const handleChatRead = useCallback(() => {
+    setUnreadChatCount((prev) => (prev === 0 ? prev : 0));
+  }, []);
 
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
     const normalized: AuthSessionUser = {
@@ -1725,16 +1774,10 @@ export default function App() {
             >
               <AdminDashboardView
                 authHeader={authHeader}
-                onOpenChatWithUser={(email) => {
-                  setChatTargetEmail(email);
-                  setChatOpen(true);
-                }}
+                onOpenChatWithUser={handleOpenChatWithUser}
                 onCatalogUpdated={refreshCatalog}
-                onLiveStatusChanged={({ adminOnline24h: nextOn }) => {
-                  setAdminOnline24h(nextOn);
-                  setAiAutoReplyEnabled(!nextOn);
-                }}
-                onAdminLimitChanged={(nextLimit) => setAdminLimit(nextLimit)}
+                onLiveStatusChanged={handleLiveStatusChanged}
+                onAdminLimitChanged={handleAdminLimitChanged}
                 onNotificationsChanged={fetchNotifications}
               />
             </motion.div>
@@ -1862,7 +1905,7 @@ export default function App() {
         aiAutoReplyEnabled={aiAutoReplyEnabled}
         onToggleAdminOnline={isAdmin ? handleToggleAdminOnline : undefined}
         onClose={() => setChatOpen(false)}
-        onChatRead={() => setUnreadChatCount(0)}
+        onChatRead={handleChatRead}
       />
 
       <DeleteAccountModal

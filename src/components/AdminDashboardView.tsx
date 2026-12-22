@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
@@ -172,6 +172,14 @@ export function AdminDashboardView({
   const [deleteTargetEmail, setDeleteTargetEmail] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Keep parent callbacks in refs so inline arrows in App.tsx never re-trigger loadOverview/useEffect loops
+  const onLiveStatusChangedRef = useRef(onLiveStatusChanged);
+  onLiveStatusChangedRef.current = onLiveStatusChanged;
+  const onAdminLimitChangedRef = useRef(onAdminLimitChanged);
+  onAdminLimitChangedRef.current = onAdminLimitChanged;
+  const hasLoadedOverviewRef = useRef(false);
+  const overviewInFlightRef = useRef(false);
+
   const buildHeaders = useCallback((): Record<string, string> => {
     const h: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
     if (authHeader) h.Authorization = authHeader;
@@ -196,7 +204,9 @@ export function AdminDashboardView({
 
   const loadOverview = useCallback(
     async (silent = false) => {
-      if (!silent) setLoading(true);
+      if (overviewInFlightRef.current) return;
+      overviewInFlightRef.current = true;
+      if (!silent && !hasLoadedOverviewRef.current) setLoading(true);
       try {
         const resp = await fetch('/api/admin/overview', {
           credentials: 'same-origin',
@@ -207,6 +217,7 @@ export function AdminDashboardView({
           setError(data.error || 'Gagal memuat dashboard Admin.');
           return;
         }
+        hasLoadedOverviewRef.current = true;
         setError('');
         const nextStats = data.stats as AdminStats;
         setStats(nextStats);
@@ -214,7 +225,7 @@ export function AdminDashboardView({
         setTopupOrders((data.topupOrders || []) as AdminTopUpOrder[]);
         setRecentNotifications((data.recentNotifications || []) as AdminNotificationRow[]);
         if (typeof nextStats?.adminOnline24h === 'boolean') {
-          onLiveStatusChanged?.({
+          onLiveStatusChangedRef.current?.({
             adminOnline24h: nextStats.adminOnline24h,
             aiAutoReplyEnabled: !nextStats.adminOnline24h,
           });
@@ -227,7 +238,7 @@ export function AdminDashboardView({
             typeof nextStats.upstreamLimitRemaining === 'number'
               ? Math.max(0, nextStats.upstreamLimitRemaining)
               : Math.max(0, nextStats.upstreamLimitTotal - nextStats.upstreamLimitUsed);
-          onAdminLimitChanged?.({
+          onAdminLimitChangedRef.current?.({
             total: nextStats.upstreamLimitTotal,
             used: nextStats.upstreamLimitUsed,
             remaining,
@@ -238,10 +249,11 @@ export function AdminDashboardView({
       } catch {
         setError('Gagal terhubung ke server Admin.');
       } finally {
+        overviewInFlightRef.current = false;
         if (!silent) setLoading(false);
       }
     },
-    [buildHeaders, onLiveStatusChanged, onAdminLimitChanged]
+    [buildHeaders]
   );
 
   useEffect(() => {

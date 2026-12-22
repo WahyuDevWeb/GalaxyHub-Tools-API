@@ -158,7 +158,6 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  animation: manga-stamp-beat 3.6s ease-in-out infinite;
 }
 
 /* Manga Buttons — sharp ink outlines, punchy spring tactile press */

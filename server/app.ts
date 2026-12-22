@@ -2547,8 +2547,14 @@ export function createApp() {
           upstreamResp.status === 403 ||
           isKeyRejectionMsg(msg);
 
-        // In zero-quota probeMode, HTTP 400 with missing parameter (NOT key error) means endpoint is live & key passed auth!
-        if (probeMode && endpoint.needKey && upstreamResp.status === 400 && !keyRejected) {
+        const isJsonParamValidation =
+          upstreamResp.status === 500 &&
+          parsed !== null &&
+          typeof parsed === 'object' &&
+          /(?:wajib diisi|diperlukan|tidak boleh kosong|harus\s+\d+\s*-\s*\d+|masukkan salah satu parameter)/i.test(msg);
+
+        // In zero-quota probeMode, HTTP 400 (or explicit JSON param-validation error, NOT key error) proves the endpoint is live!
+        if (probeMode && !keyRejected && (upstreamResp.status === 400 || isJsonParamValidation)) {
           res.json({
             ok: true,
             probed: true,
@@ -2556,7 +2562,9 @@ export function createApp() {
             name: endpoint.name,
             endpoint: endpoint.path,
             latencyMs,
-            message: 'Aktif & API Key diterima (tanpa memakan kuota).',
+            message: endpoint.needKey
+              ? 'Aktif & API Key diterima (tanpa memakan kuota).'
+              : 'Aktif & siap menerima parameter (tanpa memakan kuota).',
           });
           return;
         }
@@ -2589,8 +2597,8 @@ export function createApp() {
           });
           return;
         }
-        // In zero-quota probeMode, missing-parameter response proves key is accepted without consuming credits!
-        if (probeMode && endpoint.needKey && isJsonFail && !isKeyRejectionMsg(recMsg)) {
+        // In zero-quota probeMode, missing-parameter JSON response proves endpoint is active without consuming credits!
+        if (probeMode && isJsonFail && !isKeyRejectionMsg(recMsg)) {
           res.json({
             ok: true,
             probed: true,
@@ -2598,7 +2606,9 @@ export function createApp() {
             name: endpoint.name,
             endpoint: endpoint.path,
             latencyMs,
-            message: 'Aktif & API Key diterima (tanpa memakan kuota).',
+            message: endpoint.needKey
+              ? 'Aktif & API Key diterima (tanpa memakan kuota).'
+              : 'Aktif & siap menerima parameter (tanpa memakan kuota).',
           });
           return;
         }
@@ -2657,9 +2667,11 @@ export function createApp() {
         data: parsed,
       });
     } catch (err) {
-      const isTimeout = err instanceof Error && err.name === 'TimeoutError';
-      res.status(502).json({
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      res.status(isTimeout ? 504 : 502).json({
         ok: false,
+        code: isTimeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_ERROR',
         latencyMs: Date.now() - start,
         error: isTimeout
           ? 'Server upstream sedang lambat (>18s). Coba ulangi beberapa detik lagi.'

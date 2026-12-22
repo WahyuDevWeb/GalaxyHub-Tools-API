@@ -179,7 +179,7 @@ export function ApiDocsView({
       const resp = await fetch(`/api/gateway/proxy?${qs.toString()}`, {
         credentials: 'same-origin',
         headers,
-        signal: AbortSignal.timeout(14_000),
+        signal: AbortSignal.timeout(22_000),
       });
       const elapsed = Math.round(performance.now() - t0);
       const rawBody = await resp.text().catch(() => '');
@@ -238,7 +238,7 @@ export function ApiDocsView({
       const msg =
         err instanceof Error
           ? err.name === 'TimeoutError'
-            ? 'Timeout melebihi 14 detik'
+            ? 'Timeout melebihi 22 detik'
             : err.message
           : 'Gagal terhubung ke server.';
       return {

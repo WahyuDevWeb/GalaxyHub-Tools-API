@@ -141,7 +141,7 @@ interface PersistedDbSnapshot {
 // Runtime secrets (falls back to cryptographically strong ephemeral memory key)
 const RUNTIME_SECRET = crypto.randomBytes(32).toString('hex');
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET || process.env.OTP_SECRET || RUNTIME_SECRET;
+  return (process.env.SESSION_SECRET || '').trim() || RUNTIME_SECRET;
 }
 
 function getAdminEmail(): string {
@@ -291,7 +291,6 @@ const ephemeralNexaKeySeed = crypto.randomBytes(32);
 function getNexaCipherKey(): Buffer {
   const envSeed =
     (process.env.SESSION_SECRET || '').trim() ||
-    (process.env.NEXA_CRYPTO_KEY || '').trim() ||
     (process.env.SQL_PASSWORD || '').trim();
   if (envSeed) {
     return crypto.createHash('sha256').update(`gh_nexa_v1:${envSeed}`).digest();

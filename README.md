@@ -66,9 +66,7 @@ Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuD
 
 | Variabel | Status | Ambil Dari Web Mana & Langkahnya | Fungsi |
 | :--- | :---: | :--- | :--- |
-| `SESSION_SECRET` | **Wajib (Vercel)** | Tidak perlu daftar web — buat string acak 32+ karakter di **[generate-secret.vercel.app/32](https://generate-secret.vercel.app/32)** atau terminal `openssl rand -hex 32` | Menjaga sesi login & enkripsi data agar tidak reset saat redeploy/cold start. |
-| `NEXA_CRYPTO_KEY` | Opsional | Buat string acak di **[generate-secret.vercel.app/32](https://generate-secret.vercel.app/32)** *(kosongkan jika ingin memakai `SESSION_SECRET`)* | Kunci enkripsi khusus password Auto-Login di database. |
-| `OTP_SECRET` | Opsional | Buat string acak di **[generate-secret.vercel.app/32](https://generate-secret.vercel.app/32)** *(kosongkan jika ingin memakai `SESSION_SECRET`)* | Kunci hash khusus kode OTP 6 digit. |
+| `SESSION_SECRET` | **Wajib (Vercel)** | Tidak perlu daftar web — buat string acak 32+ karakter di **[generate-secret.vercel.app/32](https://generate-secret.vercel.app/32)** atau terminal `openssl rand -hex 32` | Satu kunci utama untuk sesi login, API key, hash OTP 6 digit, & enkripsi password Auto-Login di database. |
 | `ADMIN_EMAIL` | **Wajib** | Email pribadi/Google pemilik website (contoh: `wahyuramadhandev@gmail.com`) | Email yang otomatis memiliki akses penuh ke Panel Admin. |
 | `ADMIN_PASSWORD` | Opsional | Tentukan sendiri (min. 6 karakter), atau kosongkan lalu set lewat tombol **Aktivasi Pertama Kali** di menu Login Khusus Admin | Password login langsung Admin via Email & Password. |
 | `PORT` | Opsional | Biarkan `3000` | Port server lokal saat `npm run dev`. |
@@ -219,7 +217,7 @@ npm start
    - `NEXA_HOME_USERNAME`, `NEXA_HOME_PASSWORD` *(opsional — untuk Auto-Login limit real-time)*
 4. Klik **Redeploy** setelah menambah Environment Variables.
 5. Pastikan domain Vercel Anda sudah ada di **Firebase Console → Authentication → Settings → Authorized domains**.
-6. Buka website → login sebagai Admin → cek badge **DB: TERHUBUNG** dan tes **Hubungkan Auto-Login &amp; Sinkron** di Panel Admin.
+6. Buka website → login sebagai Admin → cek badge **DB: TERHUBUNG** dan tes **Login &amp; Sinkron** di Panel Admin.
 
 ---
 

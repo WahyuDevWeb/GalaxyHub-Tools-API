@@ -923,7 +923,7 @@ export function AdminDashboardView({
             </p>
           </div>
           <a
-            href={NEXA_DASHBOARD_URL}
+            href={`${NEXA_DASHBOARD_URL}/dashboard.php`}
             target="_blank"
             rel="noopener noreferrer"
             className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-center"

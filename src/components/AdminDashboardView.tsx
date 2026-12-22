@@ -158,7 +158,6 @@ export function AdminDashboardView({
   const [nexaCookieInput, setNexaCookieInput] = useState('');
   const [showCookie, setShowCookie] = useState(false);
   const [savingUpstreamLimit, setSavingUpstreamLimit] = useState(false);
-  const [syncingUpstreamLimit, setSyncingUpstreamLimit] = useState(false);
   const [limitTrackerMsg, setLimitTrackerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Notification Modal
@@ -388,8 +387,7 @@ export function AdminDashboardView({
     }
   };
 
-  const handleSaveUpstreamLimit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveUpstreamLimit = async () => {
     setSavingUpstreamLimit(true);
     setLimitTrackerMsg(null);
     try {
@@ -397,6 +395,10 @@ export function AdminDashboardView({
       if (limitTotalInput.trim() !== '') payload.total = Number(limitTotalInput);
       if (limitRemainingInput.trim() !== '') payload.remaining = Number(limitRemainingInput);
       if (nexaCookieInput.trim() !== '') payload.sessionCookie = nexaCookieInput.trim();
+      if (nexaUsernameInput.trim() && nexaPasswordInput) {
+        payload.nexaUsername = nexaUsernameInput.trim();
+        payload.nexaPassword = nexaPasswordInput;
+      }
       const resp = await fetch('/api/admin/nexa-limit', {
         method: 'POST',
         credentials: 'same-origin',
@@ -408,15 +410,21 @@ export function AdminDashboardView({
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok) {
-        setLimitTrackerMsg({ type: 'err', text: data.error || 'Gagal menyimpan limit server.' });
+        setLimitTrackerMsg({ type: 'err', text: data.error || 'Gagal menyimpan pengaturan limit server.' });
         return;
       }
       setLimitTotalInput(String(data.total));
       setLimitRemainingInput(String(data.remaining));
       setNexaCookieInput('');
+      if (nexaUsernameInput.trim() && nexaPasswordInput) {
+        setNexaUsernameInput('');
+        setNexaPasswordInput('');
+      }
       setLimitTrackerMsg({
         type: 'ok',
-        text: `Limit diperbarui: Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
+        text:
+          data.message ||
+          `Tersimpan: Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
       });
       onAdminLimitChanged?.({
         total: Number(data.total),
@@ -425,105 +433,81 @@ export function AdminDashboardView({
       });
       await loadOverview(true);
     } catch {
-      setLimitTrackerMsg({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan limit.' });
+      setLimitTrackerMsg({ type: 'err', text: 'Gagal terhubung ke server saat menyimpan.' });
     } finally {
       setSavingUpstreamLimit(false);
     }
   };
 
-  const handleSyncUpstreamLimit = async () => {
-    setSyncingUpstreamLimit(true);
+  const handleLoginAndSync = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUser = nexaUsernameInput.trim();
+    const cleanCookie = nexaCookieInput.trim();
+    const hasPartialLogin = Boolean(cleanUser) !== Boolean(nexaPasswordInput);
+    if (hasPartialLogin) {
+      setLimitTrackerMsg({
+        type: 'err',
+        text: 'Isi Username dan Password keduanya untuk Auto-Login, atau kosongkan keduanya untuk sinkron sesi yang sudah tersimpan.',
+      });
+      return;
+    }
+
+    setSavingNexaLogin(true);
     setLimitTrackerMsg(null);
     try {
-      if (nexaCookieInput.trim() !== '') {
-        const prepResp = await fetch('/api/admin/nexa-limit', {
+      let resp: Response;
+      if (cleanUser && nexaPasswordInput) {
+        resp = await fetch('/api/admin/nexa-limit', {
           method: 'POST',
           credentials: 'same-origin',
           headers: {
             ...buildHeaders(),
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ sessionCookie: nexaCookieInput.trim() }),
+          body: JSON.stringify({
+            nexaUsername: cleanUser,
+            nexaPassword: nexaPasswordInput,
+          }),
         });
-        if (prepResp.ok) {
-          setNexaCookieInput('');
-        }
+      } else if (cleanCookie) {
+        resp = await fetch('/api/admin/nexa-limit', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            ...buildHeaders(),
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ sessionCookie: cleanCookie }),
+        });
+      } else {
+        resp = await fetch('/api/admin/nexa-limit/sync', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: buildHeaders(),
+        });
       }
-      const resp = await fetch('/api/admin/nexa-limit/sync', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: buildHeaders(),
-      });
+
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok) {
         setLimitTrackerMsg({
           type: 'err',
           text:
             data.error ||
-            'Dashboard /home membutuhkan login PHPSESSID. Tempel cookie PHPSESSID lalu klik Simpan sebelum Sinkron dari /home.',
+            'Login & Sinkron gagal. Periksa Username/Password atau Cookie PHPSESSID Anda.',
         });
         return;
       }
-      setLimitTotalInput(String(data.total));
-      setLimitRemainingInput(String(data.remaining));
-      setLimitTrackerMsg({
-        type: 'ok',
-        text: data.message || `Sinkron berhasil dari /home! Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
-      });
-      onAdminLimitChanged?.({
-        total: Number(data.total),
-        used: Number(data.used),
-        remaining: Number(data.remaining),
-      });
-      await loadOverview(true);
-    } catch {
-      setLimitTrackerMsg({ type: 'err', text: 'Gagal menghubungi endpoint sinkronisasi.' });
-    } finally {
-      setSyncingUpstreamLimit(false);
-    }
-  };
 
-  const handleSaveNexaAutoLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nexaUsernameInput.trim() || !nexaPasswordInput) {
-      setLimitTrackerMsg({
-        type: 'err',
-        text: 'Isi username dan password akun api.nexadev.my.id/home terlebih dahulu.',
-      });
-      return;
-    }
-    setSavingNexaLogin(true);
-    setLimitTrackerMsg(null);
-    try {
-      const resp = await fetch('/api/admin/nexa-limit', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          ...buildHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          nexaUsername: nexaUsernameInput.trim(),
-          nexaPassword: nexaPasswordInput,
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.ok) {
-        setLimitTrackerMsg({
-          type: 'err',
-          text: data.error || 'Auto-Login gagal. Periksa username dan password Anda.',
-        });
-        return;
-      }
       setNexaUsernameInput('');
       setNexaPasswordInput('');
+      setNexaCookieInput('');
       setLimitTotalInput(String(data.total));
       setLimitRemainingInput(String(data.remaining));
       setLimitTrackerMsg({
         type: 'ok',
         text:
           data.message ||
-          `Auto-Login aktif! Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
+          `Login & Sinkron berhasil! Sisa ${Number(data.remaining).toLocaleString('id-ID')} / ${Number(data.total).toLocaleString('id-ID')}.`,
       });
       onAdminLimitChanged?.({
         total: Number(data.total),
@@ -532,7 +516,7 @@ export function AdminDashboardView({
       });
       await loadOverview(true);
     } catch {
-      setLimitTrackerMsg({ type: 'err', text: 'Gagal terhubung ke server saat proses Auto-Login.' });
+      setLimitTrackerMsg({ type: 'err', text: 'Gagal terhubung ke server saat proses Login & Sinkron.' });
     } finally {
       setSavingNexaLogin(false);
     }
@@ -1052,7 +1036,7 @@ export function AdminDashboardView({
             Sinkron &amp; Pantau Kuota API Key Admin
           </h2>
           <p className="text-xs text-[#52504A] font-medium max-w-2xl">
-            Tampilan Admin tidak memakai label Unlimited. Setiap request endpoint ber-key yang berhasil otomatis mengurangi <strong>1 Limit</strong> secara real-time, atau isi data di bawah lalu klik <strong>Simpan</strong> dan lanjut <strong>Sinkron dari /home</strong>.
+            Tampilan Admin tidak memakai label Unlimited. Setiap request endpoint ber-key yang berhasil otomatis mengurangi <strong>1 Limit</strong> secara real-time, atau gunakan form <strong>Login &amp; Sinkron</strong> di bawah (bisa juga disesuaikan manual lalu klik <strong>Simpan</strong>).
           </p>
         </div>
 
@@ -1127,23 +1111,24 @@ export function AdminDashboardView({
           {limitTrackerMsg?.text}
         </AutoDismissAlert>
 
-        {/* Option 1: Auto-Login Username & Password (Recommended) */}
+        {/* Unified Auto-Login & Real-Time Quota Sync Form */}
         <form
-          onSubmit={handleSaveNexaAutoLogin}
-          className="border-2 border-[#0A0A0A] bg-[#FAF8F3] p-4 space-y-3"
+          onSubmit={handleLoginAndSync}
+          className="border-2 border-[#0A0A0A] bg-[#FAF8F3] p-4 space-y-3.5"
         >
           <div className="space-y-0.5">
             <div className="font-mono text-[10px] font-bold text-[#0F7B53] uppercase">
-              Opsi 1 · Disarankan (Otomatis Login Ulang Saat Sesi Habis)
+              Satu Jalur Otomatis · Login &amp; Sinkron Real-Time
             </div>
-            <div className="font-display text-sm text-[#0A0A0A]">
-              Auto-Login Akun api.nexadev.my.id/home
+            <div className="font-display text-sm text-[#0A0A0A] break-all">
+              Auto-Login {NEXA_DASHBOARD_URL}/login.php
             </div>
             <p className="text-[11px] text-[#52504A] font-medium">
-              Password disimpan terenkripsi di server. Saat sesi PHPSESSID kedaluwarsa, server otomatis login ulang dan menarik sisa limit real-time tanpa perlu isi ulang cookie.
+              Isi Username &amp; Password <strong>atau</strong> Cookie PHPSESSID, lalu klik <strong>Login &amp; Sinkron</strong>. Sisa Limit Real &amp; Total Kuota otomatis terisi dari server dan terbarui ulang saat sesi habis.
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="space-y-1">
               <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
                 USERNAME NEXA API
@@ -1180,60 +1165,17 @@ export function AdminDashboardView({
                 </button>
               </div>
             </div>
-          </div>
-          <button
-            type="submit"
-            disabled={savingNexaLogin || syncingUpstreamLimit}
-            className="w-full manga-btn-ink py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            {savingNexaLogin ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
-            <span>{savingNexaLogin ? 'Menghubungkan...' : 'Hubungkan Auto-Login & Sinkron'}</span>
-          </button>
-        </form>
-
-        {/* Option 2: Cache PHPSESSID Cookie & Manual Override */}
-        <form onSubmit={handleSaveUpstreamLimit} className="space-y-3 pt-1">
-          <div className="font-mono text-[10px] font-bold text-[#52504A] uppercase">
-            Opsi 2 · Cache Cookie PHPSESSID / Atur Limit Manual
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="space-y-1">
               <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
-                SISA LIMIT REAL
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={limitRemainingInput}
-                onChange={(e) => setLimitRemainingInput(e.target.value)}
-                placeholder="Contoh: 196"
-                className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
-                TOTAL KUOTA
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={limitTotalInput}
-                onChange={(e) => setLimitTotalInput(e.target.value)}
-                placeholder="Contoh: 5"
-                className="manga-input w-full px-3 py-2 font-mono text-xs font-bold"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
-                COOKIE PHPSESSID (OPSIONAL)
+                COOKIE PHPSESSID
               </label>
               <div className="relative">
                 <input
                   type={showCookie ? 'text' : 'password'}
                   value={nexaCookieInput}
                   onChange={(e) => setNexaCookieInput(e.target.value)}
-                  placeholder={stats?.nexaCookieConfigured ? 'Biarkan kosong untuk tetap...' : 'PHPSESSID=...'}
-                  className="manga-input w-full pl-3 pr-9 py-2 font-mono text-xs"
+                  placeholder={stats?.nexaCookieConfigured ? 'Terpasang otomatis' : 'PHPSESSID=...'}
+                  className="manga-input w-full pl-3 pr-9 py-2 font-mono text-xs bg-white"
                 />
                 <button
                   type="button"
@@ -1247,23 +1189,52 @@ export function AdminDashboardView({
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-[#0A0A0A]/15">
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+                SISA LIMIT REAL (OTOMATIS)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={limitRemainingInput}
+                onChange={(e) => setLimitRemainingInput(e.target.value)}
+                placeholder="Terisi otomatis"
+                className="manga-input w-full px-3 py-2 font-mono text-xs font-bold bg-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] font-bold text-[#0A0A0A]">
+                TOTAL KUOTA (OTOMATIS)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={limitTotalInput}
+                onChange={(e) => setLimitTotalInput(e.target.value)}
+                placeholder="Terisi otomatis"
+                className="manga-input w-full px-3 py-2 font-mono text-xs font-bold bg-white"
+              />
+            </div>
+          </div>
+
           <div className="flex flex-col gap-2.5 pt-0.5">
             <button
               type="submit"
-              disabled={savingUpstreamLimit || syncingUpstreamLimit || savingNexaLogin}
+              disabled={savingNexaLogin || savingUpstreamLimit}
+              className="w-full manga-btn-crimson py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {savingNexaLogin ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
+              <span>{savingNexaLogin ? 'Menyinkronkan...' : 'Login & Sinkron'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={savingUpstreamLimit || savingNexaLogin}
+              onClick={handleSaveUpstreamLimit}
               className="w-full manga-btn-ink py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {savingUpstreamLimit ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               <span>Simpan</span>
-            </button>
-            <button
-              type="button"
-              disabled={syncingUpstreamLimit || savingUpstreamLimit || savingNexaLogin}
-              onClick={handleSyncUpstreamLimit}
-              className="w-full manga-btn-crimson py-2.5 px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingUpstreamLimit ? 'animate-spin' : ''}`} />
-              <span>{syncingUpstreamLimit ? 'Menyinkronkan...' : 'Sinkron dari /home'}</span>
             </button>
           </div>
         </form>

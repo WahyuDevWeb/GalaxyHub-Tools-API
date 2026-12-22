@@ -2379,6 +2379,22 @@ export function createApp() {
           });
           return;
         }
+        if (
+          !probeMode &&
+          !rawMode &&
+          !callerIsAdmin &&
+          typeof globalConfig.upstreamLimitRemaining === 'number' &&
+          globalConfig.upstreamLimitRemaining <= 0
+        ) {
+          res.status(503).json({
+            ok: false,
+            code: 'SERVER_LIMIT_EXHAUSTED',
+            remainingLimit: Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0)),
+            error:
+              'Kuota server utama sedang habis dan saldo limit Anda tidak terpotong. Silakan tunggu Admin mengisi ulang atau hubungi Live Chat.',
+          });
+          return;
+        }
         const keyParam = endpoint.keyParam || 'key';
         targetUrl.searchParams.set(keyParam, effectiveKey);
       }
@@ -2439,7 +2455,7 @@ export function createApp() {
           globalConfig.upstreamLimitRemaining = Math.floor(hdrRem);
           globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(hdrLim - hdrRem));
           globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
-          persistAdminLiveConfigToDb();
+          await persistAdminLiveConfigToDb();
         }
       }
 
@@ -2472,6 +2488,13 @@ export function createApp() {
         let remainingLimit = callerIsAdmin ? 999999 : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
         if (!probeMode && upstreamResp.ok && callingAcc) {
           callingAcc.totalRequests += 1;
+          if (endpoint.needKey) {
+            globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0)) + 1;
+            if (typeof globalConfig.upstreamLimitRemaining === 'number') {
+              globalConfig.upstreamLimitRemaining = Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining) - 1);
+            }
+            await persistAdminLiveConfigToDb();
+          }
           if (!callerIsAdmin) {
             callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
             callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;

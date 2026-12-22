@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { NEXA_DASHBOARD_URL } from '../data/toolsCatalog';
 import { UpdateCheckerBar } from './UpdateCheckerBar';
+import { AutoDismissAlert } from './AutoDismissAlert';
 
 interface AdminStats {
   totalUsers: number;
@@ -734,26 +735,15 @@ export function AdminDashboardView({
         </div>
       </div>
 
-      {banner && (
-        <div
-          role="alert"
-          className={`border-[3px] border-[#0A0A0A] px-4 py-3 shadow-[4px_4px_0px_#0A0A0A] flex items-center justify-between gap-3 text-xs sm:text-sm font-bold ${
-            banner.type === 'ok' ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {banner.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-            <span>{banner.text}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setBanner(null)}
-            className="p-1 text-white/80 hover:text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      <AutoDismissAlert
+        show={Boolean(banner)}
+        messageKey={banner?.text}
+        variant={banner?.type === 'ok' ? 'ok' : 'err'}
+        prominent
+        onDismiss={() => setBanner(null)}
+      >
+        {banner?.text}
+      </AutoDismissAlert>
 
       {/* Unified Admin Online + AI Auto-Reply Single Toggle Panel */}
       <section>
@@ -881,21 +871,22 @@ export function AdminDashboardView({
           </span>
         </div>
 
-        {keyCheckMsg && (
-          <div
-            role="status"
-            className={`border-2 border-white/40 px-3.5 py-2.5 text-xs font-bold flex items-center gap-2 ${
-              keyCheckState === 'valid' ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
-            }`}
-          >
-            {keyCheckState === 'valid' ? (
+        <AutoDismissAlert
+          show={Boolean(keyCheckMsg)}
+          messageKey={keyCheckMsg}
+          variant={keyCheckState === 'valid' ? 'ok' : 'err'}
+          darkSurface
+          icon={
+            keyCheckState === 'valid' ? (
               <CheckCircle2 className="w-4 h-4 shrink-0" />
             ) : (
               <ShieldCheck className="w-4 h-4 shrink-0" />
-            )}
-            <span>{keyCheckMsg}</span>
-          </div>
-        )}
+            )
+          }
+          onDismiss={() => setKeyCheckMsg('')}
+        >
+          {keyCheckMsg}
+        </AutoDismissAlert>
 
         <form onSubmit={handleVerifyCurrentKey} className="space-y-2.5">
           <div className="flex flex-col sm:flex-row gap-2.5">
@@ -980,15 +971,14 @@ export function AdminDashboardView({
           )}
         </div>
 
-        {limitTrackerMsg && (
-          <div
-            className={`border-2 border-[#0A0A0A] px-3.5 py-2.5 text-xs font-bold ${
-              limitTrackerMsg.type === 'ok' ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
-            }`}
-          >
-            {limitTrackerMsg.text}
-          </div>
-        )}
+        <AutoDismissAlert
+          show={Boolean(limitTrackerMsg)}
+          messageKey={limitTrackerMsg?.text}
+          variant={limitTrackerMsg?.type === 'ok' ? 'ok' : 'err'}
+          onDismiss={() => setLimitTrackerMsg(null)}
+        >
+          {limitTrackerMsg?.text}
+        </AutoDismissAlert>
 
         <form onSubmit={handleSaveUpstreamLimit} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

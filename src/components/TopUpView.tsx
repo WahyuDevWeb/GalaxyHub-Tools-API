@@ -23,6 +23,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { PAYMENT_METHODS, TOPUP_PACKAGES, type TopUpPackage } from '../data/topupPackages';
+import { AutoDismissAlert } from './AutoDismissAlert';
 import { DEVELOPER } from '../data/developer';
 import { compressImageFileToDataUrl } from '../utils/imageUpload';
 
@@ -699,23 +700,22 @@ export function TopUpView({
                 </div>
               )}
 
-              {banner && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  role="alert"
-                  className={`border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] px-4 py-3 text-xs sm:text-sm font-bold flex items-start gap-2.5 ${
-                    banner.type === 'ok' ? 'bg-[#0F7B53] text-white' : 'bg-[#D61F26] text-white'
-                  }`}
-                >
-                  {banner.type === 'ok' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <AutoDismissAlert
+                show={Boolean(banner)}
+                messageKey={banner?.text}
+                variant={banner?.type === 'ok' ? 'ok' : 'err'}
+                prominent
+                icon={
+                  banner?.type === 'ok' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
                   ) : (
-                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                  )}
-                  <span>{banner.text}</span>
-                </motion.div>
-              )}
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                  )
+                }
+                onDismiss={() => setBanner(null)}
+              >
+                {banner?.text}
+              </AutoDismissAlert>
 
               <div ref={methodDetailRef} className="scroll-mt-28">
                 <AnimatePresence mode="wait">

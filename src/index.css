@@ -534,11 +534,23 @@ a:focus-visible {
   animation: halftone-drift 12s linear infinite;
 }
 
+@keyframes gh-alert-drain {
+  0% { transform: scaleX(1); }
+  100% { transform: scaleX(0); }
+}
+
+.gh-alert-progress {
+  animation-name: gh-alert-drain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manga-tap, .manga-panel, .manga-panel-ink, .manga-card, .manga-btn-ink, .manga-btn-paper, .manga-btn-crimson, .comic-card, .comic-btn-gold, .comic-btn-cobalt, .comic-btn-dark, .neon-cta {
     transition: none;
   }
-  .manga-pop-in, .manga-float, .manga-pulse-dot, .manga-stamp, .manga-shake, .manga-marquee-track, .manga-speedlines, .screentone-animated {
+  .manga-pop-in, .manga-float, .manga-pulse-dot, .manga-stamp, .manga-shake, .manga-marquee-track, .manga-speedlines, .screentone-animated, .gh-alert-progress {
     animation: none;
   }
 }

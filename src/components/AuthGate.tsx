@@ -17,6 +17,7 @@ import {
   signInWithGoogle,
   signInWithGoogleRedirect,
 } from '../firebase';
+import { AutoDismissAlert } from './AutoDismissAlert';
 
 export interface AuthSessionUser {
   id: string;
@@ -620,22 +621,22 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </p>
                 </div>
 
-                {error && (
-                  <div
-                    role="alert"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#D61F26] text-white px-4 py-3 text-xs font-bold leading-relaxed manga-shake"
-                  >
-                    {error}
-                  </div>
-                )}
-                {!error && notice && (
-                  <div
-                    role="status"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#FFF9E6] text-[#0A0A0A] px-4 py-3 text-xs font-bold leading-relaxed"
-                  >
-                    {notice}
-                  </div>
-                )}
+                <AutoDismissAlert
+                  show={Boolean(error)}
+                  messageKey={error}
+                  variant="err"
+                  onDismiss={() => setError('')}
+                >
+                  {error}
+                </AutoDismissAlert>
+                <AutoDismissAlert
+                  show={!error && Boolean(notice)}
+                  messageKey={notice}
+                  variant="notice"
+                  onDismiss={() => setNotice('')}
+                >
+                  {notice}
+                </AutoDismissAlert>
 
                 <div className="space-y-3">
                   <motion.button
@@ -743,22 +744,22 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </p>
                 </div>
 
-                {error && (
-                  <div
-                    role="alert"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#D61F26] text-white px-4 py-3 text-xs font-bold leading-relaxed"
-                  >
-                    {error}
-                  </div>
-                )}
-                {!error && notice && (
-                  <div
-                    role="status"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#FFF9E6] text-[#0A0A0A] px-4 py-3 text-xs font-bold leading-relaxed"
-                  >
-                    {notice}
-                  </div>
-                )}
+                <AutoDismissAlert
+                  show={Boolean(error)}
+                  messageKey={error}
+                  variant="err"
+                  onDismiss={() => setError('')}
+                >
+                  {error}
+                </AutoDismissAlert>
+                <AutoDismissAlert
+                  show={!error && Boolean(notice)}
+                  messageKey={notice}
+                  variant="notice"
+                  onDismiss={() => setNotice('')}
+                >
+                  {notice}
+                </AutoDismissAlert>
 
                 {renderGoogleButton()}
 
@@ -891,22 +892,22 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </p>
                 </div>
 
-                {error && (
-                  <div
-                    role="alert"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#D61F26] text-white px-4 py-3 text-xs font-bold leading-relaxed"
-                  >
-                    {error}
-                  </div>
-                )}
-                {!error && notice && (
-                  <div
-                    role="status"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#FFF9E6] text-[#0A0A0A] px-4 py-3 text-xs font-bold leading-relaxed"
-                  >
-                    {notice}
-                  </div>
-                )}
+                <AutoDismissAlert
+                  show={Boolean(error)}
+                  messageKey={error}
+                  variant="err"
+                  onDismiss={() => setError('')}
+                >
+                  {error}
+                </AutoDismissAlert>
+                <AutoDismissAlert
+                  show={!error && Boolean(notice)}
+                  messageKey={notice}
+                  variant="notice"
+                  onDismiss={() => setNotice('')}
+                >
+                  {notice}
+                </AutoDismissAlert>
 
                 <form onSubmit={handlePasswordLogin} className="space-y-4">
                   <div className="space-y-1.5">
@@ -1016,14 +1017,14 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </p>
                 </div>
 
-                {error && (
-                  <div
-                    role="alert"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#D61F26] text-white px-4 py-3 text-xs font-bold leading-relaxed"
-                  >
-                    {error}
-                  </div>
-                )}
+                <AutoDismissAlert
+                  show={Boolean(error)}
+                  messageKey={error}
+                  variant="err"
+                  onDismiss={() => setError('')}
+                >
+                  {error}
+                </AutoDismissAlert>
 
                 <form onSubmit={handleAdminClaim} className="space-y-4">
                   <div className="space-y-1.5">
@@ -1113,11 +1114,14 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </p>
                 </div>
 
-                {error && (
-                  <div
-                    role="alert"
-                    className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#D61F26] text-white px-4 py-3 text-xs font-bold leading-relaxed space-y-2"
-                  >
+                <AutoDismissAlert
+                  show={Boolean(error)}
+                  messageKey={error}
+                  variant="err"
+                  durationMs={accountExistsHint ? 8000 : 5500}
+                  onDismiss={() => setError('')}
+                >
+                  <div className="space-y-2">
                     <div>{error}</div>
                     {accountExistsHint && (
                       <button
@@ -1129,13 +1133,16 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       </button>
                     )}
                   </div>
-                )}
+                </AutoDismissAlert>
 
-                {notice && (
-                  <div className="border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] bg-[#E9F7F1] text-[#0F7B53] px-4 py-3 text-xs font-bold leading-relaxed">
-                    {notice}
-                  </div>
-                )}
+                <AutoDismissAlert
+                  show={Boolean(notice)}
+                  messageKey={notice}
+                  variant="softOk"
+                  onDismiss={() => setNotice('')}
+                >
+                  {notice}
+                </AutoDismissAlert>
 
                 {screen === 'register' && registerMode === 'password' ? (
                   <form onSubmit={handleEmailRegister} className="space-y-4">

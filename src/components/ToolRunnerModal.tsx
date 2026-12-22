@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ToolDef } from '../data/toolsCatalog';
+import { AutoDismissAlert } from './AutoDismissAlert';
 
 interface ToolRunnerModalProps {
   tool: ToolDef | null;
@@ -363,13 +364,14 @@ export function ToolRunnerModal({
                     </div>
                   </form>
 
-                  {/* Error Box */}
-                  {error && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white p-4 text-xs sm:text-sm font-bold leading-relaxed space-y-2.5"
-                    >
+                  <AutoDismissAlert
+                    show={Boolean(error)}
+                    messageKey={error}
+                    variant="err"
+                    durationMs={!isAdmin && limitBalance <= 0 && onOpenTopUp ? 9000 : 6000}
+                    onDismiss={() => setError('')}
+                  >
+                    <div className="space-y-2">
                       <div>{error}</div>
                       {!isAdmin && limitBalance <= 0 && onOpenTopUp && (
                         <motion.button
@@ -384,8 +386,8 @@ export function ToolRunnerModal({
                           Isi Ulang Limit (TopUp)
                         </motion.button>
                       )}
-                    </motion.div>
-                  )}
+                    </div>
+                  </AutoDismissAlert>
 
                   {/* Binary Media Result */}
                   {media && (

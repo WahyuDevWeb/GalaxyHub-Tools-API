@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
+import { AutoDismissAlert } from './AutoDismissAlert';
 
 interface DeleteAccountModalProps {
   open: boolean;
@@ -91,11 +92,14 @@ export function DeleteAccountModal({
                 />
               </div>
 
-              {error && (
-                <div className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3 py-2 text-xs font-bold">
-                  {error}
-                </div>
-              )}
+              <AutoDismissAlert
+                show={Boolean(error)}
+                messageKey={error}
+                variant="err"
+                onDismiss={() => setError('')}
+              >
+                {error}
+              </AutoDismissAlert>
 
               <div className="flex items-center justify-end gap-2.5 pt-1">
                 <button

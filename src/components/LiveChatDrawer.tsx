@@ -12,6 +12,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { compressImageFileToDataUrl } from '../utils/imageUpload';
+import { AutoDismissAlert } from './AutoDismissAlert';
 
 export interface ChatMessageItem {
   id: string;
@@ -547,11 +548,16 @@ export function LiveChatDrawer({
                   </div>
                 )}
 
-                {error && (
-                  <div className="px-4 py-2 bg-[#D61F26] text-white text-xs font-bold border-t-2 border-[#0A0A0A] shrink-0">
+                <div className={error ? 'px-3 pt-2 bg-[#FAF8F3] shrink-0' : 'shrink-0'}>
+                  <AutoDismissAlert
+                    show={Boolean(error)}
+                    messageKey={error}
+                    variant="err"
+                    onDismiss={() => setError('')}
+                  >
                     {error}
-                  </div>
-                )}
+                  </AutoDismissAlert>
+                </div>
 
                 {/* Pending Image Preview Bar */}
                 <AnimatePresence>

@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { ASSETS, DEVELOPER } from '../data/developer';
+import { AutoDismissAlert } from './AutoDismissAlert';
 
 interface ChannelJoinGateProps {
   userName: string;
@@ -207,15 +208,14 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
             </motion.button>
           </div>
 
-          {error && (
-            <motion.div
-              initial={{ opacity: 0, x: -6 }}
-              animate={{ opacity: 1, x: 0 }}
-              className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3 py-2 text-xs font-bold text-center manga-shake"
-            >
-              {error}
-            </motion.div>
-          )}
+          <AutoDismissAlert
+            show={Boolean(error)}
+            messageKey={error}
+            variant="err"
+            onDismiss={() => setError('')}
+          >
+            {error}
+          </AutoDismissAlert>
 
           <motion.button
             type="button"

@@ -7,9 +7,9 @@ import {
   Loader2,
   RefreshCw,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { NEXA_API_BASE, NEXA_CODE_BASE } from '../data/toolsCatalog';
+import { AutoDismissAlert } from './AutoDismissAlert';
 
 interface UpdateDiff {
   newEndpoints: Array<{ id: string; name: string; path: string; folder: string; needKey: boolean; reason?: string }>;
@@ -211,37 +211,24 @@ export function UpdateCheckerBar({
         </div>
       </div>
 
-      <AnimatePresence>
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            role="alert"
-            className="border-2 border-[#0A0A0A] bg-[#D61F26] text-white px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2"
-          >
-            <span>{error}</span>
-            <button type="button" onClick={() => setError('')} className="cursor-pointer shrink-0 manga-tap">
-              <X className="w-4 h-4" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AutoDismissAlert
+        show={Boolean(error)}
+        messageKey={error}
+        variant="err"
+        onDismiss={() => setError('')}
+      >
+        {error}
+      </AutoDismissAlert>
 
-      <AnimatePresence>
-        {appliedMsg && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            role="status"
-            className="border-2 border-[#0A0A0A] bg-[#0F7B53] text-white px-3.5 py-2.5 text-xs font-bold flex items-center gap-2"
-          >
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{appliedMsg}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AutoDismissAlert
+        show={Boolean(appliedMsg)}
+        messageKey={appliedMsg}
+        variant="ok"
+        durationMs={6000}
+        onDismiss={() => setAppliedMsg('')}
+      >
+        {appliedMsg}
+      </AutoDismissAlert>
 
       <AnimatePresence>
         {result && (

@@ -2749,9 +2749,18 @@ export function createApp() {
       return clean.length > max ? `${clean.slice(0, max)}…` : clean;
     };
 
+    const formatDiff = (label: string, a: string, b: string, max = 60) => {
+      const sa = shorten(a, max);
+      const sb = shorten(b, max);
+      if (sa === sb) {
+        return `${label}: "${sa}" (penyesuaian spasi/format)`;
+      }
+      return `${label}: "${sa}" → "${sb}"`;
+    };
+
     if (existing.method !== rep.method) changes.push(`Method: ${existing.method} → ${rep.method}`);
     if (existing.path !== rep.path) changes.push(`Path: ${existing.path} → ${rep.path}`);
-    if (existing.name !== rep.name) changes.push(`Nama: "${shorten(existing.name, 36)}" → "${shorten(rep.name, 36)}"`);
+    if (existing.name !== rep.name) changes.push(formatDiff('Nama', existing.name, rep.name, 48));
     if (existing.folder !== rep.folder) changes.push(`Kategori: ${existing.folder} → ${rep.folder}`);
     if ((existing.subfolder || '') !== (rep.subfolder || '')) {
       changes.push(`Subkategori: "${existing.subfolder || '-'}" → "${rep.subfolder || '-'}"`);

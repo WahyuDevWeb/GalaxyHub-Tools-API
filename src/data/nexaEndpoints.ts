@@ -1,6 +1,6 @@
 // Full endpoint catalog exclusively synced from https://api.nexadev.my.id
 // Total: 149 endpoints (129 public free, 20 needKey via /home)
-// Last auto-sync: 2026-12-22T20:01:37.462Z
+// Last auto-sync: 2026-12-22T20:06:29.787Z
 
 export interface NexaEndpointParam {
   name: string;
@@ -2617,7 +2617,7 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
   },
   {
     "id": "custom_1784576901_1889",
-    "name": "Instagram download  (All post types)",
+    "name": "Instagram download (All post types)",
     "method": "GET",
     "path": "/api/ig",
     "folder": "Downloader",

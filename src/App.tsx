@@ -1311,15 +1311,15 @@ export default function App() {
                     </span>
                   </div>
                   <h1 className="font-display text-[#0A0A0A] tracking-tight">
-                    <span className="block text-[1.65rem] sm:text-[2.6rem] lg:text-[2.95rem] leading-[1.06]">
+                    <span className="block text-[1.75rem] sm:text-[2.7rem] lg:text-[3.05rem] leading-[1.06]">
                       GalaxyHub Tools &amp; API
                     </span>
-                    <span className="block mt-2 text-[1.25rem] sm:text-[1.85rem] lg:text-[2.1rem] leading-[1.16] text-balance">
-                      Menyediakan Kebutuhan Data Bot WhatsApp Kamu
+                    <span className="block mt-2 text-[1.15rem] sm:text-[1.6rem] lg:text-[1.8rem] leading-[1.2] text-[#D61F26] text-balance">
+                      Pusat API Cepat untuk Website &amp; Bot
                     </span>
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    Endpoint API Gratis Yang Siap Pakai Buat Project Website, bot Wa, Dan lain². Download, AI, Islami, Tools, Canvas Semua Sudah Ada
+                    Endpoint API Gratis Yang Siap Pakai Buat Project Website, bot Wa Dan Lain-lain. Download, AI, Islami, Tools, Canvas Semua Sudah Ada
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <motion.button

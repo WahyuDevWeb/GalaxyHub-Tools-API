@@ -1310,11 +1310,16 @@ export default function App() {
                       Halo, {sessionUser.name}
                     </span>
                   </div>
-                  <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.1rem] text-[#0A0A0A] leading-[1.08]">
-                    Markas {toolsCatalog.length} Endpoint REST API Terpadu.
+                  <h1 className="font-display text-[#0A0A0A] tracking-tight">
+                    <span className="block text-[1.65rem] sm:text-[2.6rem] lg:text-[2.95rem] leading-[1.06]">
+                      GalaxyHub Tools &amp; API
+                    </span>
+                    <span className="block mt-2 text-[1.25rem] sm:text-[1.85rem] lg:text-[2.1rem] leading-[1.16] text-balance">
+                      Menyediakan Kebutuhan Data Bot WhatsApp Kamu
+                    </span>
                   </h1>
                   <p className="text-sm sm:text-base text-[#35332E] leading-relaxed max-w-2xl font-medium">
-                    Akses seluruh <strong>{toolsCatalog.length} endpoint aktif</strong> ({categoriesList.length - 1} kategori) siap uji dan pasang ke bot Anda dalam satu tema Manga penuh.
+                    Endpoint API Gratis Yang Siap Pakai Buat Project Website, bot Wa, Dan lain². Download, AI, Islami, Tools, Canvas Semua Sudah Ada
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <motion.button

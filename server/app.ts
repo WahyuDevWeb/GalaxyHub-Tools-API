@@ -16,6 +16,7 @@ import {
   deleteDbNotificationById,
   deleteDbUserByEmail,
   getAppSetting,
+  getDbUserByEmail,
   insertDbChatMessage,
   insertDbNotification,
   listDbChatMessages,
@@ -109,14 +110,26 @@ interface AppNotification {
 }
 
 interface OtpRecord {
+  jti: string;
   email: string;
-  purpose: 'register' | 'reset';
+  purpose: 'register' | 'reset' | 'google-register';
   codeHash: string;
+  otpToken: string;
+  deliveryMode: 'email' | 'visual';
+  visualChallengeImage?: string;
   expiresAt: number;
   attempts: number;
   lastSentAt: number;
   sendCountHour: number;
   windowStart: number;
+}
+
+interface OtpChallengePayload {
+  jti: string;
+  email: string;
+  purpose: 'register' | 'reset' | 'google-register';
+  codeHash: string;
+  exp: number;
 }
 
 interface VerifiedSession {
@@ -190,7 +203,10 @@ const accountsByEmail = new Map<string, StoredAccount>();
 const apiKeysToEmail = new Map<string, string>();
 const revokedApiKeys = new Set<string>();
 const otpByEmail = new Map<string, OtpRecord>();
+const otpAttemptsByJti = new Map<string, number>();
+const consumedOtpJtis = new Map<string, number>();
 const ipSendRate = new Map<string, { count: number; windowStart: number }>();
+const ipVerifyRate = new Map<string, { count: number; windowStart: number }>();
 const responseCache = new Map<string, { data: unknown; expiresAt: number }>();
 const firebaseTokenCache = new Map<
   string,
@@ -1099,11 +1115,140 @@ function verifySignedApiKey(apiKey: string): string | null {
   }
 }
 
-function hashOtp(email: string, code: string): string {
+function hashOtp(email: string, code: string, jti = ''): string {
   return crypto
     .createHmac('sha256', getSigningSecret())
-    .update(`otp:${email.toLowerCase()}:${code}`)
+    .update(`otp:${email.toLowerCase()}:${jti}:${code}`)
     .digest('hex');
+}
+
+function signOtpChallengeToken(payload: OtpChallengePayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`otp-challenge:${encoded}`)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyOtpChallengeToken(token: string): OtpChallengePayload | null {
+  try {
+    const dot = token.indexOf('.');
+    if (dot === -1) return null;
+    const encoded = token.slice(0, dot);
+    const sig = token.slice(dot + 1);
+    if (!encoded || !sig) return null;
+    const expectedSig = crypto
+      .createHmac('sha256', getSigningSecret())
+      .update(`otp-challenge:${encoded}`)
+      .digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as OtpChallengePayload;
+    if (
+      !parsed ||
+      typeof parsed.jti !== 'string' ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.purpose !== 'string' ||
+      typeof parsed.codeHash !== 'string' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+// Render 6-digit anti-bot visual OTP using randomized vector <path> strokes (NEVER embeds plaintext <text> digits)
+function generateVisualOtpSvgDataUri(code: string): string {
+  const strokesByDigit: Record<string, number[][][]> = {
+    '0': [[[2, 1], [8, 1], [9.5, 3], [9.5, 13], [8, 15], [2, 15], [0.5, 13], [0.5, 3], [2, 1]]],
+    '1': [
+      [[2.5, 3.5], [5.5, 1], [5.5, 15]],
+      [[2, 15], [9, 15]],
+    ],
+    '2': [[[1, 3.5], [3, 1], [7.5, 1], [9.5, 3], [9.5, 6.5], [1, 15], [9.5, 15]]],
+    '3': [
+      [[1.5, 2.5], [3.5, 1], [7.5, 1], [9.5, 3], [8.5, 6.5], [4.5, 7.5]],
+      [[4.5, 7.5], [9, 8.5], [9.5, 13], [7.5, 15], [3, 15], [1, 13]],
+    ],
+    '4': [
+      [[7.5, 15], [7.5, 1], [0.5, 10.5], [9.5, 10.5]],
+    ],
+    '5': [[[9, 1], [2, 1], [1.5, 7], [7.5, 7], [9.5, 9], [9.5, 13], [7.5, 15], [2.5, 15], [1, 13.5]]],
+    '6': [[[8.5, 1.5], [3, 1], [1, 3], [1, 13.5], [3, 15], [7.5, 15], [9.5, 13], [9.5, 9], [7.5, 7.5], [1, 7.5]]],
+    '7': [[[1, 1], [9.5, 1], [3.5, 15]]],
+    '8': [
+      [[3, 7.5], [1, 6], [1, 2.5], [3, 1], [7.5, 1], [9.5, 2.5], [9.5, 6], [7.5, 7.5], [3, 7.5]],
+      [[3, 7.5], [1, 9], [1, 13.5], [3, 15], [7.5, 15], [9.5, 13.5], [9.5, 9], [7.5, 7.5]],
+    ],
+    '9': [[[9, 8.5], [2.5, 8.5], [1, 7], [1, 2.5], [3, 1], [7.5, 1], [9.5, 2.5], [9.5, 13], [7.5, 15], [2, 15]]],
+  };
+
+  const randFloat = (min: number, max: number): number =>
+    min + (crypto.randomInt(0, 1000) / 1000) * (max - min);
+
+  const width = 300;
+  const height = 88;
+  const paths: string[] = [];
+
+  // Background screentone dots and decoy curves
+  for (let i = 0; i < 6; i += 1) {
+    const x1 = randFloat(0, 60).toFixed(1);
+    const y1 = randFloat(8, height - 8).toFixed(1);
+    const cx = randFloat(90, 210).toFixed(1);
+    const cy = randFloat(4, height - 4).toFixed(1);
+    const x2 = randFloat(width - 60, width).toFixed(1);
+    const y2 = randFloat(8, height - 8).toFixed(1);
+    const strokeCol = i % 2 === 0 ? '#0A0A0A' : '#D61F26';
+    const op = randFloat(0.14, 0.28).toFixed(2);
+    paths.push(
+      `<path d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${strokeCol}" stroke-width="1.3" stroke-opacity="${op}" />`
+    );
+  }
+  for (let i = 0; i < 24; i += 1) {
+    const dx = randFloat(8, width - 8).toFixed(1);
+    const dy = randFloat(8, height - 8).toFixed(1);
+    const r = randFloat(1, 2.2).toFixed(1);
+    paths.push(`<circle cx="${dx}" cy="${dy}" r="${r}" fill="#0A0A0A" fill-opacity="0.18" />`);
+  }
+
+  // Render the 6 digits as jittered vector stroke paths
+  const digits = code.slice(0, 6).split('');
+  digits.forEach((ch, idx) => {
+    const polylines = strokesByDigit[ch] || strokesByDigit['0'];
+    const baseX = 24 + idx * 44 + randFloat(-2.5, 2.5);
+    const baseY = 20 + randFloat(-4, 4);
+    const scaleX = 2.65;
+    const scaleY = 3.05;
+    const angle = randFloat(-10, 10).toFixed(1);
+    const cx = (baseX + 5 * scaleX).toFixed(1);
+    const cy = (baseY + 8 * scaleY).toFixed(1);
+    const color = idx % 2 === 1 && crypto.randomInt(0, 3) === 0 ? '#D61F26' : '#0A0A0A';
+    const strokeW = randFloat(3.8, 4.5).toFixed(2);
+
+    const dJoined = polylines
+      .map((pts) =>
+        pts
+          .map(([px, py], pIdx) => {
+            const jx = (baseX + (px + randFloat(-0.35, 0.35)) * scaleX).toFixed(1);
+            const jy = (baseY + (py + randFloat(-0.35, 0.35)) * scaleY).toFixed(1);
+            return `${pIdx === 0 ? 'M' : 'L'} ${jx} ${jy}`;
+          })
+          .join(' ')
+      )
+      .join(' ');
+
+    paths.push(
+      `<g transform="rotate(${angle} ${cx} ${cy})"><path d="${dJoined}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" /></g>`
+    );
+  });
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#FAF8F3" stroke="#0A0A0A" stroke-width="4" />${paths.join('')}</svg>`;
+  return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf-8').toString('base64')}`;
 }
 
 function timingSafeHexEqual(a: string, b: string): boolean {
@@ -1613,11 +1758,22 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
       if (isJwtFormat(bearerToken)) {
         const fbUser = await verifyFirebaseIdToken(bearerToken);
         if (fbUser && fbUser.emailVerified) {
-          const acc = getOrCreateAccount(fbUser.email, fbUser.name, 'google');
-          markUserOnline(acc.email);
-          req.authedUser = publicAccount(acc);
-          next();
-          return;
+          const fbEmail = fbUser.email.toLowerCase();
+          let acc =
+            accountsByEmail.get(fbEmail) || hydrateAccountFromVault(req, fbEmail);
+          if (!acc && isSqlConfigured()) {
+            const dbRow = await getDbUserByEmail(fbEmail).catch(() => null);
+            if (dbRow && dbRow.emailVerified) {
+              acc = getOrCreateAccount(fbEmail, dbRow.name || fbUser.name, 'google');
+            }
+          }
+          if (acc && acc.emailVerified) {
+            markUserOnline(acc.email);
+            req.authedUser = publicAccount(acc);
+            next();
+            return;
+          }
+          // Block unverified direct-API Firebase logins until OTP registration completes via /api/auth/google
         }
       }
     }
@@ -1702,14 +1858,348 @@ export function createApp() {
     });
   });
 
-  // Step 1: Send real 6-digit email OTP verification code (with strict anti-spam & duplicate-account guard)
+  // Helper: find existing verified account across in-memory cache, vault cookie, and PostgreSQL
+  async function findExistingAccount(req: Request, email: string): Promise<StoredAccount | undefined> {
+    const normalized = email.trim().toLowerCase();
+    const cached = accountsByEmail.get(normalized) || hydrateAccountFromVault(req, normalized);
+    if (cached) return cached;
+    if (isSqlConfigured()) {
+      const dbRow = await getDbUserByEmail(normalized).catch(() => null);
+      if (dbRow) {
+        const admin = isAdminEmail(normalized);
+        const restored: StoredAccount = {
+          id: dbRow.userId,
+          email: normalized,
+          name: dbRow.name || normalized.split('@')[0],
+          provider: dbRow.provider === 'google' ? 'google' : 'email-otp',
+          emailVerified: Boolean(dbRow.emailVerified),
+          role: admin ? 'admin' : 'user',
+          isAdmin: admin,
+          apiKey: dbRow.apiKey || generateApiKey(normalized),
+          nexaApiKey: '',
+          channelJoined: admin ? true : Boolean(dbRow.channelJoined),
+          limitBalance: admin ? 999999 : globalConfig.defaultSignupLimit,
+          totalLimitUsed: 0,
+          createdAt: dbRow.createdAt ? new Date(dbRow.createdAt).toISOString() : new Date().toISOString(),
+          totalRequests: Number(dbRow.totalRequests || 0),
+          passwordHash: dbRow.passwordHash || undefined,
+          lastSeenAt: Number(dbRow.lastSeenAt || 0),
+        };
+        accountsByEmail.set(normalized, restored);
+        if (restored.apiKey && !revokedApiKeys.has(restored.apiKey)) {
+          apiKeysToEmail.set(restored.apiKey, normalized);
+        }
+        return restored;
+      }
+    }
+    return undefined;
+  }
+
+  function pruneOtpCaches(now: number): void {
+    for (const [jti, exp] of consumedOtpJtis.entries()) {
+      if (now > exp) {
+        consumedOtpJtis.delete(jti);
+        otpAttemptsByJti.delete(jti);
+      }
+    }
+  }
+
+  async function issueOtpChallenge(
+    req: Request,
+    normalizedEmail: string,
+    otpPurpose: 'register' | 'reset' | 'google-register',
+    displayName?: string,
+    allowReuseWithinCooldown = false
+  ): Promise<
+    | {
+        ok: true;
+        deliveryMode: 'email' | 'visual';
+        visualChallengeImage?: string;
+        otpToken: string;
+        message: string;
+        expiresInSeconds: number;
+        cooldownSeconds: number;
+      }
+    | { ok: false; status: number; error: string; code?: string }
+  > {
+    const now = Date.now();
+    const hourMs = 60 * 60 * 1000;
+    pruneOtpCaches(now);
+
+    const prev = otpByEmail.get(normalizedEmail);
+    if (prev) {
+      const waitSec = Math.ceil((60_000 - (now - prev.lastSentAt)) / 1000);
+      if (waitSec > 0) {
+        if (
+          allowReuseWithinCooldown &&
+          prev.purpose === otpPurpose &&
+          now < prev.expiresAt &&
+          !consumedOtpJtis.has(prev.jti)
+        ) {
+          return {
+            ok: true,
+            deliveryMode: prev.deliveryMode,
+            visualChallengeImage: prev.visualChallengeImage,
+            otpToken: prev.otpToken,
+            expiresInSeconds: Math.max(30, Math.ceil((prev.expiresAt - now) / 1000)),
+            cooldownSeconds: waitSec,
+            message:
+              prev.deliveryMode === 'email'
+                ? `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`
+                : 'Masukkan 6 digit kode verifikasi anti-bot yang tersedia untuk menyelesaikan pendaftaran.',
+          };
+        }
+        return { ok: false, status: 429, error: `Tunggu ${waitSec} detik sebelum mengirim ulang kode.` };
+      }
+      if (now - prev.windowStart < hourMs && prev.sendCountHour >= 6) {
+        return {
+          ok: false,
+          status: 429,
+          error: 'Batas maksimal permintaan kode per jam tercapai demi keamanan akun. Silakan tunggu beberapa saat.',
+        };
+      }
+    }
+
+    const clientIp = req.ip || 'unknown';
+    const ipRec = ipSendRate.get(clientIp);
+    if (ipRec && now - ipRec.windowStart < hourMs && ipRec.count >= 20) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Terlalu banyak permintaan kode dari jaringan ini. Coba lagi nanti.',
+      };
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const jti = crypto.randomBytes(10).toString('hex');
+    const exp = now + 10 * 60 * 1000;
+    const codeHash = hashOtp(normalizedEmail, code, jti);
+    const otpToken = signOtpChallengeToken({
+      jti,
+      email: normalizedEmail,
+      purpose: otpPurpose,
+      codeHash,
+      exp,
+    });
+
+    const provider = getEmailProvider();
+    let deliveryMode: 'email' | 'visual' = 'email';
+    let visualChallengeImage: string | undefined;
+
+    if (provider === 'resend') {
+      try {
+        await sendVerificationEmail(
+          normalizedEmail,
+          code,
+          displayName,
+          otpPurpose === 'reset' ? 'reset' : 'register'
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        // For reset password, never fall back to on-screen visual OTP
+        if (otpPurpose === 'reset') {
+          return {
+            ok: false,
+            status: 502,
+            error: msg || 'Gagal mengirim email reset password.',
+          };
+        }
+        // If Resend rejects unverified domain / sandbox recipient, use anti-bot Visual OTP challenge
+        deliveryMode = 'visual';
+        visualChallengeImage = generateVisualOtpSvgDataUri(code);
+      }
+    } else {
+      if (otpPurpose === 'reset') {
+        return {
+          ok: false,
+          status: 503,
+          code: 'EMAIL_NOT_CONFIGURED',
+          error:
+            'Server email OTP belum dikonfigurasi untuk reset password. Hubungi Admin atau gunakan Login Google.',
+        };
+      }
+      deliveryMode = 'visual';
+      visualChallengeImage = generateVisualOtpSvgDataUri(code);
+    }
+
+    otpByEmail.set(normalizedEmail, {
+      jti,
+      email: normalizedEmail,
+      purpose: otpPurpose,
+      codeHash,
+      otpToken,
+      deliveryMode,
+      visualChallengeImage,
+      expiresAt: exp,
+      attempts: 0,
+      lastSentAt: now,
+      sendCountHour: prev && now - prev.windowStart < hourMs ? prev.sendCountHour + 1 : 1,
+      windowStart: prev && now - prev.windowStart < hourMs ? prev.windowStart : now,
+    });
+
+    ipSendRate.set(clientIp, {
+      count: ipRec && now - ipRec.windowStart < hourMs ? ipRec.count + 1 : 1,
+      windowStart: ipRec && now - ipRec.windowStart < hourMs ? ipRec.windowStart : now,
+    });
+
+    return {
+      ok: true,
+      deliveryMode,
+      visualChallengeImage,
+      otpToken,
+      expiresInSeconds: 600,
+      cooldownSeconds: 60,
+      message:
+        deliveryMode === 'email'
+          ? `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`
+          : 'Masukkan 6 digit kode verifikasi anti-bot yang tampil di layar untuk memastikan Anda bukan bot.',
+    };
+  }
+
+  function verifyOtpChallenge(params: {
+    req: Request;
+    email: string;
+    code: string;
+    otpToken?: string;
+    expectedPurpose: 'register' | 'reset' | 'google-register';
+  }): { ok: true } | { ok: false; status: number; error: string } {
+    const now = Date.now();
+    pruneOtpCaches(now);
+
+    const clientIp = params.req.ip || 'unknown';
+    const verifyWindowMs = 15 * 60 * 1000;
+    const ipRec = ipVerifyRate.get(clientIp);
+    if (ipRec && now - ipRec.windowStart < verifyWindowMs && ipRec.count >= 25) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Terlalu banyak percobaan verifikasi dari jaringan ini. Tunggu beberapa menit.',
+      };
+    }
+
+    const cleanCode = params.code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return { ok: false, status: 400, error: 'Kode verifikasi harus berupa 6 digit angka.' };
+    }
+
+    const normalizedEmail = params.email.trim().toLowerCase();
+    const rawToken = typeof params.otpToken === 'string' ? params.otpToken.trim() : '';
+
+    if (rawToken) {
+      const payload = verifyOtpChallengeToken(rawToken);
+      if (!payload || payload.email !== normalizedEmail || payload.purpose !== params.expectedPurpose) {
+        return { ok: false, status: 400, error: 'Token kode verifikasi tidak valid. Silakan kirim ulang kode baru.' };
+      }
+      if (now > payload.exp) {
+        otpByEmail.delete(normalizedEmail);
+        return { ok: false, status: 400, error: 'Kode verifikasi sudah kedaluwarsa. Silakan kirim ulang kode baru.' };
+      }
+      if (consumedOtpJtis.has(payload.jti)) {
+        return { ok: false, status: 400, error: 'Kode verifikasi sudah pernah digunakan. Silakan minta kode baru.' };
+      }
+      const attempts = otpAttemptsByJti.get(payload.jti) || 0;
+      if (attempts >= 5) {
+        return { ok: false, status: 429, error: 'Terlalu banyak percobaan salah. Silakan kirim ulang kode baru.' };
+      }
+
+      const candidateHash = hashOtp(normalizedEmail, cleanCode, payload.jti);
+      if (!timingSafeHexEqual(candidateHash, payload.codeHash)) {
+        const nextAttempts = attempts + 1;
+        otpAttemptsByJti.set(payload.jti, nextAttempts);
+        ipVerifyRate.set(clientIp, {
+          count: ipRec && now - ipRec.windowStart < verifyWindowMs ? ipRec.count + 1 : 1,
+          windowStart: ipRec && now - ipRec.windowStart < verifyWindowMs ? ipRec.windowStart : now,
+        });
+        return {
+          ok: false,
+          status: 400,
+          error: `Kode verifikasi salah. Sisa percobaan: ${Math.max(0, 5 - nextAttempts)}.`,
+        };
+      }
+
+      consumedOtpJtis.set(payload.jti, payload.exp);
+      otpAttemptsByJti.delete(payload.jti);
+      otpByEmail.delete(normalizedEmail);
+      return { ok: true };
+    }
+
+    // Legacy single-instance memory fallback
+    const record = otpByEmail.get(normalizedEmail);
+    if (!record || record.purpose !== params.expectedPurpose) {
+      return { ok: false, status: 400, error: 'Kode belum diminta atau sudah kedaluwarsa. Kirim ulang kode baru.' };
+    }
+    if (now > record.expiresAt) {
+      otpByEmail.delete(normalizedEmail);
+      return { ok: false, status: 400, error: 'Kode verifikasi sudah kedaluwarsa. Silakan kirim ulang kode baru.' };
+    }
+    if (record.attempts >= 5) {
+      otpByEmail.delete(normalizedEmail);
+      return { ok: false, status: 429, error: 'Terlalu banyak percobaan salah. Silakan kirim ulang kode baru.' };
+    }
+    const candidateHash = hashOtp(normalizedEmail, cleanCode, record.jti);
+    if (!timingSafeHexEqual(candidateHash, record.codeHash)) {
+      record.attempts += 1;
+      return {
+        ok: false,
+        status: 400,
+        error: `Kode verifikasi salah. Sisa percobaan: ${Math.max(0, 5 - record.attempts)}.`,
+      };
+    }
+    otpByEmail.delete(normalizedEmail);
+    return { ok: true };
+  }
+
+  // Step 1: Send/Issue mandatory 6-digit OTP verification code (email or anti-bot visual fallback)
   app.post('/api/auth/send-otp', async (req: Request, res: Response) => {
     try {
-      const { email, name, website, purpose } = req.body || {};
-      const otpPurpose: 'register' | 'reset' = purpose === 'reset' ? 'reset' : 'register';
+      const { email, name, website, purpose, idToken } = req.body || {};
+      const otpPurpose: 'register' | 'reset' | 'google-register' =
+        purpose === 'reset'
+          ? 'reset'
+          : purpose === 'google-register'
+          ? 'google-register'
+          : 'register';
 
       if (typeof website === 'string' && website.trim().length > 0) {
         res.status(400).json({ error: 'Permintaan ditolak.' });
+        return;
+      }
+
+      if (otpPurpose === 'google-register') {
+        const rawToken = typeof idToken === 'string' ? idToken.trim() : '';
+        if (!rawToken || !isJwtFormat(rawToken)) {
+          res.status(400).json({ error: 'Sesi Google tidak valid. Silakan klik ulang tombol Google.' });
+          return;
+        }
+        const fbUser = await verifyFirebaseIdToken(rawToken);
+        if (!fbUser || !fbUser.email || !fbUser.emailVerified) {
+          res.status(401).json({ error: 'Verifikasi akun Google gagal atau kedaluwarsa. Silakan ulangi login Google.' });
+          return;
+        }
+        const existingGoogle = await findExistingAccount(req, fbUser.email);
+        if (existingGoogle) {
+          res.status(409).json({
+            code: 'ACCOUNT_EXISTS',
+            error: 'Akun Google ini sudah terdaftar. Silakan langsung masuk.',
+          });
+          return;
+        }
+        const challenge = await issueOtpChallenge(req, fbUser.email.toLowerCase(), 'google-register', fbUser.name);
+        if (!challenge.ok) {
+          res.status(challenge.status).json({ error: challenge.error, code: challenge.code });
+          return;
+        }
+        res.json({
+          ok: true,
+          purpose: 'google-register',
+          email: fbUser.email.toLowerCase(),
+          deliveryMode: challenge.deliveryMode,
+          visualChallengeImage: challenge.visualChallengeImage,
+          otpToken: challenge.otpToken,
+          message: challenge.message,
+          expiresInSeconds: challenge.expiresInSeconds,
+          cooldownSeconds: challenge.cooldownSeconds,
+        });
         return;
       }
 
@@ -1719,14 +2209,24 @@ export function createApp() {
       }
 
       const normalizedEmail = email.trim().toLowerCase();
-      const existingAcc = accountsByEmail.get(normalizedEmail) || hydrateAccountFromVault(req, normalizedEmail);
+      if (otpPurpose === 'register' && isAdminEmail(normalizedEmail)) {
+        res.status(403).json({
+          code: 'ADMIN_EMAIL_RESERVED',
+          error:
+            'Email ini adalah email Admin/Pemilik. Silakan masuk lewat Login Khusus Admin atau Google.',
+        });
+        return;
+      }
 
-      // Block spam re-registration when account already exists!
-      if (otpPurpose === 'register' && existingAcc && existingAcc.passwordHash) {
+      const existingAcc = await findExistingAccount(req, normalizedEmail);
+
+      // Block duplicate re-registration when account already exists!
+      if (otpPurpose === 'register' && existingAcc) {
         res.status(409).json({
           code: 'ACCOUNT_EXISTS',
-          error:
-            'Email ini sudah terdaftar dan data akun Anda aman. Silakan langsung masuk di halaman Login dengan email dan password Anda (tanpa perlu daftar ulang).',
+          error: existingAcc.passwordHash
+            ? 'Email ini sudah terdaftar dan data akun Anda aman. Silakan langsung masuk di halaman Login.'
+            : 'Email ini sudah terdaftar lewat Google. Silakan gunakan tombol Lanjutkan dengan Google.',
         });
         return;
       }
@@ -1739,85 +2239,39 @@ export function createApp() {
         return;
       }
 
-      const provider = getEmailProvider();
-      if (provider === 'none') {
-        res.status(503).json({
-          code: 'EMAIL_NOT_CONFIGURED',
-          error:
-            'Server email OTP belum dikonfigurasi. Gunakan tombol Masuk dengan Google agar akun tersimpan permanen di Cloud, atau isi RESEND_API_KEY di Environment Variables.',
-        });
-        return;
-      }
-
-      const clientIp = req.ip || 'unknown';
-      const now = Date.now();
-      const hourMs = 60 * 60 * 1000;
-
-      // Strict IP rate limit: max 15 OTP sends/hour
-      const ipRec = ipSendRate.get(clientIp);
-      if (ipRec && now - ipRec.windowStart < hourMs && ipRec.count >= 15) {
-        res.status(429).json({ error: 'Terlalu banyak permintaan kode dari jaringan ini. Coba lagi nanti.' });
-        return;
-      }
-
-      // Per-email cooldown (60s) & hourly cap (4/hour) to prevent email spam
-      const prev = otpByEmail.get(normalizedEmail);
-      if (prev) {
-        const waitSec = Math.ceil((60_000 - (now - prev.lastSentAt)) / 1000);
-        if (waitSec > 0) {
-          res.status(429).json({ error: `Tunggu ${waitSec} detik sebelum mengirim ulang kode.` });
-          return;
-        }
-        if (now - prev.windowStart < hourMs && prev.sendCountHour >= 4) {
-          res.status(429).json({
-            error: 'Batas maksimal 4 kode per jam tercapai demi keamanan akun. Silakan tunggu beberapa saat.',
-          });
-          return;
-        }
-      }
-
-      const code = String(crypto.randomInt(100000, 1000000));
-      await sendVerificationEmail(
+      const challenge = await issueOtpChallenge(
+        req,
         normalizedEmail,
-        code,
-        typeof name === 'string' ? name : existingAcc?.name,
-        otpPurpose
+        otpPurpose,
+        typeof name === 'string' ? name : existingAcc?.name
       );
-
-      otpByEmail.set(normalizedEmail, {
-        email: normalizedEmail,
-        purpose: otpPurpose,
-        codeHash: hashOtp(normalizedEmail, code),
-        expiresAt: now + 10 * 60 * 1000,
-        attempts: 0,
-        lastSentAt: now,
-        sendCountHour: prev && now - prev.windowStart < hourMs ? prev.sendCountHour + 1 : 1,
-        windowStart: prev && now - prev.windowStart < hourMs ? prev.windowStart : now,
-      });
-
-      ipSendRate.set(clientIp, {
-        count: ipRec && now - ipRec.windowStart < hourMs ? ipRec.count + 1 : 1,
-        windowStart: ipRec && now - ipRec.windowStart < hourMs ? ipRec.windowStart : now,
-      });
+      if (!challenge.ok) {
+        res.status(challenge.status).json({ error: challenge.error, code: challenge.code });
+        return;
+      }
 
       res.json({
         ok: true,
         purpose: otpPurpose,
-        message: `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`,
-        expiresInSeconds: 600,
-        cooldownSeconds: 60,
+        deliveryMode: challenge.deliveryMode,
+        visualChallengeImage: challenge.visualChallengeImage,
+        otpToken: challenge.otpToken,
+        message: challenge.message,
+        expiresInSeconds: challenge.expiresInSeconds,
+        cooldownSeconds: challenge.cooldownSeconds,
       });
     } catch (err) {
       res.status(502).json({
-        error: err instanceof Error ? err.message : 'Gagal mengirim email verifikasi.',
+        error: err instanceof Error ? err.message : 'Gagal menyiapkan kode verifikasi.',
       });
     }
   });
 
-  // Step 2: Verify 6-digit email OTP code, require password (>=6 chars), and persist account permanently
+  // Step 2: Verify 6-digit OTP code, require password (>=6 chars), and persist account permanently
   app.post('/api/auth/verify-otp', async (req: Request, res: Response) => {
     try {
-      const { email, code, name, password, website } = req.body || {};
+      const { email, code, otpToken, name, password, website, purpose } = req.body || {};
+      const expectedPurpose: 'register' | 'reset' = purpose === 'reset' ? 'reset' : 'register';
       if (typeof website === 'string' && website.trim().length > 0) {
         res.status(400).json({ error: 'Permintaan ditolak.' });
         return;
@@ -1832,41 +2286,48 @@ export function createApp() {
       }
       if (typeof password !== 'string' || password.length < 6) {
         res.status(400).json({
-          error: 'Password wajib diisi minimal 6 karakter agar Anda bisa login kembali tanpa minta kode email lagi.',
+          error: 'Password wajib diisi minimal 6 karakter agar Anda bisa login kembali tanpa minta kode lagi.',
         });
         return;
       }
 
       const normalizedEmail = email.trim().toLowerCase();
-      const record = otpByEmail.get(normalizedEmail);
-      if (!record) {
-        res.status(400).json({ error: 'Kode belum diminta atau sudah kedaluwarsa. Kirim ulang kode baru.' });
-        return;
-      }
-      if (Date.now() > record.expiresAt) {
-        otpByEmail.delete(normalizedEmail);
-        res.status(400).json({ error: 'Kode verifikasi sudah kedaluwarsa. Silakan kirim ulang kode baru.' });
-        return;
-      }
-      if (record.attempts >= 5) {
-        otpByEmail.delete(normalizedEmail);
-        res.status(429).json({ error: 'Terlalu banyak percobaan salah. Silakan kirim ulang kode baru.' });
-        return;
-      }
-
-      const candidateHash = hashOtp(normalizedEmail, code.trim());
-      if (!timingSafeHexEqual(candidateHash, record.codeHash)) {
-        record.attempts += 1;
-        res.status(400).json({
-          error: `Kode verifikasi salah. Sisa percobaan: ${Math.max(0, 5 - record.attempts)}.`,
+      if (expectedPurpose === 'register' && isAdminEmail(normalizedEmail)) {
+        res.status(403).json({
+          error: 'Email ini adalah email Admin/Pemilik. Gunakan Login Khusus Admin.',
         });
         return;
       }
 
-      otpByEmail.delete(normalizedEmail);
+      const existingAcc = await findExistingAccount(req, normalizedEmail);
+      if (expectedPurpose === 'register' && existingAcc) {
+        res.status(409).json({
+          code: 'ACCOUNT_EXISTS',
+          error: 'Email ini sudah terdaftar. Silakan masuk melalui halaman Login.',
+        });
+        return;
+      }
+      if (expectedPurpose === 'reset' && !existingAcc) {
+        res.status(404).json({
+          error: 'Akun tidak ditemukan.',
+        });
+        return;
+      }
+
+      const check = verifyOtpChallenge({
+        req,
+        email: normalizedEmail,
+        code,
+        otpToken: typeof otpToken === 'string' ? otpToken : undefined,
+        expectedPurpose,
+      });
+      if (!check.ok) {
+        res.status(check.status).json({ error: check.error });
+        return;
+      }
 
       const account =
-        hydrateAccountFromVault(req, normalizedEmail) ||
+        existingAcc ||
         getOrCreateAccount(
           normalizedEmail,
           typeof name === 'string' && name.trim() ? name.trim() : normalizedEmail.split('@')[0],
@@ -1875,6 +2336,7 @@ export function createApp() {
         );
 
       account.passwordHash = hashPassword(password);
+      account.emailVerified = true;
       flushStoreSync();
       await upsertDbUser({
         id: account.id,
@@ -1896,7 +2358,7 @@ export function createApp() {
         userId: account.id,
         email: account.email,
         name: account.name,
-        provider: 'email-otp',
+        provider: account.provider,
         emailVerified: true,
         expiresAt: Date.now() + SESSION_MAX_AGE_SEC * 1000,
       };
@@ -1979,13 +2441,13 @@ export function createApp() {
     }
   });
 
-  // Direct email + password registration (works immediately without requiring Resend/SMTP OTP)
+  // Registration endpoint: STRICTLY requires verified 6-digit OTP challenge (no unverified direct signup)
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     if (!isSafeCookieMutation(req)) {
       res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
       return;
     }
-    const { email, name, password, website } = req.body || {};
+    const { email, name, password, code, otpToken, website } = req.body || {};
 
     if (typeof website === 'string' && website.trim().length > 0) {
       res.status(400).json({ error: 'Permintaan ditolak.' });
@@ -1999,6 +2461,13 @@ export function createApp() {
       res.status(400).json({ error: 'Password minimal 6 karakter.' });
       return;
     }
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim()) || typeof otpToken !== 'string' || !otpToken.trim()) {
+      res.status(403).json({
+        code: 'OTP_REQUIRED',
+        error: 'Pendaftaran wajib menggunakan verifikasi kode OTP 6 digit terlebih dahulu.',
+      });
+      return;
+    }
 
     const normalizedEmail = email.trim().toLowerCase();
     if (isAdminEmail(normalizedEmail)) {
@@ -2010,7 +2479,7 @@ export function createApp() {
       return;
     }
 
-    const existing = accountsByEmail.get(normalizedEmail) || hydrateAccountFromVault(req, normalizedEmail);
+    const existing = await findExistingAccount(req, normalizedEmail);
     if (existing) {
       if (existing.passwordHash) {
         res.status(409).json({
@@ -2023,6 +2492,18 @@ export function createApp() {
         code: 'ACCOUNT_EXISTS_GOOGLE',
         error: 'Email ini sudah terdaftar lewat Google. Silakan gunakan tombol Lanjutkan dengan Google.',
       });
+      return;
+    }
+
+    const otpCheck = verifyOtpChallenge({
+      req,
+      email: normalizedEmail,
+      code,
+      otpToken,
+      expectedPurpose: 'register',
+    });
+    if (!otpCheck.ok) {
+      res.status(otpCheck.status).json({ error: otpCheck.error });
       return;
     }
 
@@ -2100,7 +2581,7 @@ export function createApp() {
       }
     }
 
-    const account = accountsByEmail.get(normalizedEmail) || hydrateAccountFromVault(req, normalizedEmail);
+    const account = await findExistingAccount(req, normalizedEmail);
     if (!account) {
       res.status(404).json({
         code: 'ACCOUNT_NOT_FOUND',
@@ -2141,13 +2622,21 @@ export function createApp() {
     res.json({ ok: true, token, user: publicAccount(account) });
   });
 
-  // Google Sign-In / Sign-Up exchange: verifies Firebase ID token and issues signed HttpOnly session + Bearer token
+  // Google Sign-In / Sign-Up exchange: existing users sign in directly; ALL brand-new registrations require OTP verification
   app.post('/api/auth/google', async (req: Request, res: Response) => {
     if (!isSafeCookieMutation(req)) {
       res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
       return;
     }
     const rawToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    const otpCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const otpToken = typeof req.body?.otpToken === 'string' ? req.body.otpToken.trim() : '';
+    const website = typeof req.body?.website === 'string' ? req.body.website.trim() : '';
+
+    if (website.length > 0) {
+      res.status(400).json({ error: 'Permintaan ditolak.' });
+      return;
+    }
     if (!rawToken || !isJwtFormat(rawToken)) {
       res.status(400).json({ error: 'Token login Google tidak valid atau tidak ditemukan. Silakan coba lagi.' });
       return;
@@ -2167,8 +2656,61 @@ export function createApp() {
       return;
     }
 
-    hydrateAccountFromVault(req, fbUser.email);
-    const account = getOrCreateAccount(fbUser.email, fbUser.name, 'google', true);
+    const normalizedEmail = fbUser.email.toLowerCase();
+    const existingAccount = await findExistingAccount(req, normalizedEmail);
+
+    // Brand-new Google registrations MUST complete 6-digit OTP verification first (anti-bot guard)
+    if (!existingAccount) {
+      if (!otpCode || !otpToken) {
+        const challenge = await issueOtpChallenge(req, normalizedEmail, 'google-register', fbUser.name, true);
+        if (!challenge.ok) {
+          res.status(challenge.status).json({
+            ok: false,
+            requiresOtp: true,
+            code: challenge.code || 'OTP_REQUIRED',
+            email: normalizedEmail,
+            name: fbUser.name,
+            error: challenge.error,
+          });
+          return;
+        }
+        res.status(202).json({
+          ok: false,
+          requiresOtp: true,
+          code: 'OTP_REQUIRED',
+          email: normalizedEmail,
+          name: fbUser.name,
+          deliveryMode: challenge.deliveryMode,
+          visualChallengeImage: challenge.visualChallengeImage,
+          otpToken: challenge.otpToken,
+          cooldownSeconds: challenge.cooldownSeconds,
+          expiresInSeconds: challenge.expiresInSeconds,
+          message: challenge.message,
+        });
+        return;
+      }
+
+      const otpCheck = verifyOtpChallenge({
+        req,
+        email: normalizedEmail,
+        code: otpCode,
+        otpToken,
+        expectedPurpose: 'google-register',
+      });
+      if (!otpCheck.ok) {
+        res.status(otpCheck.status).json({
+          ok: false,
+          requiresOtp: true,
+          code: 'OTP_INVALID',
+          email: normalizedEmail,
+          name: fbUser.name,
+          error: otpCheck.error,
+        });
+        return;
+      }
+    }
+
+    const account = existingAccount || getOrCreateAccount(normalizedEmail, fbUser.name, 'google', true);
     syncAccountToDb(account);
 
     const token = signSessionToken({

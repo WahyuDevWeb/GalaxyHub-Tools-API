@@ -43,7 +43,7 @@ import {
 import { type NexaEndpointDef } from './data/nexaEndpoints';
 import { ASSETS, DEVELOPER, SOCIAL_LINKS } from './data/developer';
 import { VideoBackground } from './components/VideoBackground';
-import { AuthGate, type AuthSessionUser } from './components/AuthGate';
+import { AuthGate, type AuthSessionUser, type PendingGoogleAuth } from './components/AuthGate';
 import { ChannelJoinGate } from './components/ChannelJoinGate';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { ToolRunnerModal } from './components/ToolRunnerModal';
@@ -157,6 +157,8 @@ export default function App() {
   const [firebaseToken, setFirebaseToken] = useState<string>('');
   const [otpToken, setOtpToken] = useState<string>(() => readStoredToken());
   const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(() => readStoredUser());
+  const [pendingGoogleAuth, setPendingGoogleAuth] = useState<PendingGoogleAuth | null>(null);
+  const googlePopupBusyRef = useRef(false);
   const [channelGateConfirmed, setChannelGateConfirmed] = useState<boolean>(() => {
     const stored = readStoredUser();
     return Boolean(stored && hasChannelGatePassedForSession(stored.email));
@@ -469,8 +471,19 @@ export default function App() {
           if (!active) return;
           setFirebaseToken(idToken);
 
-          let serverToken = '';
-          let serverUser: AuthSessionUser | null = null;
+          // When AuthGate popup login is running, let AuthGate handle /api/auth/google to avoid duplicate OTP calls
+          if (googlePopupBusyRef.current) {
+            const [favIds, history] = await Promise.all([
+              loadFavoriteToolIds(fbUser.uid).catch(() => []),
+              loadUserLogs(fbUser.uid).catch(() => []),
+            ]);
+            if (!active) return;
+            setFavorites(favIds);
+            setLogs(history);
+            if (active) setAuthReady(true);
+            return;
+          }
+
           const googleResp = await fetch('/api/auth/google', {
             method: 'POST',
             credentials: 'same-origin',
@@ -480,13 +493,47 @@ export default function App() {
             },
             body: JSON.stringify({ idToken }),
           });
-          if (googleResp.ok) {
-            const googleData = await googleResp.json();
-            if (googleData?.token) serverToken = String(googleData.token);
-            if (googleData?.user) serverUser = googleData.user as AuthSessionUser;
-          }
+          const googleData = await googleResp.json().catch(() => null);
 
           if (!active) return;
+
+          // New Google account: MUST verify 6-digit OTP in AuthGate before entering dashboard!
+          if (googleData?.requiresOtp) {
+            clearLocalSession();
+            setOtpToken('');
+            setSessionUser(null);
+            setPendingGoogleAuth({
+              idToken,
+              email: String(googleData.email || fbUser.email || ''),
+              name: String(googleData.name || fbUser.displayName || 'Developer'),
+              deliveryMode: googleData.deliveryMode === 'email' ? 'email' : 'visual',
+              visualChallengeImage:
+                typeof googleData.visualChallengeImage === 'string'
+                  ? googleData.visualChallengeImage
+                  : undefined,
+              otpToken: String(googleData.otpToken || ''),
+              cooldownSeconds: Number(googleData.cooldownSeconds || 60),
+              message:
+                typeof googleData.message === 'string'
+                  ? googleData.message
+                  : undefined,
+            });
+            setAuthReady(true);
+            return;
+          }
+
+          if (!googleResp.ok || !googleData?.ok || !googleData?.user || !googleData?.token) {
+            clearLocalSession();
+            setOtpToken('');
+            setSessionUser(null);
+            setAuthReady(true);
+            return;
+          }
+
+          setPendingGoogleAuth(null);
+          const serverToken = String(googleData.token);
+          const serverUser = googleData.user as AuthSessionUser;
+
           const serverKey = serverUser?.apiKey || `glx_${fbUser.uid.slice(0, 18)}`;
           const serverNexaKey = serverUser?.nexaApiKey || '';
           const serverChannelJoined = Boolean(serverUser?.channelJoined);
@@ -539,22 +586,10 @@ export default function App() {
           console.error('Auth sync error:', err);
           if (!active) return;
           const cached = readStoredUser();
-          if (cached && cached.email.toLowerCase() === (fbUser.email || '').toLowerCase()) {
+          if (cached && readStoredToken() && cached.email.toLowerCase() === (fbUser.email || '').toLowerCase()) {
             setSessionUser(cached);
           } else {
-            setSessionUser({
-              id: fbUser.uid,
-              email: fbUser.email || '',
-              name: fbUser.displayName || 'Developer',
-              provider: 'google',
-              emailVerified: true,
-              apiKey: `glx_${fbUser.uid.slice(0, 16)}`,
-              nexaApiKey: '',
-              channelJoined: false,
-              totalRequests: 0,
-              role: 'user',
-              isAdmin: false,
-            });
+            setSessionUser(null);
           }
         }
         if (active) setAuthReady(true);
@@ -857,12 +892,24 @@ export default function App() {
       isAdmin: Boolean(user.isAdmin),
       role: user.role === 'admin' ? 'admin' : 'user',
     };
+    setPendingGoogleAuth(null);
     clearChannelGateSession();
     setChannelGateConfirmed(false);
     setOtpToken(token);
     setSessionUser(normalized);
     persistSessionLocally(token, normalized);
     setView(normalized.isAdmin ? 'admin' : 'overview');
+  }, []);
+
+  const handleGooglePopupBusyChange = useCallback((busy: boolean) => {
+    googlePopupBusyRef.current = busy;
+  }, []);
+
+  const handleCancelPendingGoogle = useCallback(() => {
+    setPendingGoogleAuth(null);
+    setFirebaseUser(null);
+    setFirebaseToken('');
+    signOutFirebase().catch(() => {});
   }, []);
 
   // Logout ONLY clears session cookie & local UI state — account data is NEVER deleted!
@@ -1047,7 +1094,12 @@ export default function App() {
     return (
       <div className="relative min-h-screen">
         <VideoBackground />
-        <AuthGate onEmailAuthenticated={handleEmailAuthenticated} />
+        <AuthGate
+          onEmailAuthenticated={handleEmailAuthenticated}
+          pendingGoogleAuth={pendingGoogleAuth}
+          onGooglePopupBusyChange={handleGooglePopupBusyChange}
+          onCancelPendingGoogle={handleCancelPendingGoogle}
+        />
       </div>
     );
   }

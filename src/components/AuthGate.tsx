@@ -37,8 +37,23 @@ export interface AuthSessionUser {
   isAdmin?: boolean;
 }
 
+export interface PendingGoogleAuth {
+  idToken: string;
+  email: string;
+  name: string;
+  deliveryMode: 'email' | 'visual';
+  visualChallengeImage?: string;
+  otpToken: string;
+  cooldownSeconds: number;
+  message?: string;
+  isAdminLogin?: boolean;
+}
+
 interface AuthGateProps {
   onEmailAuthenticated: (token: string, user: AuthSessionUser) => void;
+  pendingGoogleAuth?: PendingGoogleAuth | null;
+  onGooglePopupBusyChange?: (busy: boolean) => void;
+  onCancelPendingGoogle?: () => void;
 }
 
 interface ServerStatus {
@@ -52,10 +67,18 @@ interface ServerStatus {
 
 type Screen = 'intro' | 'register' | 'login' | 'admin-login' | 'reset' | 'admin-claim';
 
-export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
+export function AuthGate({
+  onEmailAuthenticated,
+  pendingGoogleAuth = null,
+  onGooglePopupBusyChange,
+  onCancelPendingGoogle,
+}: AuthGateProps) {
   const [screen, setScreen] = useState<Screen>('intro');
-  const [registerMode, setRegisterMode] = useState<'password' | 'otp'>('password');
   const [otpStep, setOtpStep] = useState<'email' | 'code'>('email');
+  const [otpToken, setOtpToken] = useState('');
+  const [otpDeliveryMode, setOtpDeliveryMode] = useState<'email' | 'visual'>('email');
+  const [visualOtpImage, setVisualOtpImage] = useState('');
+  const [localGooglePending, setLocalGooglePending] = useState<PendingGoogleAuth | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -72,6 +95,20 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [artFailed, setArtFailed] = useState(false);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const activeGooglePending = localGooglePending || pendingGoogleAuth || null;
+
+  useEffect(() => {
+    if (pendingGoogleAuth) {
+      setOtpDigits(['', '', '', '', '', '']);
+      setError('');
+      setNotice(
+        pendingGoogleAuth.message ||
+          'Pendaftaran akun baru dengan Google wajib verifikasi kode OTP.'
+      );
+      setCooldown(pendingGoogleAuth.cooldownSeconds || 60);
+      window.setTimeout(() => otpRefs.current[0]?.focus(), 140);
+    }
+  }, [pendingGoogleAuth]);
 
   useEffect(() => {
     fetch('/api/auth/status')
@@ -111,65 +148,22 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     setGooglePopupBlocked(false);
     setAccountExistsHint(false);
     setShowPassword(false);
+    setLocalGooglePending(null);
+    if (pendingGoogleAuth) {
+      onCancelPendingGoogle?.();
+    }
     if (next === 'register' || next === 'reset') {
       setOtpStep('email');
+      setOtpToken('');
+      setVisualOtpImage('');
+      setOtpDeliveryMode('email');
       setOtpDigits(['', '', '', '', '', '']);
-      if (next === 'register') setRegisterMode('password');
     }
     if ((next === 'admin-claim' || next === 'admin-login') && serverStatus?.adminEmail) {
       setEmail(serverStatus.adminEmail);
     }
     setScreen(next);
     window.scrollTo({ top: 0, behavior: 'auto' });
-  };
-
-  const handleEmailRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setNotice('');
-    setAccountExistsHint(false);
-    if (!email.trim() || !email.includes('@')) {
-      setError('Masukkan alamat email yang valid.');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password minimal 6 karakter.');
-      return;
-    }
-    setLoading(true);
-    try {
-      const resp = await fetch('/api/auth/register', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
-        },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          password,
-          website: honeypot,
-        }),
-      });
-      const data = await safeReadJson(resp);
-      if (!data) {
-        setError(formatNonJsonError(resp));
-        return;
-      }
-      if (!resp.ok) {
-        if (data.code === 'ACCOUNT_EXISTS' || data.code === 'ADMIN_EMAIL_RESERVED') {
-          setAccountExistsHint(true);
-        }
-        setError(data.error || 'Gagal mendaftarkan akun.');
-        return;
-      }
-      onEmailAuthenticated(data.token, data.user);
-    } catch {
-      setError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
-    } finally {
-      setLoading(false);
-    }
   };
 
   const handleSendOtp = async (purpose: 'register' | 'reset', e?: React.FormEvent) => {
@@ -203,15 +197,21 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         return;
       }
       if (!resp.ok) {
-        if (data.code === 'ACCOUNT_EXISTS') {
+        if (data.code === 'ACCOUNT_EXISTS' || data.code === 'ADMIN_EMAIL_RESERVED') {
           setAccountExistsHint(true);
         }
-        setError(data.error || 'Gagal mengirim kode verifikasi email.');
+        setError(data.error || 'Gagal mengirim kode verifikasi.');
         return;
       }
+      setOtpToken(typeof data.otpToken === 'string' ? data.otpToken : '');
+      setOtpDeliveryMode(data.deliveryMode === 'visual' ? 'visual' : 'email');
+      setVisualOtpImage(
+        typeof data.visualChallengeImage === 'string' ? data.visualChallengeImage : ''
+      );
+      setOtpDigits(['', '', '', '', '', '']);
       setOtpStep('code');
       setCooldown(data.cooldownSeconds || 60);
-      setNotice(data.message || 'Kode verifikasi 6 digit telah dikirim ke email Anda.');
+      setNotice(data.message || 'Kode verifikasi 6 digit telah disiapkan.');
       window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
     } catch {
       setError('Tidak dapat terhubung ke server. Periksa koneksi Anda.');
@@ -225,12 +225,12 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     setError('');
     const code = otpDigits.join('');
     if (code.length !== 6) {
-      setError('Masukkan lengkap 6 digit kode verifikasi dari email.');
+      setError('Masukkan lengkap 6 digit kode verifikasi.');
       return;
     }
     if (password.length < 6) {
       setError(
-        'Password wajib diisi minimal 6 karakter agar Anda bisa login kembali tanpa minta kode email lagi.'
+        'Password wajib diisi minimal 6 karakter agar Anda bisa login kembali tanpa minta kode lagi.'
       );
       return;
     }
@@ -246,6 +246,8 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         body: JSON.stringify({
           email: email.trim(),
           code,
+          otpToken,
+          purpose: screen === 'reset' ? 'reset' : 'register',
           name: name.trim(),
           password,
           website: honeypot,
@@ -257,6 +259,9 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         return;
       }
       if (!resp.ok) {
+        if (data.code === 'ACCOUNT_EXISTS') {
+          setAccountExistsHint(true);
+        }
         setError(data.error || 'Kode verifikasi tidak valid.');
         return;
       }
@@ -354,6 +359,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
     setNotice('');
     setGooglePopupBlocked(false);
     setGoogleLoading(true);
+    onGooglePopupBusyChange?.(true);
     try {
       const fbUser = await signInWithGoogle();
       const idToken = await fbUser.getIdToken();
@@ -364,11 +370,39 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
           'Content-Type': 'application/json',
           'X-Requested-With': 'GalaxyHub',
         },
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify({ idToken, website: honeypot }),
       });
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
+        return;
+      }
+      if (data.requiresOtp) {
+        if (resp.status >= 400 && data.error) {
+          setError(data.error);
+          return;
+        }
+        setOtpDigits(['', '', '', '', '', '']);
+        setCooldown(Number(data.cooldownSeconds || 60));
+        setNotice(
+          data.message ||
+            'Pendaftaran baru dengan Google wajib memasukkan kode OTP verifikasi.'
+        );
+        setLocalGooglePending({
+          idToken,
+          email: String(data.email || fbUser.email || ''),
+          name: String(data.name || fbUser.displayName || 'Developer'),
+          deliveryMode: data.deliveryMode === 'email' ? 'email' : 'visual',
+          visualChallengeImage:
+            typeof data.visualChallengeImage === 'string'
+              ? data.visualChallengeImage
+              : undefined,
+          otpToken: String(data.otpToken || ''),
+          cooldownSeconds: Number(data.cooldownSeconds || 60),
+          message: typeof data.message === 'string' ? data.message : undefined,
+          isAdminLogin: screen === 'admin-login',
+        });
+        window.setTimeout(() => otpRefs.current[0]?.focus(), 140);
         return;
       }
       if (!resp.ok || !data?.user || !data?.token) {
@@ -379,6 +413,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         setError('Akun Google ini bukan akun Admin / Pemilik Website. Gunakan email pemilik resmi.');
         return;
       }
+      setLocalGooglePending(null);
       onEmailAuthenticated(data.token, data.user);
     } catch (err) {
       const info = formatGoogleAuthError(err);
@@ -391,8 +426,114 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         setError(info.message);
       }
     } finally {
+      onGooglePopupBusyChange?.(false);
       setGoogleLoading(false);
     }
+  };
+
+  const handleResendGoogleOtp = async () => {
+    if (!activeGooglePending) return;
+    setError('');
+    setNotice('');
+    setLoading(true);
+    try {
+      const resp = await fetch('/api/auth/send-otp', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
+        body: JSON.stringify({
+          purpose: 'google-register',
+          idToken: activeGooglePending.idToken,
+          website: honeypot,
+        }),
+      });
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
+      if (!resp.ok) {
+        setError(data.error || 'Gagal mengirim ulang kode verifikasi.');
+        return;
+      }
+      setLocalGooglePending({
+        ...activeGooglePending,
+        deliveryMode: data.deliveryMode === 'email' ? 'email' : 'visual',
+        visualChallengeImage:
+          typeof data.visualChallengeImage === 'string'
+            ? data.visualChallengeImage
+            : undefined,
+        otpToken: String(data.otpToken || activeGooglePending.otpToken),
+        cooldownSeconds: Number(data.cooldownSeconds || 60),
+      });
+      setOtpDigits(['', '', '', '', '', '']);
+      setCooldown(Number(data.cooldownSeconds || 60));
+      setNotice(data.message || 'Kode verifikasi baru telah disiapkan.');
+      window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
+    } catch {
+      setError('Gagal menghubungi server. Silakan coba lagi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyGoogleOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeGooglePending) return;
+    setError('');
+    const code = otpDigits.join('');
+    if (code.length !== 6) {
+      setError('Masukkan lengkap 6 digit kode verifikasi terlebih dahulu.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const resp = await fetch('/api/auth/google', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GalaxyHub',
+        },
+        body: JSON.stringify({
+          idToken: activeGooglePending.idToken,
+          code,
+          otpToken: activeGooglePending.otpToken,
+          website: honeypot,
+        }),
+      });
+      const data = await safeReadJson(resp);
+      if (!data) {
+        setError(formatNonJsonError(resp));
+        return;
+      }
+      if (!resp.ok || !data?.ok || !data?.user || !data?.token) {
+        setError(data.error || 'Kode verifikasi tidak valid.');
+        return;
+      }
+      if (activeGooglePending.isAdminLogin && !data.user?.isAdmin) {
+        setError('Akun Google ini bukan akun Admin / Pemilik Website.');
+        return;
+      }
+      setLocalGooglePending(null);
+      onCancelPendingGoogle?.();
+      onEmailAuthenticated(data.token, data.user);
+    } catch {
+      setError('Gagal memverifikasi kode. Silakan coba lagi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCancelGoogleOtp = () => {
+    setError('');
+    setNotice('');
+    setOtpDigits(['', '', '', '', '', '']);
+    setLocalGooglePending(null);
+    onCancelPendingGoogle?.();
   };
 
   const handleGoogleRedirect = async () => {
@@ -568,7 +709,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         </header>
 
         {/* Mobile Manga Comic Cover Banner — Image untouched! */}
-        {screen === 'intro' && !artFailed && (
+        {!activeGooglePending && screen === 'intro' && !artFailed && (
           <motion.div
             initial={{ opacity: 0, y: 12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -595,6 +736,128 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
         {/* Active Comic Panel View / Form */}
         <div className="flex-1 flex flex-col justify-center py-6 sm:py-8">
           <AnimatePresence mode="wait">
+            {activeGooglePending ? (
+              <motion.div
+                key="google-otp-gate"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.18 }}
+                className="manga-panel bg-[#FFFFFF] p-6 sm:p-7 space-y-5 max-w-md w-full mx-auto shadow-[8px_8px_0px_#D61F26]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelGoogleOtp}
+                    className="manga-btn-paper px-3 py-1.5 inline-flex items-center gap-1.5 text-xs cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Batalkan</span>
+                  </button>
+                  <span className="manga-stamp px-2.5 py-0.5 text-[10px]">
+                    VERIFIKASI GOOGLE
+                  </span>
+                </div>
+
+                <div className="space-y-1 border-b-2 border-[#0A0A0A] pb-3">
+                  <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A]">
+                    Verifikasi Kode OTP
+                  </h2>
+                  <p className="text-xs text-[#52504A] font-medium leading-relaxed">
+                    Pendaftaran akun baru lewat Google (
+                    <span className="font-bold text-[#0A0A0A]">
+                      {activeGooglePending.email}
+                    </span>
+                    ) wajib memasukkan kode OTP 6 digit untuk memastikan bukan bot.
+                  </p>
+                </div>
+
+                <AutoDismissAlert
+                  show={Boolean(error)}
+                  messageKey={error}
+                  variant="err"
+                  onDismiss={() => setError('')}
+                >
+                  {error}
+                </AutoDismissAlert>
+                <AutoDismissAlert
+                  show={!error && Boolean(notice)}
+                  messageKey={notice}
+                  variant="softOk"
+                  onDismiss={() => setNotice('')}
+                >
+                  {notice}
+                </AutoDismissAlert>
+
+                {activeGooglePending.deliveryMode === 'visual' &&
+                  activeGooglePending.visualChallengeImage && (
+                    <div className="bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase text-[#D61F26]">
+                          KODE VERIFIKASI ANTI-BOT
+                        </span>
+                        <span className="font-mono text-[10px] font-bold text-[#52504A]">
+                          6 DIGIT ANGKA
+                        </span>
+                      </div>
+                      <img
+                        src={activeGooglePending.visualChallengeImage}
+                        alt="Kode Verifikasi OTP 6 Digit"
+                        className="w-full max-w-[300px] h-auto mx-auto block select-none"
+                        draggable={false}
+                      />
+                    </div>
+                  )}
+
+                <form onSubmit={handleVerifyGoogleOtp} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
+                      Masukkan Kode 6 Digit
+                    </label>
+                    <div className="grid grid-cols-6 gap-2">
+                      {otpDigits.map((digit, i) => (
+                        <input
+                          key={i}
+                          ref={(el) => {
+                            otpRefs.current[i] = el;
+                          }}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={digit}
+                          onChange={(e) => handleOtpChange(i, e.target.value)}
+                          onKeyDown={(e) => handleOtpKeyDown(i, e)}
+                          className="manga-input h-12 text-center font-mono text-lg font-bold"
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full manga-btn-crimson text-sm py-3 cursor-pointer disabled:opacity-60"
+                  >
+                    {loading ? 'Memverifikasi...' : 'Verifikasi & Daftar Akun'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={cooldown > 0 || loading}
+                    onClick={handleResendGoogleOtp}
+                    className="w-full manga-btn-paper py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      {cooldown > 0
+                        ? `Kirim ulang dalam ${cooldown} detik`
+                        : 'Kirim ulang kode'}
+                    </span>
+                  </button>
+                </form>
+              </motion.div>
+            ) : (
+            <>
             {screen === 'intro' && (
               <motion.div
                 key="intro"
@@ -1107,7 +1370,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </h2>
                   <p className="text-xs text-[#52504A] font-medium leading-relaxed">
                     {screen === 'register'
-                      ? 'Daftar langsung pakai Email & Password atau akun Google Anda.'
+                      ? 'Pendaftaran akun baru wajib verifikasi kode OTP (baik daftar lewat Email maupun Google) untuk memastikan bukan bot.'
                       : 'Kirim kode 6 digit ke email terdaftar Anda untuk membuat password baru.'}
                   </p>
                 </div>
@@ -1142,106 +1405,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   {notice}
                 </AutoDismissAlert>
 
-                {screen === 'register' && registerMode === 'password' ? (
-                  <form onSubmit={handleEmailRegister} className="space-y-4">
-                    <input
-                      type="text"
-                      tabIndex={-1}
-                      autoComplete="off"
-                      value={honeypot}
-                      onChange={(e) => setHoneypot(e.target.value)}
-                      className="hidden"
-                      aria-hidden="true"
-                    />
-                    <div className="space-y-1.5">
-                      <label htmlFor="reg-name" className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
-                        Nama Lengkap
-                      </label>
-                      <input
-                        id="reg-name"
-                        type="text"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Nama panggilan Anda"
-                        className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="reg-email" className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
-                        Email
-                      </label>
-                      <input
-                        id="reg-email"
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="nama@email.com"
-                        className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="reg-pw" className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
-                        Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="reg-pw"
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          minLength={6}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Minimal 6 karakter"
-                          className="manga-input w-full pl-3.5 pr-11 py-2.5 text-sm font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((s) => !s)}
-                          aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#0A0A0A] hover:text-[#D61F26] cursor-pointer"
-                        >
-                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full manga-btn-crimson text-sm py-3 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                    >
-                      <KeyRound className="w-4 h-4" />
-                      <span>{loading ? 'Mendaftarkan...' : 'Daftar dengan Email'}</span>
-                    </button>
-
-                    {serverStatus?.emailProviderConfigured && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setError('');
-                          setNotice('');
-                          setRegisterMode('otp');
-                          setOtpStep('email');
-                        }}
-                        className="w-full font-mono text-[11px] font-bold text-[#52504A] hover:text-[#0A0A0A] underline underline-offset-4 cursor-pointer"
-                      >
-                        Daftar menggunakan kode OTP email
-                      </button>
-                    )}
-
-                    <div className="flex items-center gap-3 py-1">
-                      <span className="h-[2px] flex-1 bg-[#0A0A0A]" />
-                      <span className="font-mono text-[10px] font-bold text-[#0A0A0A] px-2 bg-[#ECEAE3] border border-[#0A0A0A]">
-                        ATAU
-                      </span>
-                      <span className="h-[2px] flex-1 bg-[#0A0A0A]" />
-                    </div>
-                    {renderGoogleButton()}
-                  </form>
-                ) : otpStep === 'email' ? (
+                {otpStep === 'email' ? (
                   <form onSubmit={(e) => handleSendOtp(screen, e)} className="space-y-4">
                     <input
                       type="text"
@@ -1291,7 +1455,7 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       <Mail className="w-4 h-4" />
                       <span>
                         {loading
-                          ? 'Mengirim kode...'
+                          ? 'Menyiapkan kode...'
                           : cooldown > 0
                           ? `Kirim ulang (${cooldown}d)`
                           : 'Kirim Kode Verifikasi'}
@@ -1300,21 +1464,10 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
 
                     {screen === 'register' && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setError('');
-                            setNotice('');
-                            setRegisterMode('password');
-                          }}
-                          className="w-full font-mono text-[11px] font-bold text-[#52504A] hover:text-[#0A0A0A] underline underline-offset-4 cursor-pointer"
-                        >
-                          Kembali ke Daftar Email &amp; Password
-                        </button>
                         <div className="flex items-center gap-3 py-1">
                           <span className="h-[2px] flex-1 bg-[#0A0A0A]" />
                           <span className="font-mono text-[10px] font-bold text-[#0A0A0A] px-2 bg-[#ECEAE3] border border-[#0A0A0A]">
-                            ATAU
+                            ATAU (WAJIB OTP)
                           </span>
                           <span className="h-[2px] flex-1 bg-[#0A0A0A]" />
                         </div>
@@ -1324,6 +1477,25 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </form>
                 ) : (
                   <form onSubmit={handleVerifyOtp} className="space-y-4">
+                    {otpDeliveryMode === 'visual' && visualOtpImage && (
+                      <div className="bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#0A0A0A] p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-bold uppercase text-[#D61F26]">
+                            KODE VERIFIKASI ANTI-BOT
+                          </span>
+                          <span className="font-mono text-[10px] font-bold text-[#52504A]">
+                            6 DIGIT ANGKA
+                          </span>
+                        </div>
+                        <img
+                          src={visualOtpImage}
+                          alt="Kode Verifikasi OTP 6 Digit"
+                          className="w-full max-w-[300px] h-auto mx-auto block select-none"
+                          draggable={false}
+                        />
+                      </div>
+                    )}
+
                     <div className="space-y-1.5">
                       <label className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
                         Kode 6 Digit ({email})
@@ -1378,7 +1550,11 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                       disabled={loading}
                       className="w-full manga-btn-crimson text-sm py-3 cursor-pointer disabled:opacity-60"
                     >
-                      {loading ? 'Memverifikasi...' : 'Verifikasi & Masuk'}
+                      {loading
+                        ? 'Memverifikasi...'
+                        : screen === 'register'
+                        ? 'Verifikasi & Daftar Akun'
+                        : 'Verifikasi & Simpan Password'}
                     </button>
 
                     <button
@@ -1406,6 +1582,8 @@ export function AuthGate({ onEmailAuthenticated }: AuthGateProps) {
                   </p>
                 )}
               </motion.div>
+            )}
+            </>
             )}
           </AnimatePresence>
         </div>

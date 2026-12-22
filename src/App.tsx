@@ -940,30 +940,6 @@ export default function App() {
     }
   };
 
-  const handleSaveCustomKey = async (customKey: string) => {
-    if (!sessionUser) return;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'GalaxyHub',
-    };
-    if (authHeader) headers.Authorization = authHeader;
-    const resp = await fetch('/api/auth/custom-key', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers,
-      body: JSON.stringify({ customKey }),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (resp.ok && data?.user?.apiKey) {
-      setSessionUser((prev) => (prev ? { ...prev, apiKey: data.user.apiKey } : prev));
-      if (firebaseUser) {
-        await saveUserApiKey(firebaseUser.uid, data.user.apiKey).catch(() => {});
-      }
-    } else {
-      throw new Error(data?.error || 'Gagal menyimpan API Key pribadi.');
-    }
-  };
-
   // Permanent account deletion down to the root
   const handleConfirmDeleteAccount = async () => {
     if (!sessionUser) return;
@@ -1671,7 +1647,6 @@ export default function App() {
                 upstreamLimitRemaining={adminLimit?.remaining ?? null}
                 upstreamLimitTotal={adminLimit?.total ?? null}
                 onRegenerateKey={() => handleRegenerateKey().catch(() => {})}
-                onSaveCustomKey={handleSaveCustomKey}
                 onOpenTool={setActiveTool}
                 onOpenTopUp={() => setView('topup')}
               />

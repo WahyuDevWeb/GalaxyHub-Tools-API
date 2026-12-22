@@ -27,7 +27,6 @@ interface ApiDocsViewProps {
   upstreamLimitRemaining?: number | null;
   upstreamLimitTotal?: number | null;
   onRegenerateKey: () => void;
-  onSaveCustomKey?: (customKey: string) => Promise<void>;
   onOpenTool: (tool: ToolDef) => void;
   onOpenTopUp?: () => void;
 }

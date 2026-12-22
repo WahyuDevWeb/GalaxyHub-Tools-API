@@ -55,7 +55,7 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
   if (/\b(api key|apikey|key bot|ubah key|ganti key|custom key|rotasi|key server)\b/.test(q)) {
     return (
       '**Tentang API Key di GalaxyHub:**\n' +
-      '• **API Key Bot Pribadi**: Buka menu **API Docs**, Anda bebas **mengubah / custom sendiri** key bot pribadi atau klik **Rotasi Key** untuk membuat key acak baru. Key ini digunakan di skrip Bot WhatsApp/Telegram Anda (`?apikey=...` atau header `x-api-key`).\n' +
+      '• **API Key Bot Pribadi**: Buka menu **API Docs**, klik **Salin Key** untuk menyalin atau **Ganti Key** untuk mengganti dengan key acak baru. Key ini digunakan di skrip Bot WhatsApp/Telegram Anda (`?apikey=...` atau header `x-api-key`).\n' +
       '• **API Key Server**: Anda **tidak perlu** daftar atau mengambil API key sendiri di luar web ini! Seluruh user otomatis memakai 1 jalur API Key server yang sudah disediakan oleh Admin.' +
       TELEGRAM_TIP
     );
@@ -116,7 +116,7 @@ export function generateWebsiteAiReply(userMessage: string, adminOnline: boolean
       `Halo! ${statusLine}\n\n` +
       'Saya bisa membantu seputar website **GalaxyHub**:\n' +
       '• Cara pakai **Tools / REST API**\n' +
-      '• **API Key Bot Pribadi** & cara ubah custom key\n' +
+      '• **API Key Bot Pribadi** & cara salin / ganti key\n' +
       '• **TopUp Limit** (Paket Plus, Pro, Max & SeaBank)\n' +
       '• Laporan **error endpoint** atau kendala akun' +
       TELEGRAM_TIP

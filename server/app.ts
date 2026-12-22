@@ -2260,41 +2260,6 @@ export function createApp() {
     res.json({ ok: true, user: publicAccount(acc) });
   });
 
-  // Customize personal GalaxyHub Bot API key (freely changeable by user, unique per account)
-  app.post('/api/auth/custom-key', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authedUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const raw = typeof req.body?.customKey === 'string' ? req.body.customKey.trim() : '';
-    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(raw)) {
-      res.status(400).json({
-        error: 'API Key pribadi harus 8–64 karakter dan hanya boleh huruf, angka, tanda strip (-), atau underscore (_).',
-      });
-      return;
-    }
-    const existingOwner = apiKeysToEmail.get(raw);
-    const myEmail = req.authedUser.email.toLowerCase();
-    if (existingOwner && existingOwner !== myEmail) {
-      res.status(409).json({
-        error: 'API Key tersebut sudah digunakan pengguna lain. Silakan pilih kombinasi lain.',
-      });
-      return;
-    }
-    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
-    if (acc.apiKey && acc.apiKey !== raw) {
-      apiKeysToEmail.delete(acc.apiKey);
-      revokedApiKeys.add(acc.apiKey);
-    }
-    revokedApiKeys.delete(raw);
-    acc.apiKey = raw;
-    apiKeysToEmail.set(raw, myEmail);
-    flushStoreSync();
-    syncAccountToDb(acc);
-    persistAccountToVault(req, res, acc);
-    res.json({ ok: true, user: publicAccount(acc), message: 'API Key bot pribadi berhasil diubah!' });
-  });
-
   // Permanently delete account down to the root ("Hapus Akun Permanen")
   app.delete('/api/auth/account', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
@@ -2313,7 +2278,7 @@ export function createApp() {
       revokedApiKeys.add(acc.apiKey);
       apiKeysToEmail.delete(acc.apiKey);
       accountsByEmail.delete(email);
-      persistLimitsToDb();
+      await persistLimitsToDb();
     }
     otpByEmail.delete(email);
     flushStoreSync();
@@ -2878,13 +2843,13 @@ export function createApp() {
         homeHtml.match(/const\s+builtinEndpoints\s*=\s*(\[[\s\S]*?\]);/);
       if (match) {
         try {
-          const parsed = new Function(`return ${match[1]}`)();
+          const parsed = JSON.parse(match[1]) as unknown;
           if (Array.isArray(parsed)) {
-            builtins.push(...parsed);
+            builtins.push(...(parsed as Array<Record<string, unknown>>));
             builtinOk = parsed.length > 0;
           }
         } catch {
-          // Ignore malformed HTML array
+          // Ignore malformed JSON array in remote HTML
         }
       }
     }
@@ -4379,7 +4344,7 @@ export function createApp() {
     res.json({ ok: true, orders: list, packages: TOPUP_PACKAGES });
   });
 
-  app.post('/api/topup/orders', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/topup/orders', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
@@ -4421,7 +4386,7 @@ export function createApp() {
     if (topupOrders.length > 300) {
       topupOrders.splice(0, topupOrders.length - 300);
     }
-    persistOrdersToDb();
+    await persistOrdersToDb();
     addNotification(
       'admin',
       `Konfirmasi TopUp ${pkg.name} (${pkg.priceLabel})`,
@@ -4802,7 +4767,7 @@ export function createApp() {
     revokedApiKeys.add(acc.apiKey);
     apiKeysToEmail.delete(acc.apiKey);
     accountsByEmail.delete(email);
-    persistLimitsToDb();
+    await persistLimitsToDb();
     otpByEmail.delete(email);
     flushStoreSync();
     await deleteDbUserByEmail(email).catch(() => {});

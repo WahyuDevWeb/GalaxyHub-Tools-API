@@ -85,6 +85,7 @@ export function UpdateCheckerBar({
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [hasManualCheck, setHasManualCheck] = useState(false);
   const [result, setResult] = useState<CheckResult | null>(null);
   const [appliedMsg, setAppliedMsg] = useState('');
   const [error, setError] = useState('');
@@ -136,19 +137,19 @@ export function UpdateCheckerBar({
     [buildHeaders]
   );
 
-  // Real-time automatic detection on mount & every 60s while tab is visible
+  // Real-time automatic polling runs every 60s after user initiates Cek Update
   useEffect(() => {
-    if (!isAdmin) return;
-    runCheck(true);
+    if (!isAdmin || !hasManualCheck) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         runCheck(true);
       }
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [isAdmin, runCheck]);
+  }, [isAdmin, hasManualCheck, runCheck]);
 
   const handleCheck = () => {
+    setHasManualCheck(true);
     runCheck(false);
   };
 
@@ -338,24 +339,28 @@ export function UpdateCheckerBar({
             <span>{checking ? 'Mengecek...' : 'Cek Update'}</span>
           </motion.button>
 
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.95 }}
-            onClick={handleCopyUpdate}
-            disabled={checking || applying || copying}
-            className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-          >
-            {copying ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : copied ? (
-              <Check className="w-3.5 h-3.5 text-[#0F7B53]" />
-            ) : (
-              <Copy className="w-3.5 h-3.5" />
-            )}
-            <span>{copied ? 'Tersalin!' : 'Salin Update'}</span>
-          </motion.button>
+          {hasManualCheck && result?.hasUpdates && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={handleCopyUpdate}
+              disabled={checking || applying || copying}
+              className="manga-btn-paper px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {copying ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : copied ? (
+                <Check className="w-3.5 h-3.5 text-[#0F7B53]" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copied ? 'Tersalin!' : 'Salin Update'}</span>
+            </motion.button>
+          )}
 
-          {result?.hasUpdates && isAdmin && (
+          {hasManualCheck && result?.hasUpdates && isAdmin && (
             <motion.button
               type="button"
               initial={{ opacity: 0, scale: 0.9 }}

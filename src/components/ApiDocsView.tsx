@@ -37,6 +37,10 @@ interface EndpointCheckResult {
   state: CheckState;
   latencyMs?: number;
   httpStatus?: number;
+  upstreamStatus?: number;
+  errorCode?: string;
+  sentParams?: string;
+  checkedAt?: string;
   category?: string;
   message?: string;
 }
@@ -88,6 +92,7 @@ export function ApiDocsView({
   onOpenTopUp,
 }: ApiDocsViewProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedErrorLog, setCopiedErrorLog] = useState(false);
   const [filterMode, setFilterMode] = useState<'all' | 'free' | 'key'>('all');
   const [results, setResults] = useState<Record<string, EndpointCheckResult>>({});
   const [isCheckingAll, setIsCheckingAll] = useState(false);
@@ -156,13 +161,17 @@ export function ApiDocsView({
     qs.set('id', ep.id);
     // probe=1 guarantees ZERO API key quota & ZERO user limit consumed on server
     qs.set('probe', '1');
+    const paramPairs: string[] = [];
     if (!ep.needKey) {
       ep.params.forEach((p) => {
         if (p.defaultValue !== undefined && p.defaultValue !== '') {
           qs.set(p.name, p.defaultValue);
+          paramPairs.push(`${p.name}=${p.defaultValue}`);
         }
       });
     }
+    const sentParamsStr = paramPairs.length > 0 ? paramPairs.join('&') : '(tanpa param default)';
+    const checkedAt = new Date().toLocaleTimeString('id-ID');
 
     const t0 = performance.now();
     try {
@@ -173,25 +182,48 @@ export function ApiDocsView({
         signal: AbortSignal.timeout(14_000),
       });
       const elapsed = Math.round(performance.now() - t0);
-      const payload = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+      const rawBody = await resp.text().catch(() => '');
+      let payload: Record<string, unknown> | null = null;
+      if (rawBody) {
+        try {
+          payload = JSON.parse(rawBody) as Record<string, unknown>;
+        } catch {
+          payload = null;
+        }
+      }
+      const upstreamStatus =
+        typeof payload?.upstreamStatus === 'number' ? payload.upstreamStatus : undefined;
+      const errorCode =
+        typeof payload?.code === 'string' && payload.code ? payload.code : undefined;
 
-      if (resp.status === 429 || payload?.code === 'RATE_LIMIT') {
+      if (resp.status === 429 || errorCode === 'RATE_LIMIT') {
         const msg = String(payload?.error || 'Rate-limit sementara server.');
         return {
           state: 'limit',
           httpStatus: 429,
+          upstreamStatus,
+          errorCode: errorCode || 'RATE_LIMIT',
+          sentParams: sentParamsStr,
+          checkedAt,
           latencyMs: elapsed,
           category: classifyError(429, msg),
-          message: msg.slice(0, 180),
+          message: msg.slice(0, 260),
         };
       }
       if (!resp.ok || payload?.ok === false) {
-        const msg = String(payload?.error || `HTTP ${resp.status}`).slice(0, 180);
+        const fallbackBody = rawBody.replace(/\s+/g, ' ').trim().slice(0, 180);
+        const msg = String(
+          payload?.error || (fallbackBody ? `HTTP ${resp.status}: ${fallbackBody}` : `HTTP ${resp.status}`)
+        ).slice(0, 260);
         return {
           state: 'error',
           httpStatus: resp.status,
+          upstreamStatus,
+          errorCode,
+          sentParams: sentParamsStr,
+          checkedAt,
           latencyMs: elapsed,
-          category: classifyError(resp.status, msg),
+          category: classifyError(upstreamStatus ?? resp.status, msg),
           message: msg,
         };
       }
@@ -199,6 +231,7 @@ export function ApiDocsView({
         state: 'ok',
         httpStatus: resp.status,
         latencyMs: Number(payload?.latencyMs ?? elapsed),
+        checkedAt,
         message: 'Normal & aktif (0 kuota terpakai)',
       };
     } catch (err) {
@@ -210,9 +243,11 @@ export function ApiDocsView({
           : 'Gagal terhubung ke server.';
       return {
         state: 'error',
+        sentParams: sentParamsStr,
+        checkedAt,
         latencyMs: Math.round(performance.now() - t0),
         category: classifyError(undefined, msg),
-        message: msg.slice(0, 180),
+        message: msg.slice(0, 260),
       };
     }
   };
@@ -292,6 +327,96 @@ export function ApiDocsView({
   const handleRetryErrors = async () => {
     if (isCheckingAll || failedEndpoints.length === 0) return;
     await runBatchProbe(failedEndpoints.map((x) => x.ep));
+  };
+
+  const buildErrorLogReport = (): string => {
+    const filterLabel =
+      filterMode === 'free' ? 'Gratis' : filterMode === 'key' ? 'Key Server' : 'Semua';
+    const checkedTotal = summaryBanner?.total ?? visibleTools.length;
+    const okTotal =
+      summaryBanner?.ok ??
+      Object.values(results).filter((r) => r.state === 'ok').length;
+    const limitTotal =
+      summaryBanner?.limit ??
+      failedEndpoints.filter(({ res }) => res.state === 'limit').length;
+    const errTotal =
+      summaryBanner?.error ??
+      failedEndpoints.filter(({ res }) => res.state === 'error').length;
+
+    const lines: string[] = [
+      'LAPORAN LOG ERROR ENDPOINT GALAXYHUB',
+      `Waktu Cek   : ${new Date().toLocaleString('id-ID')}`,
+      `Sumber Web  : ${origin}`,
+      `Filter      : ${filterLabel} | Key Server: ${globalKeyReady ? 'TERHUBUNG' : 'BELUM'}`,
+      `Ringkasan   : Dicek ${checkedTotal} | OK ${okTotal} | Limit ${limitTotal} | Error ${errTotal}${summaryBanner ? ` (${summaryBanner.elapsedSec}s)` : ''}`,
+    ];
+
+    if (errorBreakdown.length > 0) {
+      lines.push('', 'RINGKASAN KATEGORI ERROR:');
+      for (const [cat, count] of errorBreakdown) {
+        lines.push(`- ${cat}: ${count}`);
+      }
+    }
+
+    lines.push('', `DETAIL ENDPOINT ERROR (${failedEndpoints.length}):`);
+    failedEndpoints.forEach(({ ep, res }, idx) => {
+      const cat = res.category || classifyError(res.upstreamStatus ?? res.httpStatus, res.message);
+      const statusParts: string[] = [];
+      if (res.httpStatus) statusParts.push(`HTTP ${res.httpStatus}`);
+      if (res.upstreamStatus && res.upstreamStatus !== res.httpStatus) {
+        statusParts.push(`Upstream ${res.upstreamStatus}`);
+      }
+      if (res.errorCode) statusParts.push(`Code: ${res.errorCode}`);
+      if (typeof res.latencyMs === 'number') statusParts.push(`${res.latencyMs}ms`);
+      const paramList =
+        ep.params.length > 0
+          ? ep.params.map((p) => `${p.name}:${p.type}${p.required ? '*' : ''}${p.defaultValue ? `=${p.defaultValue}` : ''}`).join(', ')
+          : 'tanpa param';
+
+      lines.push(
+        `${idx + 1}. [${ep.folder}] ${ep.method} ${ep.upstreamPath} | ${ep.name} | ID: ${ep.id} | ${ep.needKey ? 'KEY_SERVER' : 'PUBLIK'}`,
+        `   • Kategori : ${cat}`,
+        `   • Status   : ${statusParts.join(' | ') || 'Network/Timeout'}`,
+        `   • Param    : ${paramList} (terkirim: ${res.sentParams || '-'})`,
+        `   • Pesan    : ${res.message || 'Gagal merespons'}`
+      );
+    });
+
+    lines.push('', 'Kirim laporan log ini untuk dianalisis & diperbaiki.');
+    return lines.join('\n');
+  };
+
+  const handleCopyErrorLog = async () => {
+    if (failedEndpoints.length === 0) return;
+    const report = buildErrorLogReport();
+    let ok = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(report);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = report;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopiedErrorLog(true);
+      window.setTimeout(() => setCopiedErrorLog(false), 2000);
+    }
   };
 
   const renderBadge = (ep: ToolDef) => {
@@ -504,17 +629,36 @@ export function ApiDocsView({
         </motion.button>
 
         {!isCheckingAll && failedEndpoints.length > 0 && (
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            whileTap={{ scale: 0.94 }}
-            onClick={handleRetryErrors}
-            className="manga-btn-paper px-4 py-2 text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer text-[#D61F26]"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Cek Ulang Error ({failedEndpoints.length})</span>
-          </motion.button>
+          <>
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              whileTap={{ scale: 0.94 }}
+              onClick={handleRetryErrors}
+              className="manga-btn-paper px-3.5 sm:px-4 py-2 text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer text-[#D61F26]"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Cek Ulang Error ({failedEndpoints.length})</span>
+            </motion.button>
+
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              whileTap={{ scale: 0.94 }}
+              onClick={handleCopyErrorLog}
+              title="Salin seluruh rincian error endpoint lengkap untuk dikirim & diperbaiki"
+              className={`px-3.5 sm:px-4 py-2 text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+                copiedErrorLog
+                  ? 'manga-btn-ink text-[#19C37D]'
+                  : 'manga-btn-ink text-[#FAF8F3]'
+              }`}
+            >
+              {copiedErrorLog ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedErrorLog ? 'Log Eror Disalin!' : 'Salin Log Eror'}</span>
+            </motion.button>
+          </>
         )}
       </div>
 

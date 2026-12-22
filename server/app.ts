@@ -2669,26 +2669,147 @@ export function createApp() {
   //   https://api.nexadev.my.id (builtin + index.php?action=endpoints)
   // =========================================================================
 
-  const fetchRemoteNexaEndpoints = async (): Promise<NexaEndpointDef[]> => {
+  const canonicalizeEndpoint = (ep: NexaEndpointDef) => ({
+    id: ep.id,
+    name: ep.name,
+    method: ep.method,
+    path: ep.path,
+    folder: ep.folder,
+    subfolder: ep.subfolder || '',
+    description: ep.description || '',
+    outputType: ep.outputType || '',
+    needKey: Boolean(ep.needKey),
+    keyParam: ep.keyParam || 'key',
+    params: (ep.params || []).map((p) => ({
+      name: p.name,
+      type: p.type,
+      required: Boolean(p.required),
+      placeholder: p.placeholder || '',
+      defaultValue: p.defaultValue || '',
+    })),
+    updatedAt: ep.updatedAt || '',
+  });
+
+  const computeCatalogHash = (eps: NexaEndpointDef[]): string => {
+    const normalized = eps
+      .map(canonicalizeEndpoint)
+      .sort((a, b) => a.id.localeCompare(b.id));
+    return crypto
+      .createHash('sha256')
+      .update(JSON.stringify(normalized))
+      .digest('hex')
+      .slice(0, 12);
+  };
+
+  const computeEndpointFieldChanges = (
+    existing: NexaEndpointDef,
+    rep: NexaEndpointDef
+  ): string[] => {
+    const changes: string[] = [];
+    const shorten = (s: string, max = 60) => {
+      const clean = s.replace(/\s+/g, ' ').trim();
+      return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+    };
+
+    if (existing.method !== rep.method) changes.push(`Method: ${existing.method} → ${rep.method}`);
+    if (existing.path !== rep.path) changes.push(`Path: ${existing.path} → ${rep.path}`);
+    if (existing.name !== rep.name) changes.push(`Nama: "${shorten(existing.name, 36)}" → "${shorten(rep.name, 36)}"`);
+    if (existing.folder !== rep.folder) changes.push(`Kategori: ${existing.folder} → ${rep.folder}`);
+    if ((existing.subfolder || '') !== (rep.subfolder || '')) {
+      changes.push(`Subkategori: "${existing.subfolder || '-'}" → "${rep.subfolder || '-'}"`);
+    }
+    if ((existing.outputType || '') !== (rep.outputType || '')) {
+      changes.push(`Output: "${existing.outputType || '-'}" → "${rep.outputType || '-'}"`);
+    }
+    if (Boolean(existing.needKey) !== Boolean(rep.needKey)) {
+      changes.push(`Butuh Key: ${existing.needKey ? 'Ya' : 'Tidak'} → ${rep.needKey ? 'Ya' : 'Tidak'}`);
+    }
+    if ((existing.keyParam || 'key') !== (rep.keyParam || 'key')) {
+      changes.push(`Key Param: "${existing.keyParam || 'key'}" → "${rep.keyParam || 'key'}"`);
+    }
+    if ((existing.description || '') !== (rep.description || '')) {
+      changes.push(`Deskripsi: "${shorten(existing.description || '-', 42)}" → "${shorten(rep.description || '-', 42)}"`);
+    }
+
+    const oldParams = new Map((existing.params || []).map((p) => [p.name, p]));
+    const newParams = new Map((rep.params || []).map((p) => [p.name, p]));
+    for (const [pName, np] of newParams.entries()) {
+      const op = oldParams.get(pName);
+      if (!op) {
+        changes.push(`Param baru: "${pName}" (${np.type}${np.required ? ', wajib' : ''})`);
+      } else {
+        if (op.type !== np.type) changes.push(`Tipe param "${pName}": ${op.type} → ${np.type}`);
+        if (Boolean(op.required) !== Boolean(np.required)) {
+          changes.push(`Wajib param "${pName}": ${op.required ? 'Ya' : 'Tidak'} → ${np.required ? 'Ya' : 'Tidak'}`);
+        }
+        if ((op.placeholder || '') !== (np.placeholder || '')) {
+          changes.push(`Placeholder "${pName}" diubah`);
+        }
+        if ((op.defaultValue || '') !== (np.defaultValue || '')) {
+          changes.push(`Default "${pName}": "${shorten(op.defaultValue || '-', 24)}" → "${shorten(np.defaultValue || '-', 24)}"`);
+        }
+      }
+    }
+    for (const pName of oldParams.keys()) {
+      if (!newParams.has(pName)) {
+        changes.push(`Param dihapus: "${pName}"`);
+      }
+    }
+
+    const oldOrder = (existing.params || []).map((p) => p.name).join(',');
+    const newOrder = (rep.params || []).map((p) => p.name).join(',');
+    if (oldOrder !== newOrder && oldParams.size === newParams.size && changes.length === 0) {
+      changes.push(`Urutan param: [${oldOrder}] → [${newOrder}]`);
+    }
+
+    if ((existing.updatedAt || '') !== (rep.updatedAt || '')) {
+      changes.push(`Waktu update upstream: "${existing.updatedAt || '-'}" → "${rep.updatedAt || '-'}"`);
+    }
+
+    return changes;
+  };
+
+  const fetchRemoteNexaEndpoints = async (): Promise<{
+    endpoints: NexaEndpointDef[];
+    builtinOk: boolean;
+    customOk: boolean;
+    builtinCount: number;
+    customCount: number;
+  }> => {
+    const bust = Date.now();
+    const fetchHeaders = {
+      'User-Agent': 'GalaxyHub-Updater/4.0 (+https://t.me/WahyuDevWeb)',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Pragma: 'no-cache',
+    };
+
     const [homeRes, customRes] = await Promise.all([
-      fetch(`${NEXA_API_BASE}/`, {
-        headers: { 'User-Agent': 'GalaxyHub-Updater/3.0 (+https://t.me/WahyuDevWeb)' },
+      fetch(`${NEXA_API_BASE}/?_gh=${bust}`, {
+        cache: 'no-store',
+        headers: fetchHeaders,
         signal: AbortSignal.timeout(12_000),
-      }),
-      fetch(`${NEXA_API_BASE}/index.php?action=endpoints`, {
-        headers: { 'User-Agent': 'GalaxyHub-Updater/3.0 (+https://t.me/WahyuDevWeb)' },
+      }).catch(() => null),
+      fetch(`${NEXA_API_BASE}/index.php?action=endpoints&_gh=${bust}`, {
+        cache: 'no-store',
+        headers: fetchHeaders,
         signal: AbortSignal.timeout(12_000),
-      }),
+      }).catch(() => null),
     ]);
 
     const builtins: Array<Record<string, unknown>> = [];
-    if (homeRes.ok) {
+    let builtinOk = false;
+    if (homeRes && homeRes.ok) {
       const homeHtml = await homeRes.text();
-      const match = homeHtml.match(/const\s+builtinEndpoints\s*=\s*(\[[\s\S]*?\]);\s*\n/);
+      const match =
+        homeHtml.match(/const\s+builtinEndpoints\s*=\s*(\[[\s\S]*?\]);\s*\n/) ||
+        homeHtml.match(/const\s+builtinEndpoints\s*=\s*(\[[\s\S]*?\]);/);
       if (match) {
         try {
           const parsed = new Function(`return ${match[1]}`)();
-          if (Array.isArray(parsed)) builtins.push(...parsed);
+          if (Array.isArray(parsed)) {
+            builtins.push(...parsed);
+            builtinOk = parsed.length > 0;
+          }
         } catch {
           // Ignore malformed HTML array
         }
@@ -2696,13 +2817,21 @@ export function createApp() {
     }
 
     const custom: Array<Record<string, unknown>> = [];
-    if (customRes.ok) {
+    let customOk = false;
+    if (customRes && customRes.ok) {
       try {
         const customJson = (await customRes.json()) as { data?: unknown };
-        if (Array.isArray(customJson?.data)) custom.push(...customJson.data);
+        if (Array.isArray(customJson?.data)) {
+          custom.push(...customJson.data);
+          customOk = true;
+        }
       } catch {
         // Ignore malformed JSON
       }
+    }
+
+    if (!builtinOk && !customOk) {
+      throw new Error('Tidak dapat terhubung ke server api.nexadev.my.id saat ini.');
     }
 
     const byId = new Map<string, NexaEndpointDef>();
@@ -2729,8 +2858,9 @@ export function createApp() {
               ? 'boolean'
               : 'text';
           const required = Boolean(rec.r === 1 || rec.r === true || rec.required === true);
-          const placeholder = String(rec.d || rec.placeholder || '').trim().slice(0, 140);
-          return { name, type, required, placeholder, defaultValue: '' };
+          const placeholder = scrubNexaText(String(rec.d || rec.placeholder || '').trim().slice(0, 140));
+          const defaultValue = String(rec.def || rec.defaultValue || '').trim().slice(0, 120);
+          return { name, type, required, placeholder, defaultValue };
         })
         .filter((p) => p.name.length > 0);
 
@@ -2757,31 +2887,124 @@ export function createApp() {
       });
     }
 
-    return Array.from(byId.values());
+    return {
+      endpoints: Array.from(byId.values()),
+      builtinOk,
+      customOk,
+      builtinCount: builtins.length,
+      customCount: custom.length,
+    };
+  };
+
+  const buildUpdateReportText = (payload: {
+    checkedAt: string;
+    localEndpoints: number;
+    remoteEndpoints: number;
+    localHash: string;
+    remoteHash: string;
+    builtinOk: boolean;
+    customOk: boolean;
+    newEndpoints: Array<{ id: string; name: string; method: string; path: string; folder: string; needKey: boolean; params: Array<{ name: string; type: string; required: boolean }> }>;
+    updatedEndpoints: Array<{ id: string; name: string; method: string; path: string; folder: string; reason: string; changes: string[] }>;
+    removedEndpoints: Array<{ id: string; name: string; method: string; path: string; folder: string }>;
+    newFolders: string[];
+    removedFolders: string[];
+  }): string => {
+    const hasChanges =
+      payload.newEndpoints.length > 0 ||
+      payload.updatedEndpoints.length > 0 ||
+      payload.removedEndpoints.length > 0 ||
+      payload.localHash !== payload.remoteHash;
+
+    const lines: string[] = [
+      'LAPORAN CEK UPDATE GALAXYHUB (api.nexadev.my.id)',
+      `Waktu Cek : ${new Date(payload.checkedAt).toLocaleString('id-ID')}`,
+      `Sumber    : https://api.nexadev.my.id (builtin: ${payload.builtinOk ? 'OK' : 'GAGAL'}, custom: ${payload.customOk ? 'OK' : 'GAGAL'})`,
+      `Endpoint  : Lokal ${payload.localEndpoints} -> Remote ${payload.remoteEndpoints}`,
+      `Hash SHA  : Lokal ${payload.localHash} | Remote ${payload.remoteHash}`,
+      `Status    : ${hasChanges ? 'ADA PERUBAHAN TERDETEKSI' : '100% SINKRON / VERSI TERBARU'}`,
+    ];
+
+    if (payload.newFolders.length > 0) {
+      lines.push('', `KATEGORI BARU (${payload.newFolders.length}): ${payload.newFolders.join(', ')}`);
+    }
+    if (payload.removedFolders.length > 0) {
+      lines.push('', `KATEGORI DIHAPUS (${payload.removedFolders.length}): ${payload.removedFolders.join(', ')}`);
+    }
+
+    if (payload.newEndpoints.length > 0) {
+      lines.push('', `[+] ENDPOINT BARU (${payload.newEndpoints.length}):`);
+      for (const ep of payload.newEndpoints) {
+        const pStr = ep.params.length
+          ? ep.params.map((p) => `${p.name}:${p.type}${p.required ? '*' : ''}`).join(', ')
+          : 'tanpa param';
+        lines.push(`- ${ep.method} ${ep.path} | ${ep.name} [${ep.folder}] | ${ep.needKey ? 'KEY' : 'PUBLIK'} | param: ${pStr}`);
+      }
+    }
+
+    if (payload.updatedEndpoints.length > 0) {
+      lines.push('', `[~] ENDPOINT DIPERBARUI (${payload.updatedEndpoints.length}):`);
+      for (const ep of payload.updatedEndpoints) {
+        lines.push(`- ${ep.method} ${ep.path} | ${ep.name} [${ep.folder}]`);
+        for (const c of ep.changes) {
+          lines.push(`  • ${c}`);
+        }
+      }
+    }
+
+    if (payload.removedEndpoints.length > 0) {
+      lines.push('', `[-] ENDPOINT DIHAPUS (${payload.removedEndpoints.length}):`);
+      for (const ep of payload.removedEndpoints) {
+        lines.push(`- ${ep.method} ${ep.path} | ${ep.name} [${ep.folder}]`);
+      }
+    }
+
+    if (!hasChanges) {
+      lines.push('', 'Tidak ada endpoint baru, perubahan field/parameter, maupun endpoint yang dihapus.');
+    } else {
+      lines.push('', 'Kirim laporan ini untuk dicek & disinkronkan ke project GitHub GalaxyHub.');
+    }
+
+    return lines.join('\n');
   };
 
   // Real-time Check Update exclusively from https://api.nexadev.my.id (ADMIN ONLY)
   app.get('/api/updates/check', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    setNoStoreHeaders(res);
     try {
-      const remoteEndpoints = await fetchRemoteNexaEndpoints();
+      const remote = await fetchRemoteNexaEndpoints();
+      const remoteEndpoints = remote.endpoints;
 
       const localEpMap = new Map<string, NexaEndpointDef>();
       for (const ep of dynamicEndpoints) localEpMap.set(ep.id, ep);
+      const remoteEpMap = new Map<string, NexaEndpointDef>();
+      for (const rep of remoteEndpoints) remoteEpMap.set(rep.id, rep);
 
       const newEndpoints: Array<{
         id: string;
         name: string;
+        method: string;
         path: string;
         folder: string;
         needKey: boolean;
+        params: Array<{ name: string; type: string; required: boolean }>;
         reason: string;
       }> = [];
       const updatedEndpoints: Array<{
         id: string;
         name: string;
+        method: string;
         path: string;
         folder: string;
         reason: string;
+        changes: string[];
+      }> = [];
+      const removedEndpoints: Array<{
+        id: string;
+        name: string;
+        method: string;
+        path: string;
+        folder: string;
       }> = [];
 
       for (const rep of remoteEndpoints) {
@@ -2790,48 +3013,92 @@ export function createApp() {
           newEndpoints.push({
             id: rep.id,
             name: rep.name,
+            method: rep.method,
             path: rep.path,
             folder: rep.folder,
             needKey: rep.needKey,
+            params: rep.params.map((p) => ({ name: p.name, type: p.type, required: p.required })),
             reason: 'Endpoint Baru',
           });
         } else {
-          const reasons: string[] = [];
-          if (existing.path !== rep.path || existing.method !== rep.method) reasons.push('Path/Method');
-          if (JSON.stringify(existing.params) !== JSON.stringify(rep.params)) reasons.push('Parameter');
-          if (existing.needKey !== rep.needKey || existing.keyParam !== rep.keyParam) reasons.push('Konfigurasi Key');
-          if (existing.name !== rep.name || existing.description !== rep.description) reasons.push('Nama/Deskripsi');
-          if (
-            existing.folder !== rep.folder ||
-            existing.subfolder !== rep.subfolder ||
-            existing.outputType !== rep.outputType
-          ) {
-            reasons.push('Kategori/Output');
-          }
-          if (rep.updatedAt && existing.updatedAt !== rep.updatedAt) {
-            reasons.push('Fix / Pembaruan Endpoint');
-          }
-          if (reasons.length > 0) {
+          const changes = computeEndpointFieldChanges(existing, rep);
+          if (changes.length > 0) {
             updatedEndpoints.push({
               id: rep.id,
               name: rep.name,
+              method: rep.method,
               path: rep.path,
               folder: rep.folder,
-              reason: reasons.join(', '),
+              reason: changes.join(' · '),
+              changes,
             });
           }
         }
       }
 
-      const hasUpdates = newEndpoints.length > 0 || updatedEndpoints.length > 0;
+      // Only detect removals when BOTH upstream sources responded OK to prevent false positives during outages
+      if (remote.builtinOk && remote.customOk) {
+        for (const existing of dynamicEndpoints) {
+          if (!remoteEpMap.has(existing.id)) {
+            removedEndpoints.push({
+              id: existing.id,
+              name: existing.name,
+              method: existing.method,
+              path: existing.path,
+              folder: existing.folder,
+            });
+          }
+        }
+      }
+
+      const localFolderSet = new Set(dynamicFolders);
+      const remoteFolderSet = new Set(remoteEndpoints.map((e) => e.folder));
+      const newFolders = Array.from(remoteFolderSet).filter((f) => !localFolderSet.has(f));
+      const removedFolders =
+        remote.builtinOk && remote.customOk
+          ? Array.from(localFolderSet).filter((f) => !remoteFolderSet.has(f))
+          : [];
+
+      const localHash = computeCatalogHash(dynamicEndpoints);
+      const remoteHash =
+        remote.builtinOk && remote.customOk
+          ? computeCatalogHash(remoteEndpoints)
+          : localHash;
+      const hasUpdates =
+        newEndpoints.length > 0 ||
+        updatedEndpoints.length > 0 ||
+        removedEndpoints.length > 0 ||
+        (remote.builtinOk && remote.customOk && localHash !== remoteHash);
+
+      const checkedAt = new Date().toISOString();
+      const reportText = buildUpdateReportText({
+        checkedAt,
+        localEndpoints: dynamicEndpoints.length,
+        remoteEndpoints: remoteEndpoints.length,
+        localHash,
+        remoteHash,
+        builtinOk: remote.builtinOk,
+        customOk: remote.customOk,
+        newEndpoints,
+        updatedEndpoints,
+        removedEndpoints,
+        newFolders,
+        removedFolders,
+      });
 
       res.json({
         ok: true,
         hasUpdates,
-        checkedAt: new Date().toISOString(),
+        checkedAt,
         lastSyncAt: lastCatalogSyncAt || null,
+        localHash,
+        remoteHash,
         sources: {
           api: NEXA_API_BASE,
+          builtinOk: remote.builtinOk,
+          customOk: remote.customOk,
+          builtinCount: remote.builtinCount,
+          customCount: remote.customCount,
         },
         totals: {
           localEndpoints: dynamicEndpoints.length,
@@ -2840,7 +3107,11 @@ export function createApp() {
         diff: {
           newEndpoints,
           updatedEndpoints,
+          removedEndpoints,
+          newFolders,
+          removedFolders,
         },
+        reportText,
       });
     } catch (err) {
       res.status(502).json({
@@ -2852,27 +3123,55 @@ export function createApp() {
 
   // Apply live updates exclusively from https://api.nexadev.my.id into memory & PostgreSQL (Admin only)
   app.post('/api/updates/apply', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    setNoStoreHeaders(res);
     try {
-      const remoteEndpoints = await fetchRemoteNexaEndpoints();
+      const remote = await fetchRemoteNexaEndpoints();
+      const remoteEndpoints = remote.endpoints;
 
       let addedEp = 0;
       let updatedEp = 0;
+      let removedEp = 0;
       const appliedNames: string[] = [];
+
       if (remoteEndpoints.length > 0) {
-        const mergedEpMap = new Map<string, NexaEndpointDef>();
-        for (const ep of dynamicEndpoints) mergedEpMap.set(ep.id, ep);
-        for (const rep of remoteEndpoints) {
-          const prev = mergedEpMap.get(rep.id);
-          if (!prev) {
-            addedEp += 1;
-            appliedNames.push(rep.name);
-          } else if (JSON.stringify(prev) !== JSON.stringify(rep)) {
-            updatedEp += 1;
-            appliedNames.push(rep.name);
+        if (remote.builtinOk && remote.customOk) {
+          const prevMap = new Map<string, NexaEndpointDef>();
+          for (const ep of dynamicEndpoints) prevMap.set(ep.id, ep);
+          const nextIds = new Set<string>();
+          for (const rep of remoteEndpoints) {
+            nextIds.add(rep.id);
+            const prev = prevMap.get(rep.id);
+            if (!prev) {
+              addedEp += 1;
+              appliedNames.push(rep.name);
+            } else if (computeEndpointFieldChanges(prev, rep).length > 0) {
+              updatedEp += 1;
+              appliedNames.push(rep.name);
+            }
           }
-          mergedEpMap.set(rep.id, rep);
+          for (const prev of dynamicEndpoints) {
+            if (!nextIds.has(prev.id)) {
+              removedEp += 1;
+              appliedNames.push(`-${prev.name}`);
+            }
+          }
+          rebuildEndpointCatalog(remoteEndpoints);
+        } else {
+          const mergedEpMap = new Map<string, NexaEndpointDef>();
+          for (const ep of dynamicEndpoints) mergedEpMap.set(ep.id, ep);
+          for (const rep of remoteEndpoints) {
+            const prev = mergedEpMap.get(rep.id);
+            if (!prev) {
+              addedEp += 1;
+              appliedNames.push(rep.name);
+            } else if (computeEndpointFieldChanges(prev, rep).length > 0) {
+              updatedEp += 1;
+              appliedNames.push(rep.name);
+            }
+            mergedEpMap.set(rep.id, rep);
+          }
+          rebuildEndpointCatalog(Array.from(mergedEpMap.values()));
         }
-        rebuildEndpointCatalog(Array.from(mergedEpMap.values()));
       }
 
       const nowIso = new Date().toISOString();
@@ -2885,6 +3184,7 @@ export function createApp() {
           setAppSetting('last_catalog_sync_at', nowIso),
         ]);
       }
+      lastSharedConfigSyncMs = Date.now();
 
       if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
         try {
@@ -2903,8 +3203,10 @@ export function createApp() {
         syncedAt: nowIso,
         addedEndpoints: addedEp,
         updatedEndpoints: updatedEp,
+        removedEndpoints: removedEp,
         appliedNames,
         totalEndpoints: dynamicEndpoints.length,
+        hash: computeCatalogHash(dynamicEndpoints),
         folders: dynamicFolders,
         endpoints: dynamicEndpoints,
       });

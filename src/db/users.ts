@@ -1,6 +1,16 @@
 import { asc, eq } from 'drizzle-orm';
-import { db, isSqlConfigured } from './index.ts';
+import { db, isSqlConfigured, isTransientPgError } from './index.ts';
 import { appSettings, chatMessages, notifications, users } from './schema.ts';
+
+async function withPgRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isTransientPgError(err)) throw err;
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    return await fn();
+  }
+}
 
 export interface DbUserInput {
   id: string;
@@ -44,26 +54,13 @@ export interface DbNotificationInput {
 export async function upsertDbUser(acc: DbUserInput): Promise<void> {
   if (!isSqlConfigured()) return;
   try {
-    await db
-      .insert(users)
-      .values({
-        userId: acc.id,
-        uid: acc.uid || (acc.provider === 'google' ? acc.id : null),
-        email: acc.email.trim().toLowerCase(),
-        name: acc.name.slice(0, 64),
-        provider: acc.provider,
-        emailVerified: acc.emailVerified,
-        role: acc.role,
-        isAdmin: acc.isAdmin,
-        apiKey: acc.apiKey,
-        channelJoined: acc.channelJoined,
-        totalRequests: Math.max(0, Math.floor(acc.totalRequests || 0)),
-        passwordHash: acc.passwordHash ?? null,
-        lastSeenAt: Math.max(0, Math.floor(acc.lastSeenAt || 0)),
-      })
-      .onConflictDoUpdate({
-        target: users.email,
-        set: {
+    await withPgRetry(() =>
+      db
+        .insert(users)
+        .values({
+          userId: acc.id,
+          uid: acc.uid || (acc.provider === 'google' ? acc.id : null),
+          email: acc.email.trim().toLowerCase(),
           name: acc.name.slice(0, 64),
           provider: acc.provider,
           emailVerified: acc.emailVerified,
@@ -74,11 +71,26 @@ export async function upsertDbUser(acc: DbUserInput): Promise<void> {
           totalRequests: Math.max(0, Math.floor(acc.totalRequests || 0)),
           passwordHash: acc.passwordHash ?? null,
           lastSeenAt: Math.max(0, Math.floor(acc.lastSeenAt || 0)),
-          updatedAt: new Date(),
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: users.email,
+          set: {
+            name: acc.name.slice(0, 64),
+            provider: acc.provider,
+            emailVerified: acc.emailVerified,
+            role: acc.role,
+            isAdmin: acc.isAdmin,
+            apiKey: acc.apiKey,
+            channelJoined: acc.channelJoined,
+            totalRequests: Math.max(0, Math.floor(acc.totalRequests || 0)),
+            passwordHash: acc.passwordHash ?? null,
+            lastSeenAt: Math.max(0, Math.floor(acc.lastSeenAt || 0)),
+            updatedAt: new Date(),
+          },
+        })
+    );
   } catch (error) {
-    console.error('Database user upsert failed:', error);
+    console.error('Database user upsert failed:', error instanceof Error ? error.message : String(error));
     throw new Error('Database operation failed. Please try again later.', { cause: error });
   }
 }
@@ -224,14 +236,16 @@ export async function deleteAllDbNotifications(): Promise<void> {
 export async function getAppSetting(key: string): Promise<string | null> {
   if (!isSqlConfigured()) return null;
   try {
-    const rows = await db
-      .select({ value: appSettings.value })
-      .from(appSettings)
-      .where(eq(appSettings.key, key))
-      .limit(1);
+    const rows = await withPgRetry(() =>
+      db
+        .select({ value: appSettings.value })
+        .from(appSettings)
+        .where(eq(appSettings.key, key))
+        .limit(1)
+    );
     return rows[0]?.value ?? null;
   } catch (error) {
-    console.error('Database setting lookup failed:', error);
+    console.error('Database setting lookup failed:', error instanceof Error ? error.message : String(error));
     throw new Error('Database operation failed. Please try again later.', { cause: error });
   }
 }
@@ -239,15 +253,17 @@ export async function getAppSetting(key: string): Promise<string | null> {
 export async function setAppSetting(key: string, value: string): Promise<void> {
   if (!isSqlConfigured()) return;
   try {
-    await db
-      .insert(appSettings)
-      .values({ key, value })
-      .onConflictDoUpdate({
-        target: appSettings.key,
-        set: { value, updatedAt: new Date() },
-      });
+    await withPgRetry(() =>
+      db
+        .insert(appSettings)
+        .values({ key, value })
+        .onConflictDoUpdate({
+          target: appSettings.key,
+          set: { value, updatedAt: new Date() },
+        })
+    );
   } catch (error) {
-    console.error('Database setting upsert failed:', error);
+    console.error('Database setting upsert failed:', error instanceof Error ? error.message : String(error));
     throw new Error('Database operation failed. Please try again later.', { cause: error });
   }
 }

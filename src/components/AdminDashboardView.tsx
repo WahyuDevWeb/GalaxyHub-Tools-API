@@ -1439,10 +1439,8 @@ export function AdminDashboardView({
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`w-2.5 h-2.5 rounded-full shrink-0 border border-[#0A0A0A] ${
-                            u.online ? 'bg-[#19C37D]' : 'bg-[#DCDAD2]'
-                          }`}
-                          title={u.online ? 'Tab aktif sekarang' : 'Terdaftar (Online counter tetap aktif)'}
+                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#0A0A0A] bg-[#19C37D]"
+                          title="Status Online (Tetap aktif hingga akun dihapus permanen)"
                         />
                         <div>
                           <div className="font-bold text-[#0A0A0A] flex items-center gap-1.5">
@@ -1479,51 +1477,55 @@ export function AdminDashboardView({
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        {!u.isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLimitTarget(u);
-                              setLimitAction('add');
-                              setLimitAmount('3000');
-                            }}
-                            className="px-2.5 py-1.5 bg-[#0F7B53] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
-                            title="Tambah / Kurangi / Reset Limit"
-                          >
-                            <Coins className="w-3 h-3" />
-                            <span>Limit</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNotifTarget(u.email);
-                            setNotifTitle('Info dari Admin GalaxyHub');
-                            setNotifBody(`Halo ${u.name}, `);
-                            setNotifOpen(true);
-                          }}
-                          className="px-2.5 py-1.5 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#ECEAE3]"
-                        >
-                          <Bell className="w-3 h-3" />
-                          <span>Notif</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onOpenChatWithUser(u.email)}
-                          className="px-2.5 py-1.5 bg-[#0A0A0A] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>Chat</span>
-                        </button>
-                        {!u.isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTargetEmail(u.email)}
-                            className="p-1.5 bg-[#FFFFFF] text-[#D61F26] border-2 border-[#0A0A0A] hover:bg-[#D61F26] hover:text-white cursor-pointer"
-                            title="Hapus Akun User Permanen"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        {u.isAdmin ? (
+                          <span className="px-2.5 py-1 bg-[#ECEAE3] text-[#52504A] border-2 border-[#0A0A0A] font-mono text-[10px] font-bold">
+                            AKUN PEMILIK
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLimitTarget(u);
+                                setLimitAction('add');
+                                setLimitAmount('3000');
+                              }}
+                              className="px-2.5 py-1.5 bg-[#0F7B53] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+                              title="Tambah / Kurangi / Reset Limit"
+                            >
+                              <Coins className="w-3 h-3" />
+                              <span>Limit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNotifTarget(u.email);
+                                setNotifTitle('Info dari Admin GalaxyHub');
+                                setNotifBody(`Halo ${u.name}, `);
+                                setNotifOpen(true);
+                              }}
+                              className="px-2.5 py-1.5 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#ECEAE3]"
+                            >
+                              <Bell className="w-3 h-3" />
+                              <span>Notif</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenChatWithUser(u.email)}
+                              className="px-2.5 py-1.5 bg-[#0A0A0A] text-white border-2 border-[#0A0A0A] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>Chat</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargetEmail(u.email)}
+                              className="p-1.5 bg-[#FFFFFF] text-[#D61F26] border-2 border-[#0A0A0A] hover:bg-[#D61F26] hover:text-white cursor-pointer"
+                              title="Hapus Akun User Permanen"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>

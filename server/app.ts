@@ -221,25 +221,16 @@ function getPresenceSnapshot(): {
   activeTabCount: number;
   updatedAt: number;
 } {
-  const now = Date.now();
-  let activeTabCount = 0;
-  for (const [email, lastSeen] of onlinePresenceByEmail.entries()) {
-    if (now - lastSeen <= ONLINE_WINDOW_MS && accountsByEmail.has(email)) {
-      activeTabCount += 1;
-    } else if (now - lastSeen > ONLINE_WINDOW_MS) {
-      onlinePresenceByEmail.delete(email);
-    }
-  }
   let totalRegistered = 0;
   for (const acc of accountsByEmail.values()) {
     if (acc.emailVerified) totalRegistered += 1;
   }
-  // Per owner spec: online counter reflects total active registered users and only decreases when an account is permanently deleted.
+  // Registered users remain Online even when away/offline from the website; count only decreases upon permanent account deletion.
   return {
     onlineCount: totalRegistered,
     totalRegistered,
-    activeTabCount,
-    updatedAt: now,
+    activeTabCount: totalRegistered,
+    updatedAt: Date.now(),
   };
 }
 
@@ -815,8 +806,82 @@ async function ensureDbHydrated(): Promise<void> {
 
 // Keep global API key, Admin Online/AI status, limit tracker, and catalog synced across ALL serverless instances
 const SHARED_CONFIG_SYNC_TTL_MS = 3000;
+const USER_ROSTER_SYNC_TTL_MS = 10_000;
 let lastSharedConfigSyncMs = 0;
+let lastUserRosterSyncMs = 0;
 let sharedConfigSyncPromise: Promise<void> | null = null;
+let userRosterSyncPromise: Promise<void> | null = null;
+
+async function refreshUserRosterIfStale(force = false): Promise<void> {
+  if (!isSqlConfigured()) return;
+  if (!force && Date.now() - lastUserRosterSyncMs < USER_ROSTER_SYNC_TTL_MS) return;
+  if (userRosterSyncPromise) return userRosterSyncPromise;
+
+  userRosterSyncPromise = (async () => {
+    try {
+      const dbUsers = await listDbUsers();
+      const dbEmailSet = new Set<string>();
+      for (const row of dbUsers) {
+        const email = row.email.trim().toLowerCase();
+        if (!email) continue;
+        dbEmailSet.add(email);
+        const existing = accountsByEmail.get(email);
+        const admin = isAdminEmail(email);
+        if (!existing) {
+          const hydrated: StoredAccount = {
+            id: row.userId,
+            email,
+            name: row.name,
+            provider: row.provider === 'google' ? 'google' : 'email-otp',
+            emailVerified: Boolean(row.emailVerified),
+            role: admin ? 'admin' : 'user',
+            isAdmin: admin,
+            apiKey: row.apiKey,
+            nexaApiKey: '',
+            channelJoined: admin ? true : Boolean(row.channelJoined),
+            limitBalance: admin ? 999999 : globalConfig.defaultSignupLimit,
+            totalLimitUsed: 0,
+            createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
+            totalRequests: Number(row.totalRequests || 0),
+            passwordHash: row.passwordHash || undefined,
+            lastSeenAt: Number(row.lastSeenAt || 0),
+          };
+          accountsByEmail.set(email, hydrated);
+          if (hydrated.apiKey && !revokedApiKeys.has(hydrated.apiKey)) {
+            apiKeysToEmail.set(hydrated.apiKey, email);
+          }
+        } else {
+          existing.name = row.name || existing.name;
+          existing.channelJoined = admin ? true : Boolean(row.channelJoined);
+          existing.totalRequests = Math.max(existing.totalRequests || 0, Number(row.totalRequests || 0));
+          if (row.apiKey && existing.apiKey !== row.apiKey) {
+            apiKeysToEmail.delete(existing.apiKey);
+            existing.apiKey = row.apiKey;
+            apiKeysToEmail.set(row.apiKey, email);
+          }
+        }
+      }
+      // Remove accounts that were permanently deleted from PostgreSQL on another serverless instance
+      for (const [email, acc] of Array.from(accountsByEmail.entries())) {
+        if (!dbEmailSet.has(email) && !isAdminEmail(email)) {
+          const ageMs = Date.now() - Date.parse(acc.createdAt || '');
+          if (!Number.isFinite(ageMs) || ageMs > 5000) {
+            onlinePresenceByEmail.delete(email);
+            apiKeysToEmail.delete(acc.apiKey);
+            accountsByEmail.delete(email);
+          }
+        }
+      }
+      lastUserRosterSyncMs = Date.now();
+    } catch {
+      // Keep cached user roster on transient DB errors
+    } finally {
+      userRosterSyncPromise = null;
+    }
+  })();
+
+  return userRosterSyncPromise;
+}
 
 function setNoStoreHeaders(res: Response): void {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -2162,24 +2227,21 @@ export function createApp() {
   });
 
   // Accurate online presence heartbeat for registered/authenticated users
-  app.post('/api/presence/heartbeat', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/presence/heartbeat', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (req.authedUser?.email) {
       markUserOnline(req.authedUser.email);
     }
+    await refreshUserRosterIfStale();
     res.json({ ok: true, ...getPresenceSnapshot() });
   });
 
-  // Mark user offline immediately on tab close (called via sendBeacon)
-  app.post('/api/presence/offline', (req: Request, res: Response) => {
-    const cookieToken = readCookie(req, SESSION_COOKIE_NAME);
-    if (cookieToken) {
-      const session = verifySessionToken(cookieToken);
-      if (session?.email) markUserOffline(session.email);
-    }
+  // Tab-close beacon: users remain Online until permanent account deletion
+  app.post('/api/presence/offline', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
 
-  app.get('/api/presence/stats', requireAuth, (_req: AuthedRequest, res: Response) => {
+  app.get('/api/presence/stats', requireAuth, async (_req: AuthedRequest, res: Response) => {
+    await refreshUserRosterIfStale();
     res.json({ ok: true, ...getPresenceSnapshot() });
   });
 
@@ -4208,6 +4270,7 @@ export function createApp() {
       { email: string; name: string; lastText: string; lastAt: string; unreadCount: number; limitBalance: number }
     >();
     for (const m of chatMessages) {
+      if (isAdminEmail(m.threadEmail)) continue;
       const acc = accountsByEmail.get(m.threadEmail);
       const existing = byThread.get(m.threadEmail);
       const unread = existing ? existing.unreadCount : 0;
@@ -4236,7 +4299,11 @@ export function createApp() {
       return;
     }
     const requestedEmail = typeof req.query.userEmail === 'string' ? req.query.userEmail.trim().toLowerCase() : '';
-    const threadEmail = req.authedUser.isAdmin && requestedEmail ? requestedEmail : req.authedUser.email.toLowerCase();
+    if (req.authedUser.isAdmin && (!requestedEmail || isAdminEmail(requestedEmail))) {
+      res.json({ ok: true, threadEmail: '', messages: [] });
+      return;
+    }
+    const threadEmail = req.authedUser.isAdmin ? requestedEmail : req.authedUser.email.toLowerCase();
     let changed = false;
     const items = chatMessages.filter((m) => m.threadEmail === threadEmail);
     for (const m of items) {
@@ -4273,6 +4340,15 @@ export function createApp() {
 
     if (req.authedUser.isAdmin && !targetEmail) {
       res.status(400).json({ error: 'Pilih user tujuan balasan chat.' });
+      return;
+    }
+    if (
+      req.authedUser.isAdmin &&
+      (isAdminEmail(targetEmail) || targetEmail === req.authedUser.email.toLowerCase())
+    ) {
+      res.status(400).json({
+        error: 'Admin/Pemilik tidak dapat mengirim pesan ke diri sendiri. Pilih akun user tujuan.',
+      });
       return;
     }
 
@@ -4562,11 +4638,9 @@ export function createApp() {
         // Return cached snapshot gracefully on transient error
       }
     }
-    const now = Date.now();
+    await refreshUserRosterIfStale(true);
     const users = Array.from(accountsByEmail.values())
       .map((u) => {
-        const lastSeen = onlinePresenceByEmail.get(u.email.toLowerCase()) || u.lastSeenAt || 0;
-        const isOnline = now - lastSeen <= ONLINE_WINDOW_MS;
         return {
           id: u.id,
           email: u.email,
@@ -4579,7 +4653,8 @@ export function createApp() {
           totalRequests: u.totalRequests || 0,
           channelJoined: Boolean(u.channelJoined),
           apiKey: u.apiKey,
-          online: isOnline,
+          // All active accounts remain Online even when away/offline from the website, until permanent deletion
+          online: true,
           createdAt: u.createdAt,
         };
       })
@@ -4716,7 +4791,8 @@ export function createApp() {
     res.json({ ok: true, email, previousBalance: prev, limitBalance: next, persistedToDb: isSqlConfigured() });
   });
 
-  app.post('/api/admin/users/notify', requireAuth, requireAdmin, (req: AuthedRequest, res: Response) => {
+  app.post('/api/admin/users/notify', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    await refreshUserRosterIfStale();
     const target = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
     const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
@@ -4729,8 +4805,7 @@ export function createApp() {
       const groupId = crypto.randomBytes(4).toString('hex');
       let sent = 0;
       let idx = 0;
-      // Also send a copy to admin inbox so admin sees & can delete it for everyone cleanly
-      addNotification('admin', title, body, type, `ntf_bc_${groupId}_adm`);
+      // Broadcast strictly to all registered user accounts (never to Admin/Owner inbox)
       for (const acc of accountsByEmail.values()) {
         if (!isAdminEmail(acc.email)) {
           addNotification(acc.email, title, body, type, `ntf_bc_${groupId}_${idx}`);
@@ -4738,8 +4813,24 @@ export function createApp() {
           idx += 1;
         }
       }
+      if (sent === 0) {
+        res.status(400).json({
+          error: 'Belum ada akun user pengguna terdaftar selain Admin/Pemilik untuk dikirimi broadcast.',
+        });
+        return;
+      }
       flushStoreSync();
       res.json({ ok: true, sent, groupId });
+      return;
+    }
+    if (
+      target === 'admin' ||
+      isAdminEmail(target) ||
+      (req.authedUser && target === req.authedUser.email.toLowerCase())
+    ) {
+      res.status(400).json({
+        error: 'Admin/Pemilik tidak dapat mengirim notifikasi ke diri sendiri. Pilih akun user atau Broadcast Semua User.',
+      });
       return;
     }
     addNotification(target, title, body, type);

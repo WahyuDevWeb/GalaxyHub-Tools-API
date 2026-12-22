@@ -80,7 +80,10 @@ export function LiveChatDrawer({
   useEffect(() => {
     if (!open) return;
     if (isAdmin) {
-      if (initialTargetEmail) {
+      if (
+        initialTargetEmail &&
+        initialTargetEmail.toLowerCase() !== currentUserEmail.toLowerCase()
+      ) {
         setActiveEmail(initialTargetEmail.toLowerCase());
       }
     } else {
@@ -104,13 +107,19 @@ export function LiveChatDrawer({
       if (!resp.ok) return;
       const data = await resp.json();
       if (Array.isArray(data.threads)) {
-        setThreads(data.threads);
-        setActiveEmail((prev) => prev || data.threads[0]?.email || '');
+        const filtered = (data.threads as ChatThreadItem[]).filter(
+          (t) => t.email.toLowerCase() !== currentUserEmail.toLowerCase()
+        );
+        setThreads(filtered);
+        setActiveEmail((prev) => {
+          if (prev && prev.toLowerCase() !== currentUserEmail.toLowerCase()) return prev;
+          return filtered[0]?.email || '';
+        });
       }
     } catch {
       // Ignore transient error
     }
-  }, [isAdmin, buildHeaders]);
+  }, [isAdmin, buildHeaders, currentUserEmail]);
 
   const fetchMessages = useCallback(
     async (silent = false) => {

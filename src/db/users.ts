@@ -127,6 +127,30 @@ export async function listDbUsers() {
   }
 }
 
+export interface DbUserPresenceRow {
+  email: string;
+  isAdmin: boolean;
+  emailVerified: boolean;
+}
+
+export async function listDbUserAccountsSummary(): Promise<DbUserPresenceRow[]> {
+  if (!isSqlConfigured()) return [];
+  try {
+    return await withPgRetry(() =>
+      db
+        .select({
+          email: users.email,
+          isAdmin: users.isAdmin,
+          emailVerified: users.emailVerified,
+        })
+        .from(users)
+    );
+  } catch (error) {
+    console.error('Database presence summary failed:', formatPgErrorSummary(error));
+    throw new Error('Database operation failed. Please try again later.', { cause: error });
+  }
+}
+
 export async function deleteDbUserByEmail(email: string): Promise<void> {
   if (!isSqlConfigured()) return;
   try {

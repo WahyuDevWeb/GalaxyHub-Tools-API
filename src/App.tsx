@@ -190,7 +190,94 @@ export default function App() {
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [logs, setLogs] = useState<ToolLogRecord[]>([]);
-  const [presence, setPresence] = useState<{ onlineCount: number; totalRegistered: number } | null>(null);
+  const [presence, setPresence] = useState<{
+    onlineCount: number;
+    userCount?: number;
+    adminCount?: number;
+    totalRegistered: number;
+    updatedAt?: number;
+  } | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('gh_presence_cache');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        onlineCount?: number;
+        userCount?: number;
+        adminCount?: number;
+        totalRegistered?: number;
+        updatedAt?: number;
+      };
+      if (parsed && typeof parsed.onlineCount === 'number' && parsed.onlineCount >= 0) {
+        return {
+          onlineCount: parsed.onlineCount,
+          userCount: typeof parsed.userCount === 'number' ? parsed.userCount : undefined,
+          adminCount: typeof parsed.adminCount === 'number' ? parsed.adminCount : undefined,
+          totalRegistered:
+            typeof parsed.totalRegistered === 'number' ? parsed.totalRegistered : parsed.onlineCount,
+          updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const lastPresenceUpdatedAtRef = useRef<number>(0);
+  const presenceInFlightRef = useRef<boolean>(false);
+  const applyPresenceSnapshot = useCallback(
+    (incoming: {
+      onlineCount?: number;
+      userCount?: number;
+      adminCount?: number;
+      totalRegistered?: number;
+      updatedAt?: number;
+    } | null | undefined) => {
+      if (!incoming || typeof incoming.onlineCount !== 'number' || !Number.isFinite(incoming.onlineCount)) {
+        return;
+      }
+      const nextTs = typeof incoming.updatedAt === 'number' ? incoming.updatedAt : 0;
+      if (nextTs > 0 && lastPresenceUpdatedAtRef.current > 0 && nextTs < lastPresenceUpdatedAtRef.current) {
+        return;
+      }
+      if (nextTs > lastPresenceUpdatedAtRef.current) {
+        lastPresenceUpdatedAtRef.current = nextTs;
+      }
+      const nextOnline = Math.max(0, Math.floor(incoming.onlineCount));
+      const nextTotal =
+        typeof incoming.totalRegistered === 'number'
+          ? Math.max(0, Math.floor(incoming.totalRegistered))
+          : nextOnline;
+      const nextUsers =
+        typeof incoming.userCount === 'number' ? Math.max(0, Math.floor(incoming.userCount)) : undefined;
+      const nextAdmins =
+        typeof incoming.adminCount === 'number' ? Math.max(0, Math.floor(incoming.adminCount)) : undefined;
+      setPresence((prev) => {
+        if (
+          prev &&
+          prev.onlineCount === nextOnline &&
+          prev.totalRegistered === nextTotal &&
+          prev.userCount === nextUsers &&
+          prev.adminCount === nextAdmins
+        ) {
+          return prev;
+        }
+        const nextObj = {
+          onlineCount: nextOnline,
+          userCount: nextUsers,
+          adminCount: nextAdmins,
+          totalRegistered: nextTotal,
+          updatedAt: nextTs || Date.now(),
+        };
+        try {
+          window.sessionStorage.setItem('gh_presence_cache', JSON.stringify(nextObj));
+        } catch {
+          // Ignore storage error
+        }
+        return nextObj;
+      });
+    },
+    []
+  );
   const [notifications, setNotifications] = useState<AppNotificationItem[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -331,6 +418,9 @@ export default function App() {
           // Never log out on HTTP 503 or transient server errors
           if (meResp.ok && active) {
             const meData = await meResp.json();
+            if (meData?.presence) {
+              applyPresenceSnapshot(meData.presence);
+            }
             if (meData?.user) {
               const srv = meData.user as AuthSessionUser;
               const srvVersion = Number(srv.limitVersion ?? 0);
@@ -456,18 +546,29 @@ export default function App() {
     return () => window.removeEventListener('mousedown', onOutside);
   }, [dotsMenuOpen]);
 
-  // Real-time accurate presence heartbeat for registered authenticated users
+  // Accurate combined online presence (Users + Admin = 1 total) backed directly by PostgreSQL
   useEffect(() => {
     if (!sessionEmailKey) {
       setPresence(null);
+      lastPresenceUpdatedAtRef.current = 0;
+      try {
+        window.sessionStorage.removeItem('gh_presence_cache');
+      } catch {
+        // Ignore storage error
+      }
       return;
     }
 
     let active = true;
     const sendHeartbeat = async () => {
+      if (presenceInFlightRef.current) return;
+      presenceInFlightRef.current = true;
       try {
         const headers: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
-        if (otpToken) {
+        const storedTok = readStoredToken();
+        if (storedTok) {
+          headers.Authorization = `Bearer ${storedTok}`;
+        } else if (otpToken) {
           headers.Authorization = `Bearer ${otpToken}`;
         } else if (auth.currentUser) {
           const fresh = await auth.currentUser.getIdToken().catch(() => firebaseToken);
@@ -477,25 +578,19 @@ export default function App() {
         }
         const resp = await fetch('/api/presence/heartbeat', {
           method: 'POST',
+          cache: 'no-store',
           credentials: 'same-origin',
           headers,
         });
         if (!resp.ok) return;
         const data = await resp.json();
-        if (active && typeof data.onlineCount === 'number' && typeof data.totalRegistered === 'number') {
-          setPresence((prev) =>
-            prev &&
-            prev.onlineCount === data.onlineCount &&
-            prev.totalRegistered === data.totalRegistered
-              ? prev
-              : {
-                  onlineCount: data.onlineCount,
-                  totalRegistered: data.totalRegistered,
-                }
-          );
+        if (active && !data?.presenceUnavailable) {
+          applyPresenceSnapshot(data);
         }
       } catch {
-        // Ignore transient offline errors
+        // Keep current accurate count intact on transient errors
+      } finally {
+        presenceInFlightRef.current = false;
       }
     };
 
@@ -511,23 +606,14 @@ export default function App() {
         sendHeartbeat();
       }
     };
-    const onPageHide = () => {
-      try {
-        navigator.sendBeacon?.('/api/presence/offline');
-      } catch {
-        // Ignore beacon failure
-      }
-    };
 
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pagehide', onPageHide);
     return () => {
       active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pagehide', onPageHide);
     };
-  }, [sessionEmailKey, otpToken, firebaseToken]);
+  }, [sessionEmailKey, otpToken, firebaseToken, applyPresenceSnapshot]);
 
   useEffect(() => {
     testConnection();
@@ -1265,7 +1351,14 @@ export default function App() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 sm:py-0 sm:h-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4">
             {/* Row 1 (Mobile) / Left (Desktop): Online Users + Mobile User Trigger */}
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold min-w-0">
+              <div
+                className="inline-flex items-center gap-2 font-mono text-[11px] font-bold min-w-0"
+                title={
+                  presence && typeof presence.userCount === 'number' && typeof presence.adminCount === 'number'
+                    ? `${presence.userCount} User + ${presence.adminCount} Admin = ${presence.onlineCount} Online (Akurat dari server)`
+                    : 'Total User & Admin Online (berkurang hanya jika akun dihapus permanen)'
+                }
+              >
                 <span className="w-2 h-2 rounded-full bg-[#19C37D] animate-pulse shrink-0" />
                 <Users className="w-3.5 h-3.5 text-[#19C37D] shrink-0" />
                 <span className="tabular-nums text-white whitespace-nowrap">
@@ -1972,6 +2065,7 @@ export default function App() {
                 onAdminLimitChanged={handleAdminLimitChanged}
                 onGlobalKeyStatusChanged={handleGlobalKeyStatusChanged}
                 onNotificationsChanged={fetchNotifications}
+                onPresenceChanged={applyPresenceSnapshot}
               />
             </motion.div>
           )}

@@ -33,6 +33,8 @@ import { AutoDismissAlert } from './AutoDismissAlert';
 interface AdminStats {
   totalUsers: number;
   onlineUsers: number;
+  regularUsers?: number;
+  adminCount?: number;
   activeTabUsers?: number;
   adminOnline24h?: boolean;
   aiAutoReplyEnabled?: boolean;
@@ -113,6 +115,13 @@ interface AdminDashboardViewProps {
   onAdminLimitChanged?: (limit: { total: number; used: number; remaining: number }) => void;
   onGlobalKeyStatusChanged?: (ready: boolean) => void;
   onNotificationsChanged?: () => void;
+  onPresenceChanged?: (presence: {
+    onlineCount: number;
+    userCount?: number;
+    adminCount?: number;
+    totalRegistered: number;
+    updatedAt?: number;
+  }) => void;
 }
 
 export function AdminDashboardView({
@@ -123,6 +132,7 @@ export function AdminDashboardView({
   onAdminLimitChanged,
   onGlobalKeyStatusChanged,
   onNotificationsChanged,
+  onPresenceChanged,
 }: AdminDashboardViewProps) {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -189,6 +199,8 @@ export function AdminDashboardView({
   onAdminLimitChangedRef.current = onAdminLimitChanged;
   const onGlobalKeyStatusChangedRef = useRef(onGlobalKeyStatusChanged);
   onGlobalKeyStatusChangedRef.current = onGlobalKeyStatusChanged;
+  const onPresenceChangedRef = useRef(onPresenceChanged);
+  onPresenceChangedRef.current = onPresenceChanged;
   const hasLoadedOverviewRef = useRef(false);
   const overviewInFlightRef = useRef(false);
   const overviewSeqRef = useRef(0);
@@ -243,6 +255,15 @@ export function AdminDashboardView({
         setUsers((data.users || []) as AdminUserRow[]);
         setTopupOrders((data.topupOrders || []) as AdminTopUpOrder[]);
         setRecentNotifications((data.recentNotifications || []) as AdminNotificationRow[]);
+        if (typeof nextStats?.onlineUsers === 'number') {
+          onPresenceChangedRef.current?.({
+            onlineCount: nextStats.onlineUsers,
+            userCount: nextStats.regularUsers,
+            adminCount: nextStats.adminCount,
+            totalRegistered: nextStats.totalUsers,
+            updatedAt: Date.now(),
+          });
+        }
         if (typeof nextStats?.adminOnline24h === 'boolean') {
           onLiveStatusChangedRef.current?.({
             adminOnline24h: nextStats.adminOnline24h,
@@ -787,9 +808,12 @@ export function AdminDashboardView({
         setBanner({ type: 'err', text: data.error || 'Gagal menghapus akun user.' });
         return;
       }
+      if (data?.presence) {
+        onPresenceChangedRef.current?.(data.presence);
+      }
       setBanner({ type: 'ok', text: `Akun ${email} berhasil dihapus permanen.` });
       setDeleteTargetEmail(null);
-      await loadOverview(true);
+      await loadOverview(true, true);
     } catch {
       setBanner({ type: 'err', text: 'Koneksi gagal saat menghapus user.' });
     } finally {
@@ -1297,9 +1321,9 @@ export function AdminDashboardView({
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             {
-              label: 'User Terdaftar / Online',
-              value: String(stats.totalUsers),
-              sub: `${stats.activeTabUsers ?? 0} tab aktif saat ini`,
+              label: 'Total Online (User + Admin)',
+              value: String(stats.onlineUsers),
+              sub: `${stats.regularUsers ?? Math.max(0, stats.onlineUsers - (stats.adminCount ?? 0))} User · ${stats.adminCount ?? 0} Admin`,
               color: 'text-[#0F7B53]',
             },
             {

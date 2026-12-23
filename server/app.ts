@@ -25,6 +25,7 @@ import {
   listAtomicUserLimits,
   listDbChatMessages,
   listDbNotifications,
+  listDbUserAccountsSummary,
   listDbUsers,
   markDbChatThreadRead,
   markDbNotificationRead,
@@ -253,23 +254,109 @@ function markUserOffline(email: string): void {
   if (acc) acc.lastSeenAt = 0;
 }
 
-function getPresenceSnapshot(): {
+interface PresenceSnapshot {
   onlineCount: number;
+  userCount: number;
+  adminCount: number;
   totalRegistered: number;
   activeTabCount: number;
   updatedAt: number;
-} {
-  let totalRegistered = 0;
-  for (const acc of accountsByEmail.values()) {
-    if (acc.emailVerified) totalRegistered += 1;
+}
+
+let lastVerifiedPresence: PresenceSnapshot | null = null;
+let lastPresenceFetchMs = 0;
+let presenceFetchPromise: Promise<PresenceSnapshot | null> | null = null;
+const PRESENCE_DB_CACHE_TTL_MS = 2000;
+
+function invalidatePresenceCache(): void {
+  lastPresenceFetchMs = 0;
+  lastVerifiedPresence = null;
+}
+
+function buildPresenceFromRows(
+  rows: Array<{ email: string; isAdmin?: boolean; emailVerified?: boolean }>
+): PresenceSnapshot {
+  // Deduplicate by canonical Gmail/email address so dot-aliases never double count
+  const byCanonical = new Map<string, boolean>();
+  for (const row of rows) {
+    const rawEmail = String(row.email || '').trim().toLowerCase();
+    if (!rawEmail) continue;
+    const isAdmin = isAdminEmail(rawEmail) || Boolean(row.isAdmin);
+    if (!isAdmin && row.emailVerified === false) continue;
+    const key = canonicalizeEmail(rawEmail);
+    const prev = byCanonical.get(key);
+    byCanonical.set(key, Boolean(prev || isAdmin));
   }
-  // Registered users remain Online even when away/offline from the website; count only decreases upon permanent account deletion.
+
+  let adminCount = 0;
+  let userCount = 0;
+  for (const isAdmin of byCanonical.values()) {
+    if (isAdmin) adminCount += 1;
+    else userCount += 1;
+  }
+  const totalCombined = userCount + adminCount;
+  // Registered users & admin remain counted as Online together (User + Admin = 1 total) until permanent deletion.
   return {
-    onlineCount: totalRegistered,
-    totalRegistered,
-    activeTabCount: totalRegistered,
+    onlineCount: totalCombined,
+    userCount,
+    adminCount,
+    totalRegistered: totalCombined,
+    activeTabCount: totalCombined,
     updatedAt: Date.now(),
   };
+}
+
+function getPresenceSnapshot(): PresenceSnapshot {
+  const memRows = Array.from(accountsByEmail.values()).map((acc) => ({
+    email: acc.email,
+    isAdmin: Boolean(acc.isAdmin || isAdminEmail(acc.email)),
+    emailVerified: Boolean(acc.emailVerified),
+  }));
+  return buildPresenceFromRows(memRows);
+}
+
+async function computeExactPresenceSnapshot(force = false): Promise<PresenceSnapshot | null> {
+  if (!isSqlConfigured()) {
+    const snap = getPresenceSnapshot();
+    lastVerifiedPresence = snap;
+    return snap;
+  }
+  if (!force && lastVerifiedPresence && Date.now() - lastPresenceFetchMs < PRESENCE_DB_CACHE_TTL_MS) {
+    return lastVerifiedPresence;
+  }
+  if (!force && presenceFetchPromise) return presenceFetchPromise;
+
+  const p = (async (): Promise<PresenceSnapshot | null> => {
+    try {
+      const dbRows = await listDbUserAccountsSummary();
+      const combinedRows: Array<{ email: string; isAdmin?: boolean; emailVerified?: boolean }> = [...dbRows];
+      // Ensure active Admin account is always included & synced if not yet written to PostgreSQL
+      const adminEmail = getAdminEmail();
+      const adminCanonical = canonicalizeEmail(adminEmail);
+      const hasAdminInDb = dbRows.some(
+        (r) => canonicalizeEmail(r.email) === adminCanonical || isAdminEmail(r.email) || Boolean(r.isAdmin)
+      );
+      if (!hasAdminInDb) {
+        const memAdmin = accountsByEmail.get(adminEmail);
+        if (memAdmin) {
+          combinedRows.push({ email: memAdmin.email, isAdmin: true, emailVerified: true });
+          syncAccountToDb(memAdmin);
+        }
+      }
+      const snap = buildPresenceFromRows(combinedRows);
+      lastVerifiedPresence = snap;
+      lastPresenceFetchMs = Date.now();
+      return snap;
+    } catch {
+      // Never return a partial/unhydrated in-memory count on transient DB errors (prevents flickering)
+      return lastVerifiedPresence;
+    } finally {
+      presenceFetchPromise = null;
+    }
+  })();
+
+  presenceFetchPromise = p;
+  return p;
 }
 
 let persistTimer: NodeJS.Timeout | null = null;
@@ -2895,7 +2982,25 @@ export function createApp() {
         adminAcc.channelJoined = true;
         adminAcc.limitBalance = 999999;
         adminAcc.lastSeenAt = Date.now();
-        syncAccountToDb(adminAcc);
+        try {
+          await upsertDbUser({
+            id: adminAcc.id,
+            email: adminAcc.email,
+            name: adminAcc.name,
+            provider: adminAcc.provider,
+            emailVerified: true,
+            role: 'admin',
+            isAdmin: true,
+            apiKey: adminAcc.apiKey,
+            channelJoined: true,
+            totalRequests: adminAcc.totalRequests,
+            passwordHash: adminAcc.passwordHash,
+            lastSeenAt: adminAcc.lastSeenAt,
+          });
+        } catch {
+          // Keep login working if DB is transiently unavailable; next presence query will retry sync
+        }
+        invalidatePresenceCache();
         const token = signSessionToken({
           userId: adminAcc.id,
           email: adminAcc.email,
@@ -3135,16 +3240,26 @@ export function createApp() {
       });
       setSessionCookie(res, token);
     }
-    res.json({ ok: true, user: currentUser, presence: getPresenceSnapshot() });
+    const presence = await computeExactPresenceSnapshot();
+    res.json({
+      ok: true,
+      user: currentUser,
+      ...(presence ? { presence } : {}),
+    });
   });
 
-  // Accurate online presence heartbeat for registered/authenticated users
+  // Accurate combined online presence (Users + Admin = 1 total) backed directly by PostgreSQL
   app.post('/api/presence/heartbeat', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (req.authedUser?.email) {
       markUserOnline(req.authedUser.email);
     }
-    await refreshUserRosterIfStale();
-    res.json({ ok: true, ...getPresenceSnapshot() });
+    setNoStoreHeaders(res);
+    const presence = await computeExactPresenceSnapshot();
+    if (!presence) {
+      res.json({ ok: true, presenceUnavailable: true });
+      return;
+    }
+    res.json({ ok: true, ...presence });
   });
 
   // Tab-close beacon: users remain Online until permanent account deletion
@@ -3153,8 +3268,13 @@ export function createApp() {
   });
 
   app.get('/api/presence/stats', requireAuth, async (_req: AuthedRequest, res: Response) => {
-    await refreshUserRosterIfStale();
-    res.json({ ok: true, ...getPresenceSnapshot() });
+    setNoStoreHeaders(res);
+    const presence = await computeExactPresenceSnapshot();
+    if (!presence) {
+      res.json({ ok: true, presenceUnavailable: true });
+      return;
+    }
+    res.json({ ok: true, ...presence });
   });
 
   // Persist WhatsApp Channel Join confirmation
@@ -3256,6 +3376,7 @@ export function createApp() {
     otpByEmail.delete(email);
     flushStoreSync();
     await deleteDbUserByEmail(email).catch(() => {});
+    invalidatePresenceCache();
     removeAccountFromVault(req, res, email);
     clearSessionCookie(res);
     res.json({ ok: true, deleted: true });
@@ -5682,26 +5803,46 @@ export function createApp() {
       }
     }
     await refreshUserRosterIfStale(true);
-    const users = Array.from(accountsByEmail.values())
+    const dedupedByCanonical = new Map<string, StoredAccount>();
+    for (const u of accountsByEmail.values()) {
+      const key = canonicalizeEmail(u.email);
+      const prev = dedupedByCanonical.get(key);
+      if (!prev) {
+        dedupedByCanonical.set(key, u);
+      } else if (isAdminEmail(u.email) && !isAdminEmail(prev.email)) {
+        dedupedByCanonical.set(key, u);
+      } else if (!isAdminEmail(prev.email) && u.createdAt.localeCompare(prev.createdAt) < 0) {
+        dedupedByCanonical.set(key, u);
+      }
+    }
+    const users = Array.from(dedupedByCanonical.values())
       .map((u) => {
+        const adminRow = isAdminEmail(u.email) || Boolean(u.isAdmin);
         return {
           id: u.id,
           email: u.email,
           name: u.name,
           provider: u.provider,
-          isAdmin: isAdminEmail(u.email),
+          isAdmin: adminRow,
           passwordStatus: u.passwordHash ? 'protected' : u.provider === 'google' ? 'google' : 'unset',
-          limitBalance: isAdminEmail(u.email) ? 999999 : Math.max(0, Math.floor(u.limitBalance ?? globalConfig.defaultSignupLimit)),
+          limitBalance: adminRow ? 999999 : Math.max(0, Math.floor(u.limitBalance ?? globalConfig.defaultSignupLimit)),
           totalLimitUsed: Math.max(0, Math.floor(u.totalLimitUsed ?? 0)),
           totalRequests: u.totalRequests || 0,
-          channelJoined: Boolean(u.channelJoined),
+          channelJoined: adminRow ? true : Boolean(u.channelJoined),
           apiKey: u.apiKey,
-          // All active accounts remain Online even when away/offline from the website, until permanent deletion
+          // All active accounts (Users + Admin combined) remain Online until permanent deletion
           online: true,
           createdAt: u.createdAt,
         };
       })
       .sort((a, b) => Number(b.isAdmin) - Number(a.isAdmin) || b.createdAt.localeCompare(a.createdAt));
+
+    const exactPresence =
+      (await computeExactPresenceSnapshot(true)) ||
+      buildPresenceFromRows(users.map((u) => ({ email: u.email, isAdmin: u.isAdmin, emailVerified: true })));
+    const adminCount = exactPresence.adminCount;
+    const regularUsers = exactPresence.userCount;
+    const combinedOnline = exactPresence.onlineCount;
 
     const totalUserLimitsDistributed = users
       .filter((u) => !u.isAdmin)
@@ -5727,9 +5868,11 @@ export function createApp() {
     res.json({
       ok: true,
       stats: {
-        totalUsers: users.length,
-        onlineUsers: users.length,
-        activeTabUsers: users.filter((u) => u.online).length,
+        totalUsers: combinedOnline,
+        onlineUsers: combinedOnline,
+        regularUsers,
+        adminCount,
+        activeTabUsers: combinedOnline,
         adminOnline24h: globalConfig.adminOnline24h,
         aiAutoReplyEnabled: globalConfig.aiAutoReplyEnabled,
         upstreamLimitTotal: getAdminLimitSnapshot().total,
@@ -5881,7 +6024,9 @@ export function createApp() {
     otpByEmail.delete(email);
     flushStoreSync();
     await deleteDbUserByEmail(email).catch(() => {});
-    res.json({ ok: true, deleted: email });
+    invalidatePresenceCache();
+    const presence = await computeExactPresenceSnapshot(true);
+    res.json({ ok: true, deleted: email, ...(presence ? { presence } : {}) });
   });
 
   return app;

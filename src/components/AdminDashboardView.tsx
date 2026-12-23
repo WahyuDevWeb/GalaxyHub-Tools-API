@@ -417,7 +417,6 @@ export function AdminDashboardView({
         return;
       }
       quotaDirtyRef.current = false;
-      quotaDirtyRef.current = false;
       setLimitTotalInput(String(data.total));
       setLimitRemainingInput(String(data.remaining));
       setNexaCookieInput('');
@@ -506,6 +505,7 @@ export function AdminDashboardView({
       setNexaUsernameInput('');
       setNexaPasswordInput('');
       setNexaCookieInput('');
+      quotaDirtyRef.current = false;
       setLimitTotalInput(String(data.total));
       setLimitRemainingInput(String(data.remaining));
       setLimitTrackerMsg({

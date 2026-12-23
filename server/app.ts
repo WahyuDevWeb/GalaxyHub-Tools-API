@@ -1708,6 +1708,7 @@ function getOrCreateAccount(
   persistNow = false
 ): StoredAccount {
   const key = email.toLowerCase();
+  deletedEmails.delete(key);
   const admin = isAdminEmail(key);
   const existing = accountsByEmail.get(key);
   if (existing) {
@@ -2937,7 +2938,7 @@ export function createApp() {
   });
 
   // Persist WhatsApp Channel Join confirmation
-  app.post('/api/auth/channel-joined', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/auth/channel-joined', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
@@ -2947,7 +2948,9 @@ export function createApp() {
       res.status(400).json({ error: 'Konfirmasi bergabung ke saluran WhatsApp diperlukan.' });
       return;
     }
-    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
+    const acc =
+      (await resolveExistingAccount(req, req.authedUser.email)) ||
+      getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
     acc.channelJoined = true;
     flushStoreSync();
     syncAccountToDb(acc);
@@ -2961,7 +2964,9 @@ export function createApp() {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    const acc = getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
+    const acc =
+      (await resolveExistingAccount(req, req.authedUser.email)) ||
+      getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
     revokedApiKeys.add(acc.apiKey);
     apiKeysToEmail.delete(acc.apiKey);
     acc.apiKey = generateApiKey(acc.email);
@@ -3000,13 +3005,14 @@ export function createApp() {
     }
     const email = req.authedUser.email.toLowerCase();
     markUserOffline(email);
+    deletedEmails.add(email);
     const acc = accountsByEmail.get(email);
     if (acc) {
       revokedApiKeys.add(acc.apiKey);
       apiKeysToEmail.delete(acc.apiKey);
       accountsByEmail.delete(email);
-      await persistLimitsToDb();
     }
+    await persistLimitsToDb({ deleteEmail: email });
     otpByEmail.delete(email);
     flushStoreSync();
     await deleteDbUserByEmail(email).catch(() => {});
@@ -3094,11 +3100,26 @@ export function createApp() {
 
       const probeMode = req.query.probe === '1';
       const rawMode = req.query.raw === '1';
-      const callingAcc = req.authedUser ? accountsByEmail.get(req.authedUser.email.toLowerCase()) : undefined;
+      const skipLimitForPlayback = rawMode && Boolean(req.verifiedMediaPlayback);
+      const callingAcc = req.authedUser
+        ? accountsByEmail.get(req.authedUser.email.toLowerCase()) ||
+          (await resolveExistingAccount(req, req.authedUser.email))
+        : undefined;
       const callerIsAdmin = Boolean(req.authedUser?.isAdmin);
 
-      // Enforce per-request limit for regular users (Admin is always Unlimited!)
-      if (!probeMode && !rawMode && callingAcc && !callerIsAdmin) {
+      const currentAdminSnap = () => {
+        const total = Math.max(0, Math.floor(globalConfig.upstreamLimitTotal || 0));
+        const used = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0));
+        const remaining =
+          typeof globalConfig.upstreamLimitRemaining === 'number' &&
+          Number.isFinite(globalConfig.upstreamLimitRemaining)
+            ? Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining))
+            : Math.max(0, total - used);
+        return { total, used, remaining };
+      };
+
+      // Enforce per-request limit for regular users (Admin uses upstream server quota; raw=1 skips ONLY with signed media playback token)
+      if (!probeMode && !skipLimitForPlayback && callingAcc && !callerIsAdmin) {
         await refreshSharedServerConfigIfStale();
         const balance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0));
         if (balance <= 0) {
@@ -3106,6 +3127,7 @@ export function createApp() {
             ok: false,
             code: 'LIMIT_EXHAUSTED',
             remainingLimit: 0,
+            limitDeducted: false,
             error: 'Limit request Anda sudah habis (0). Silakan isi ulang di menu TopUp untuk melanjutkan.',
           });
           return;
@@ -3114,6 +3136,7 @@ export function createApp() {
 
       // Build strict target URL against hardcoded NEXA_API_BASE + allowlisted endpoint.path
       const targetUrl = new URL(endpoint.path, NEXA_API_BASE);
+      const mediaParamsObj: Record<string, string> = {};
       // In zero-quota probeMode for keyed endpoints, omit action params so upstream checks auth/route with 0 quota consumed
       if (!(probeMode && endpoint.needKey)) {
         for (const p of endpoint.params) {
@@ -3123,9 +3146,10 @@ export function createApp() {
               : req.body && req.body[p.name] !== undefined
               ? String(req.body[p.name])
               : '';
-          const val = rawVal.trim();
+          const val = rawVal.trim().slice(0, 2000);
           if (val !== '') {
-            targetUrl.searchParams.set(p.name, val.slice(0, 2000));
+            targetUrl.searchParams.set(p.name, val);
+            mediaParamsObj[p.name] = val;
           }
         }
       }
@@ -3138,6 +3162,7 @@ export function createApp() {
           res.status(503).json({
             ok: false,
             code: 'KEY_NOT_CONFIGURED',
+            limitDeducted: false,
             error: callerIsAdmin
               ? 'API Key satu jalur NexaDev (/home) belum dihubungkan. Atur NEXA_API_KEY di .env atau melalui Panel Admin.'
               : 'Layanan endpoint ini sedang disiapkan oleh Admin. Silakan hubungi Admin melalui Live Chat.',
@@ -3146,7 +3171,7 @@ export function createApp() {
         }
         if (
           !probeMode &&
-          !rawMode &&
+          !skipLimitForPlayback &&
           !callerIsAdmin &&
           typeof globalConfig.upstreamLimitRemaining === 'number' &&
           globalConfig.upstreamLimitRemaining <= 0
@@ -3155,6 +3180,7 @@ export function createApp() {
             ok: false,
             code: 'SERVER_LIMIT_EXHAUSTED',
             remainingLimit: Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0)),
+            limitDeducted: false,
             error:
               'Kuota server utama sedang habis dan saldo limit Anda tidak terpotong. Silakan tunggu Admin mengisi ulang atau hubungi Live Chat.',
           });
@@ -3169,14 +3195,18 @@ export function createApp() {
       if (!rawMode && !endpoint.needKey) {
         const cached = responseCache.get(cacheKey);
         if (cached && cached.expiresAt > Date.now()) {
-          let remainingLimit = callerIsAdmin ? 999999 : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+          let remainingLimit = callerIsAdmin
+            ? currentAdminSnap().remaining
+            : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+          let limitDeducted = false;
           if (!probeMode && callingAcc) {
             callingAcc.totalRequests += 1;
             if (!callerIsAdmin) {
               callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
               callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
               remainingLimit = callingAcc.limitBalance;
-              await persistLimitsToDb();
+              limitDeducted = true;
+              await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
             }
             schedulePersist();
           }
@@ -3188,6 +3218,7 @@ export function createApp() {
             endpoint: endpoint.path,
             latencyMs: Date.now() - start,
             remainingLimit,
+            limitDeducted,
             data: cached.data,
           });
           return;
@@ -3203,27 +3234,6 @@ export function createApp() {
         signal: AbortSignal.timeout(18_000),
       });
 
-      // Capture real rate-limit headers from upstream if provided
-      const hdrRem = Number(
-        upstreamResp.headers.get('x-ratelimit-remaining') ||
-          upstreamResp.headers.get('ratelimit-remaining') ||
-          ''
-      );
-      const hdrLim = Number(
-        upstreamResp.headers.get('x-ratelimit-limit') ||
-          upstreamResp.headers.get('ratelimit-limit') ||
-          ''
-      );
-      if (Number.isFinite(hdrLim) && hdrLim > 0) {
-        globalConfig.upstreamLimitTotal = Math.floor(hdrLim);
-        if (Number.isFinite(hdrRem) && hdrRem >= 0) {
-          globalConfig.upstreamLimitRemaining = Math.floor(hdrRem);
-          globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(hdrLim - hdrRem));
-          globalConfig.upstreamLimitSyncedAt = new Date().toISOString();
-          await persistAdminLiveConfigToDb();
-        }
-      }
-
       const contentType = (upstreamResp.headers.get('content-type') || '').toLowerCase();
       const latencyMs = Date.now() - start;
 
@@ -3237,20 +3247,41 @@ export function createApp() {
         const arrayBuf = await upstreamResp.arrayBuffer();
         const buf = Buffer.from(arrayBuf);
         if (rawMode) {
+          if (!skipLimitForPlayback && !probeMode && upstreamResp.ok && callingAcc) {
+            callingAcc.totalRequests += 1;
+            if (endpoint.needKey) {
+              globalConfig.upstreamLimitUsed = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0)) + 1;
+              if (typeof globalConfig.upstreamLimitRemaining === 'number') {
+                globalConfig.upstreamLimitRemaining = Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining) - 1);
+              }
+              await persistAdminLiveConfigToDb();
+            }
+            if (!callerIsAdmin) {
+              callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
+              callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
+              await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
+            }
+            schedulePersist();
+          }
           res.setHeader('Content-Type', contentType || 'application/octet-stream');
           res.setHeader('Cache-Control', 'private, max-age=120');
           res.status(upstreamResp.status).send(buf);
           return;
         }
-        // Build safe relative media proxy URL for inline rendering inside ToolRunnerModal
+        // Build safe relative media proxy URL with short-lived signed playback token (mt)
         const mediaParams = new URLSearchParams();
         mediaParams.set('id', endpoint.id);
         mediaParams.set('raw', '1');
-        for (const p of endpoint.params) {
-          const val = targetUrl.searchParams.get(p.name);
-          if (val) mediaParams.set(p.name, val);
+        for (const [k, v] of Object.entries(mediaParamsObj)) {
+          mediaParams.set(k, v);
         }
-        let remainingLimit = callerIsAdmin ? 999999 : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+        if (req.authedUser?.email && upstreamResp.ok) {
+          mediaParams.set('mt', signMediaToken(req.authedUser.email, endpoint.id, mediaParamsObj));
+        }
+        let remainingLimit = callerIsAdmin
+          ? currentAdminSnap().remaining
+          : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+        let limitDeducted = false;
         if (!probeMode && upstreamResp.ok && callingAcc) {
           callingAcc.totalRequests += 1;
           if (endpoint.needKey) {
@@ -3259,12 +3290,16 @@ export function createApp() {
               globalConfig.upstreamLimitRemaining = Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining) - 1);
             }
             await persistAdminLiveConfigToDb();
+            if (callerIsAdmin) limitDeducted = true;
           }
           if (!callerIsAdmin) {
             callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
             callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
             remainingLimit = callingAcc.limitBalance;
-            await persistLimitsToDb();
+            limitDeducted = true;
+            await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
+          } else {
+            remainingLimit = currentAdminSnap().remaining;
           }
           schedulePersist();
         }
@@ -3275,6 +3310,7 @@ export function createApp() {
           endpoint: endpoint.path,
           latencyMs,
           remainingLimit,
+          limitDeducted,
           media: {
             url: `/api/gateway/proxy?${mediaParams.toString()}`,
             contentType,
@@ -3311,6 +3347,7 @@ export function createApp() {
           res.json({
             ok: true,
             probed: true,
+            limitDeducted: false,
             id: endpoint.id,
             name: endpoint.name,
             endpoint: endpoint.path,
@@ -3327,12 +3364,13 @@ export function createApp() {
           code: keyRejected ? 'NEXA_KEY_REQUIRED' : upstreamResp.status === 429 ? 'RATE_LIMIT' : 'UPSTREAM_ERROR',
           upstreamStatus: upstreamResp.status,
           latencyMs,
+          limitDeducted: false,
           error: msg.slice(0, 260),
         });
         return;
       }
 
-      // Check JSON-level key error (supports top-level status:false and nested result.success:false)
+      // Check JSON-level failure/key error (supports top-level status:false and nested result.success:false)
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const rec = parsed as Record<string, unknown>;
         const nestedRes =
@@ -3346,6 +3384,7 @@ export function createApp() {
             ok: false,
             code: /limit/i.test(recMsg) ? 'RATE_LIMIT' : 'NEXA_KEY_REQUIRED',
             latencyMs,
+            limitDeducted: false,
             error: recMsg.slice(0, 240),
           });
           return;
@@ -3355,6 +3394,7 @@ export function createApp() {
           res.json({
             ok: true,
             probed: true,
+            limitDeducted: false,
             id: endpoint.id,
             name: endpoint.name,
             endpoint: endpoint.path,
@@ -3362,6 +3402,23 @@ export function createApp() {
             message: endpoint.needKey
               ? 'Aktif & API Key diterima (tanpa memakan kuota).'
               : 'Aktif & siap menerima parameter (tanpa memakan kuota).',
+          });
+          return;
+        }
+        // Never cache JSON failures and never deduct user/upstream limit when upstream reports failure
+        if (isJsonFail) {
+          const safeRem = callerIsAdmin
+            ? currentAdminSnap().remaining
+            : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+          res.status(502).json({
+            ok: false,
+            code: 'UPSTREAM_ERROR',
+            upstreamStatus: upstreamResp.status,
+            latencyMs,
+            remainingLimit: safeRem,
+            limitDeducted: false,
+            error: (recMsg || 'Endpoint mengembalikan status gagal. Saldo limit Anda tidak terpotong.').slice(0, 260),
+            data: parsed,
           });
           return;
         }
@@ -3376,19 +3433,10 @@ export function createApp() {
       }
 
       // Record request stats & deduct 1 limit (user limit + real upstream limit tracking) on successful non-probe calls
-      const currentAdminSnap = () => {
-        const total = Math.max(0, Math.floor(globalConfig.upstreamLimitTotal || 0));
-        const used = Math.max(0, Math.floor(globalConfig.upstreamLimitUsed || 0));
-        const remaining =
-          typeof globalConfig.upstreamLimitRemaining === 'number' &&
-          Number.isFinite(globalConfig.upstreamLimitRemaining)
-            ? Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining))
-            : Math.max(0, total - used);
-        return { total, used, remaining };
-      };
       let remainingLimit = callerIsAdmin
         ? currentAdminSnap().remaining
         : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+      let limitDeducted = false;
       if (!probeMode && upstreamResp.ok && callingAcc) {
         callingAcc.totalRequests += 1;
         if (endpoint.needKey) {
@@ -3397,12 +3445,14 @@ export function createApp() {
             globalConfig.upstreamLimitRemaining = Math.max(0, Math.floor(globalConfig.upstreamLimitRemaining) - 1);
           }
           await persistAdminLiveConfigToDb();
+          if (callerIsAdmin) limitDeducted = true;
         }
         if (!callerIsAdmin) {
           callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
           callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
           remainingLimit = callingAcc.limitBalance;
-          await persistLimitsToDb();
+          limitDeducted = true;
+          await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
         } else {
           remainingLimit = currentAdminSnap().remaining;
         }
@@ -3417,6 +3467,7 @@ export function createApp() {
         upstreamStatus: upstreamResp.status,
         latencyMs,
         remainingLimit,
+        limitDeducted,
         data: parsed,
       });
     } catch (err) {
@@ -3426,6 +3477,7 @@ export function createApp() {
         ok: false,
         code: isTimeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_ERROR',
         latencyMs: Date.now() - start,
+        limitDeducted: false,
         error: isTimeout
           ? 'Server upstream sedang lambat (>18s). Coba ulangi beberapa detik lagi.'
           : err instanceof Error
@@ -4955,7 +5007,8 @@ export function createApp() {
   // =========================================================================
   // LIVE CHAT (User <-> Admin)
   // =========================================================================
-  app.get('/api/chat/threads', requireAuth, requireAdmin, (_req: AuthedRequest, res: Response) => {
+  app.get('/api/chat/threads', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
+    await Promise.all([refreshChatsAndNotifsIfStale(), refreshUserRosterIfStale()]);
     const byThread = new Map<
       string,
       { email: string; name: string; lastText: string; lastAt: string; unreadCount: number; limitBalance: number }
@@ -4984,11 +5037,12 @@ export function createApp() {
     res.json({ ok: true, threads });
   });
 
-  app.get('/api/chat/messages', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.get('/api/chat/messages', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
+    await refreshChatsAndNotifsIfStale();
     const requestedEmail = typeof req.query.userEmail === 'string' ? req.query.userEmail.trim().toLowerCase() : '';
     if (req.authedUser.isAdmin && (!requestedEmail || isAdminEmail(requestedEmail))) {
       res.json({ ok: true, threadEmail: '', messages: [] });
@@ -5091,11 +5145,12 @@ export function createApp() {
   // =========================================================================
   // TOPUP LIMIT PACKAGES & ORDERS (Manual SeaBank + QRIS Maintenance)
   // =========================================================================
-  app.get('/api/topup/orders', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.get('/api/topup/orders', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
+    await refreshSharedServerConfigIfStale();
     const list = req.authedUser.isAdmin
       ? topupOrders.slice().reverse().slice(0, 100)
       : topupOrders
@@ -5111,6 +5166,7 @@ export function createApp() {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
+    await refreshSharedServerConfigIfStale(true);
     const packageId = String(req.body?.packageId || '').trim();
     const senderName = typeof req.body?.senderName === 'string' ? req.body.senderName.trim().slice(0, 80) : '';
     const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
@@ -5148,7 +5204,7 @@ export function createApp() {
     if (topupOrders.length > 300) {
       topupOrders.splice(0, topupOrders.length - 300);
     }
-    await persistOrdersToDb();
+    await persistOrdersToDb(order);
     addNotification(
       'admin',
       `Konfirmasi TopUp ${pkg.name} (${pkg.priceLabel})`,
@@ -5177,25 +5233,49 @@ export function createApp() {
       res.status(400).json({ error: `Pesanan ini sudah diproses (${order.status}).` });
       return;
     }
-    order.status = 'approved';
-    order.processedAt = new Date().toISOString();
-    const userAcc = accountsByEmail.get(order.email);
-    if (userAcc && !isAdminEmail(userAcc.email)) {
+    const targetEmail = order.email.trim().toLowerCase();
+    const userAcc = await resolveExistingAccount(req, targetEmail);
+    let newBalance: number | null = null;
+    if (userAcc && !isAdminEmail(targetEmail)) {
       userAcc.limitBalance = Math.max(0, Math.floor(userAcc.limitBalance ?? 0)) + order.limitAmount;
+      newBalance = userAcc.limitBalance;
+      order.status = 'approved';
+      order.processedAt = new Date().toISOString();
+      await Promise.all([
+        persistOrdersToDb(order),
+        persistLimitsToDb({ overrideEmails: [targetEmail] }),
+      ]);
+    } else if (!isAdminEmail(targetEmail) && isSqlConfigured()) {
+      // Fallback: directly credit user_limits_map even if account row isn't cached locally
+      const map = await readLimitsMapFromDb();
+      const prev = map[targetEmail]?.limitBalance ?? 0;
+      const used = map[targetEmail]?.totalLimitUsed ?? 0;
+      newBalance = Math.max(0, Math.floor(prev)) + order.limitAmount;
+      map[targetEmail] = { limitBalance: newBalance, totalLimitUsed: used };
+      order.status = 'approved';
+      order.processedAt = new Date().toISOString();
+      await Promise.all([
+        persistOrdersToDb(order),
+        setAppSetting('user_limits_map', JSON.stringify(map)),
+      ]);
+    } else {
+      order.status = 'approved';
+      order.processedAt = new Date().toISOString();
+      await persistOrdersToDb(order);
     }
-    await Promise.all([persistOrdersToDb(), persistLimitsToDb()]);
     lastSharedConfigSyncMs = Date.now();
     addNotification(
-      order.email,
+      targetEmail,
       `TopUp ${order.packageName} Disetujui!`,
       `Selamat! +${order.limitAmount.toLocaleString('id-ID')} Limit berhasil ditambahkan ke akun Anda. Terima kasih sudah bertransaksi.`,
       'topup'
     );
     flushStoreSync();
-    res.json({ ok: true, order, newBalance: userAcc?.limitBalance ?? null });
+    res.json({ ok: true, order, newBalance });
   });
 
   app.post('/api/admin/topup/:id/reject', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
+    await refreshSharedServerConfigIfStale(true);
     const orderId = String(req.params.id || '').trim();
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 160) : '';
     const order = topupOrders.find((o) => o.id === orderId);
@@ -5209,7 +5289,7 @@ export function createApp() {
     }
     order.status = 'rejected';
     order.processedAt = new Date().toISOString();
-    await persistOrdersToDb();
+    await persistOrdersToDb(order);
     addNotification(
       order.email,
       `TopUp ${order.packageName} Ditolak`,
@@ -5223,11 +5303,12 @@ export function createApp() {
   // =========================================================================
   // NOTIFICATIONS (User + Admin Real-Time Inbox + Admin Global Delete)
   // =========================================================================
-  app.get('/api/notifications', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.get('/api/notifications', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
+    await refreshChatsAndNotifsIfStale();
     const myEmail = req.authedUser.email.toLowerCase();
     const isAdmin = req.authedUser.isAdmin;
     const list = notifications
@@ -5242,11 +5323,12 @@ export function createApp() {
     res.json({ ok: true, notifications: list, unreadCount, unreadChatCount });
   });
 
-  app.post('/api/notifications/read', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/notifications/read', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authedUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
+    await refreshChatsAndNotifsIfStale();
     const myEmail = req.authedUser.email.toLowerCase();
     const isAdmin = req.authedUser.isAdmin;
     const targetId = typeof req.body?.id === 'string' ? req.body.id : '';
@@ -5316,7 +5398,7 @@ export function createApp() {
   // ADMIN OWNER FULL CONTROL PANEL ROUTES
   // =========================================================================
   app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthedRequest, res: Response) => {
-    await refreshSharedServerConfigIfStale(true);
+    await Promise.all([refreshSharedServerConfigIfStale(true), refreshChatsAndNotifsIfStale(true)]);
     setNoStoreHeaders(res);
     const nexaAuth = getEffectiveNexaAuth();
     const lastSyncMs = globalConfig.upstreamLimitSyncedAt ? Date.parse(globalConfig.upstreamLimitSyncedAt) : 0;
@@ -5413,40 +5495,10 @@ export function createApp() {
     const amount = Number.isFinite(rawAmount) ? Math.max(0, Math.floor(rawAmount)) : 0;
 
     if (!email || isAdminEmail(email)) {
-      res.status(400).json({ error: 'Pilih akun user biasa yang valid (akun Admin selalu Unlimited).' });
+      res.status(400).json({ error: 'Pilih akun user biasa yang valid (kuota Admin diatur melalui Sinkron Kuota Server).' });
       return;
     }
-    let acc = accountsByEmail.get(email);
-    if (!acc && isSqlConfigured()) {
-      try {
-        const dbUsers = await listDbUsers();
-        const found = dbUsers.find((u) => u.email.trim().toLowerCase() === email);
-        if (found) {
-          acc = {
-            id: found.userId,
-            email,
-            name: found.name,
-            provider: found.provider === 'google' ? 'google' : 'email-otp',
-            emailVerified: Boolean(found.emailVerified),
-            role: 'user',
-            isAdmin: false,
-            apiKey: found.apiKey,
-            nexaApiKey: '',
-            channelJoined: Boolean(found.channelJoined),
-            limitBalance: globalConfig.defaultSignupLimit,
-            totalLimitUsed: 0,
-            createdAt: found.createdAt ? new Date(found.createdAt).toISOString() : new Date().toISOString(),
-            totalRequests: Number(found.totalRequests || 0),
-            passwordHash: found.passwordHash ?? undefined,
-            lastSeenAt: Number(found.lastSeenAt || 0),
-          };
-          accountsByEmail.set(email, acc);
-          await refreshSharedServerConfigIfStale(true);
-        }
-      } catch {
-        // Ignore transient lookup error
-      }
-    }
+    const acc = await resolveExistingAccount(req, email);
     if (!acc) {
       res.status(404).json({ error: 'Akun user tidak ditemukan.' });
       return;
@@ -5464,7 +5516,7 @@ export function createApp() {
     }
 
     acc.limitBalance = next;
-    await persistLimitsToDb();
+    await persistLimitsToDb({ overrideEmails: [email] });
     lastSharedConfigSyncMs = Date.now();
     flushStoreSync();
 
@@ -5535,16 +5587,17 @@ export function createApp() {
       res.status(400).json({ error: 'Akun Admin utama tidak dapat dihapus.' });
       return;
     }
-    const acc = accountsByEmail.get(email);
+    const acc = await resolveExistingAccount(req, email);
     if (!acc) {
       res.status(404).json({ error: 'Akun user tidak ditemukan.' });
       return;
     }
     markUserOffline(email);
+    deletedEmails.add(email);
     revokedApiKeys.add(acc.apiKey);
     apiKeysToEmail.delete(acc.apiKey);
     accountsByEmail.delete(email);
-    await persistLimitsToDb();
+    await persistLimitsToDb({ deleteEmail: email });
     otpByEmail.delete(email);
     flushStoreSync();
     await deleteDbUserByEmail(email).catch(() => {});

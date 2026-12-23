@@ -180,10 +180,9 @@ export function AboutDeveloperSection({
           {/* Manga Stats Row */}
           <div className="mt-7 grid grid-cols-3 gap-3 sm:gap-4 max-w-2xl">
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
               whileHover={{ y: -3 }}
               whileTap={{ scale: 0.96 }}
               className="bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] p-3 text-center cursor-default"
@@ -194,10 +193,9 @@ export function AboutDeveloperSection({
               <div className="font-mono text-[10px] font-bold text-[#52504A]">ENDPOINT API</div>
             </motion.div>
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 24, delay: 0.05 }}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, delay: 0.03 }}
               whileHover={{ y: -3 }}
               whileTap={{ scale: 0.96 }}
               className="bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#D61F26] p-3 text-center cursor-default"
@@ -208,10 +206,9 @@ export function AboutDeveloperSection({
               <div className="font-mono text-[10px] font-bold text-[#52504A]">LIVE CHAT</div>
             </motion.div>
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 24, delay: 0.1 }}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, delay: 0.06 }}
               whileHover={{ y: -3 }}
               whileTap={{ scale: 0.96 }}
               className="bg-[#FFFFFF] border-2 border-[#0A0A0A] shadow-[3px_3px_0px_#0A0A0A] p-3 text-center cursor-default"
@@ -228,10 +225,9 @@ export function AboutDeveloperSection({
       {/* Creator Story & 3 Pillars */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <motion.div
-          initial={{ opacity: 0, x: -16 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+          initial={{ opacity: 0, x: -12 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ type: 'spring', stiffness: 440, damping: 34 }}
           className="lg:col-span-5 manga-panel-ink p-6 sm:p-7 space-y-4"
         >
           <div className="inline-flex items-center gap-2 font-mono text-[11px] font-bold text-[#FF6B6B]">
@@ -246,20 +242,14 @@ export function AboutDeveloperSection({
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, x: 16 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 26, delay: 0.06 }}
+          initial={{ opacity: 0, x: 12 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ type: 'spring', stiffness: 440, damping: 34, delay: 0.04 }}
           className="lg:col-span-7 manga-panel bg-[#FFFFFF] divide-y-2 divide-[#0A0A0A]"
         >
-          {pillars.map((cap, idx) => (
-            <motion.div
+          {pillars.map((cap) => (
+            <div
               key={cap.index}
-              initial={{ opacity: 0, y: 10 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ delay: idx * 0.06, duration: 0.2 }}
-              whileHover={{ x: 4 }}
               className="p-5 sm:p-6 flex items-start gap-4 hover:bg-[#FAF8F3] transition-colors"
             >
               <span className="manga-stamp px-2.5 py-1 text-xs shrink-0 shadow-[2px_2px_0px_#0A0A0A]">
@@ -273,37 +263,25 @@ export function AboutDeveloperSection({
                   {cap.desc}
                 </p>
               </div>
-            </motion.div>
+            </div>
           ))}
         </motion.div>
       </section>
 
       {/* Clean Manga Social Contact Cards */}
       <section className="space-y-4">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-          className="flex items-baseline justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3"
-        >
+        <div className="flex items-baseline justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3">
           <div className="flex items-center gap-2">
             <h2 className="font-display text-2xl text-[#0A0A0A]">Kontak &amp; Kanal Resmi</h2>
             <BlueVerifiedBadge size="sm" />
           </div>
           <span className="font-mono text-xs font-bold text-[#D61F26]">TERVERIFIKASI</span>
-        </motion.div>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {SOCIAL_LINKS.map((link, idx) => (
-            <motion.a
+          {SOCIAL_LINKS.map((link) => (
+            <a
               key={link.id}
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 24, delay: idx * 0.05 }}
-              whileHover={{ y: -3 }}
-              whileTap={{ scale: 0.96 }}
               href={link.href}
               target={link.id === 'email' ? undefined : '_blank'}
               rel={link.id === 'email' ? undefined : 'noopener noreferrer'}
@@ -323,7 +301,7 @@ export function AboutDeveloperSection({
                 </div>
               </div>
               <ExternalLink className="w-4 h-4 shrink-0 text-[#0A0A0A] group-hover:text-[#D61F26] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-            </motion.a>
+            </a>
           ))}
         </div>
       </section>

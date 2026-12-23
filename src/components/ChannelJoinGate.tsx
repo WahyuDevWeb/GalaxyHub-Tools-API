@@ -85,16 +85,17 @@ export function ChannelJoinGate({
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="fixed inset-0 z-50 bg-[#0A0A0A]/82 backdrop-blur-md flex items-center justify-center p-4"
+      transition={{ duration: 0.14 }}
+      className="fixed inset-0 z-50 bg-[#0A0A0A]/85 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="channel-gate-title"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.9, y: 24 }}
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-        className="w-full max-w-[420px] bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[10px_10px_0px_#0A0A0A] overflow-hidden"
+        transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
+        className="w-full max-w-[420px] bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[10px_10px_0px_#0A0A0A] overflow-hidden will-change-transform"
       >
         {/* Dramatic Compact Manga Banner Header */}
         <div className="relative h-36 bg-[#0A0A0A] overflow-hidden border-b-[3px] border-[#0A0A0A]">

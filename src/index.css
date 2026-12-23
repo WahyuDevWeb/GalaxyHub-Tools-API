@@ -19,8 +19,8 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    scroll-behavior: smooth;
     color-scheme: light;
+    overscroll-behavior-y: contain;
   }
 
   body {
@@ -103,8 +103,8 @@
   color: #0a0a0a;
   border: 2.5px solid #0a0a0a;
   box-shadow: 5px 5px 0px #0a0a0a;
-  transition: box-shadow 180ms cubic-bezier(0.22, 1.35, 0.36, 1),
-    transform 180ms cubic-bezier(0.22, 1.35, 0.36, 1);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, 0, 0);
 }
 
 .manga-panel-ink {
@@ -112,8 +112,8 @@
   color: #faf8f3;
   border: 2.5px solid #0a0a0a;
   box-shadow: 6px 6px 0px #d61f26;
-  transition: box-shadow 180ms cubic-bezier(0.22, 1.35, 0.36, 1),
-    transform 180ms cubic-bezier(0.22, 1.35, 0.36, 1);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, 0, 0);
 }
 
 .manga-panel-tone {
@@ -128,22 +128,22 @@
   color: #0a0a0a;
   border: 2px solid #0a0a0a;
   box-shadow: 4px 4px 0px #0a0a0a;
-  transition: transform 170ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    box-shadow 170ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    border-color 140ms ease,
-    background-color 140ms ease;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 110ms ease;
   will-change: transform;
 }
 
 .manga-card:hover {
   background: #faf8f3;
   border-color: #0a0a0a;
-  transform: translate(-3px, -3px);
+  transform: translate3d(-3px, -3px, 0);
   box-shadow: 7px 7px 0px #d61f26;
 }
 
 .manga-card:active {
-  transform: translate(3px, 3px) scale(0.985);
+  transform: translate3d(3px, 3px, 0) scale(0.985);
   box-shadow: 1px 1px 0px #0a0a0a;
 }
 
@@ -160,26 +160,26 @@
   gap: 0.25rem;
 }
 
-/* Manga Buttons — sharp ink outlines, punchy spring tactile press */
+/* Manga Buttons — sharp ink outlines, punchy 120fps compositor press */
 .manga-btn-ink {
   background: #0a0a0a;
   color: #faf8f3;
   border: 2px solid #0a0a0a;
   box-shadow: 4px 4px 0px #d61f26;
   font-weight: 700;
-  transition: transform 150ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    box-shadow 150ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    background-color 120ms ease;
+  transform: translate3d(0, 0, 0);
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 100ms ease;
 }
 
 .manga-btn-ink:hover:not(:disabled) {
   background: #1f1f1f;
-  transform: translate(-2px, -2px);
+  transform: translate3d(-2px, -2px, 0);
   box-shadow: 6px 6px 0px #d61f26;
 }
 
 .manga-btn-ink:active:not(:disabled) {
-  transform: translate(3px, 3px) scale(0.97);
+  transform: translate3d(3px, 3px, 0) scale(0.97);
   box-shadow: 1px 1px 0px #d61f26;
 }
 
@@ -189,19 +189,19 @@
   border: 2px solid #0a0a0a;
   box-shadow: 3px 3px 0px #0a0a0a;
   font-weight: 700;
-  transition: transform 150ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    box-shadow 150ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    background-color 120ms ease;
+  transform: translate3d(0, 0, 0);
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 100ms ease;
 }
 
 .manga-btn-paper:hover:not(:disabled) {
   background: #eceae3;
-  transform: translate(-2px, -2px);
+  transform: translate3d(-2px, -2px, 0);
   box-shadow: 5px 5px 0px #0a0a0a;
 }
 
 .manga-btn-paper:active:not(:disabled) {
-  transform: translate(2px, 2px) scale(0.97);
+  transform: translate3d(2px, 2px, 0) scale(0.97);
   box-shadow: 1px 1px 0px #0a0a0a;
 }
 
@@ -211,36 +211,36 @@
   border: 2px solid #0a0a0a;
   box-shadow: 4px 4px 0px #0a0a0a;
   font-weight: 700;
-  transition: transform 150ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    box-shadow 150ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    background-color 120ms ease;
+  transform: translate3d(0, 0, 0);
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 100ms ease;
 }
 
 .manga-btn-crimson:hover:not(:disabled) {
   background: #e32c33;
-  transform: translate(-2px, -2px);
+  transform: translate3d(-2px, -2px, 0);
   box-shadow: 6px 6px 0px #0a0a0a;
 }
 
 .manga-btn-crimson:active:not(:disabled) {
-  transform: translate(3px, 3px) scale(0.97);
+  transform: translate3d(3px, 3px, 0) scale(0.97);
   box-shadow: 1px 1px 0px #0a0a0a;
 }
 
 /* Lightweight tactile spring feedback for secondary buttons, tabs, links, and chips */
 .manga-tap {
-  transition: transform 140ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    box-shadow 140ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    background-color 120ms ease,
-    color 120ms ease;
+  transform: translate3d(0, 0, 0);
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 100ms ease,
+    color 100ms ease;
 }
 
 .manga-tap:hover:not(:disabled) {
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
 }
 
 .manga-tap:active:not(:disabled) {
-  transform: translate(1px, 2px) scale(0.96);
+  transform: translate3d(1px, 2px, 0) scale(0.96);
 }
 
 button:focus-visible,
@@ -494,21 +494,34 @@ a:focus-visible {
   animation: manga-shake 380ms ease-in-out;
 }
 
-/* Crisp radial Manga ink speedlines drifting strictly behind hero content */
+/* Crisp radial Manga ink speedlines drifting strictly on GPU compositor behind hero content */
 .manga-speedlines {
   background: repeating-conic-gradient(
     from 0deg,
-    rgba(10, 10, 10, 0.055) 0deg 2deg,
+    rgba(10, 10, 10, 0.05) 0deg 2deg,
     transparent 2deg 12deg
   );
-  animation: manga-speed-spin 60s linear infinite;
+  animation: manga-speed-spin 70s linear infinite;
   will-change: transform;
+  contain: strict;
+  backface-visibility: hidden;
 }
 
+/* Crisp static halftone pattern — zero continuous background-position repaints during scroll */
 .screentone-animated {
-  background-image: radial-gradient(rgba(10, 10, 10, 0.14) 1.05px, transparent 1.05px);
+  background-image: radial-gradient(rgba(10, 10, 10, 0.13) 1.05px, transparent 1.05px);
   background-size: 7px 7px;
-  animation: halftone-drift 12s linear infinite;
+}
+
+/* Off-screen virtualization for dense tool grids and API ledger rows */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 190px;
+}
+
+.cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 @keyframes gh-alert-drain {

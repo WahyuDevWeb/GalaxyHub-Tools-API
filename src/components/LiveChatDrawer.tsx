@@ -267,22 +267,26 @@ export function LiveChatDrawer({
   return (
     <AnimatePresence>
       {open && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0A0A0A]/75 backdrop-blur-[2px] flex items-end sm:items-center justify-end sm:p-5"
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          className="fixed inset-0 z-50 bg-[#0A0A0A]/78 flex items-end sm:items-center justify-end sm:p-5"
           role="dialog"
           aria-modal="true"
           aria-label="Live Chat GalaxyHub"
           onClick={onClose}
         >
           <motion.div
-            initial={{ y: '100%', opacity: 0.9 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: '100%', opacity: 0.9 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', stiffness: 440, damping: 36, mass: 0.78 }}
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${
               isAdmin ? 'sm:max-w-2xl' : 'sm:max-w-md'
-            } h-[100dvh] sm:h-[640px] sm:max-h-[88dvh] bg-[#FAF8F3] border-t-[3px] sm:border-[3px] border-[#0A0A0A] sm:shadow-[8px_8px_0px_#D61F26] flex flex-col overflow-hidden`}
+            } h-[100dvh] sm:h-[640px] sm:max-h-[88dvh] bg-[#FAF8F3] border-t-[3px] sm:border-[3px] border-[#0A0A0A] sm:shadow-[8px_8px_0px_#D61F26] flex flex-col overflow-hidden will-change-transform`}
           >
             {/* Header */}
             <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3 flex items-center justify-between gap-3 border-b-[3px] border-[#0A0A0A] shrink-0">
@@ -711,7 +715,7 @@ export function LiveChatDrawer({
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );

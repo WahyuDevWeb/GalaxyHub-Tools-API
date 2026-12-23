@@ -40,19 +40,23 @@ export function DeleteAccountModal({
   return (
     <AnimatePresence>
       {open && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0A0A0A]/85 backdrop-blur-sm flex items-center justify-center p-4"
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.12 }}
+          className="fixed inset-0 z-50 bg-[#0A0A0A]/84 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           onClick={() => !deleting && onClose()}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md manga-panel bg-[#FFFFFF]"
+            className="w-full max-w-md manga-panel bg-[#FFFFFF] will-change-transform"
           >
             <div className="bg-[#D61F26] text-white px-5 py-4 flex items-center justify-between border-b-[3px] border-[#0A0A0A]">
               <div className="flex items-center gap-2 font-display text-base">
@@ -122,7 +126,7 @@ export function DeleteAccountModal({
               </div>
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );

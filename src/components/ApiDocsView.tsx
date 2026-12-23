@@ -415,13 +415,7 @@ export function ApiDocsView({
       </div>
 
       {/* Endpoint Ledger Table */}
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.05 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-        className="manga-panel overflow-hidden"
-      >
+      <div className="manga-panel overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-[#0A0A0A] text-xs font-mono text-[#FAF8F3] border-b-2 border-[#0A0A0A]">
@@ -438,7 +432,7 @@ export function ApiDocsView({
               {visibleTools.map((ep) => {
                 const rowResult = results[ep.id];
                 return (
-                  <tr key={ep.id} className="hover:bg-[#F2EFE8] transition-colors">
+                  <tr key={ep.id} className="cv-row hover:bg-[#F2EFE8] transition-colors">
                     <td className="py-3 px-4 font-mono text-[11px] font-bold uppercase whitespace-nowrap text-[#52504A]">
                       {ep.folder}
                     </td>
@@ -500,7 +494,7 @@ export function ApiDocsView({
             </tbody>
           </table>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

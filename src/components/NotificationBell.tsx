@@ -150,13 +150,13 @@ export function NotificationBell({
             />
 
             <motion.div
-              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.98 }}
-              transition={{ duration: 0.14 }}
+              exit={{ opacity: 0, y: 5, scale: 0.97 }}
+              transition={{ type: 'spring', stiffness: 480, damping: 34, mass: 0.7 }}
               role="dialog"
               aria-label="Daftar Notifikasi"
-              className="fixed inset-x-3 top-[98px] max-h-[calc(100dvh-118px)] sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[380px] sm:max-h-[520px] flex flex-col bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] z-50 overflow-hidden"
+              className="fixed inset-x-3 top-[98px] max-h-[calc(100dvh-118px)] sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[380px] sm:max-h-[520px] flex flex-col bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] z-50 overflow-hidden will-change-transform"
             >
               <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3 flex items-center justify-between gap-2 border-b-[3px] border-[#0A0A0A] shrink-0">
                 <div className="flex items-center gap-2 min-w-0">

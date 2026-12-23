@@ -514,11 +514,10 @@ export function TopUpView({
               <motion.button
                 key={pkg.id}
                 type="button"
-                initial={{ opacity: 0, y: 20, scale: 0.96 }}
-                whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                viewport={{ once: true, amount: 0.15 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 24, delay: idx * 0.06 }}
-                whileHover={{ y: -5, transition: { duration: 0.15 } }}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ type: 'spring', stiffness: 440, damping: 34, delay: idx * 0.03 }}
+                whileHover={{ y: -4, transition: { duration: 0.11 } }}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => handleSelectPackage(pkg)}
                 className={`text-left border-[3px] border-[#0A0A0A] p-6 flex flex-col justify-between gap-5 transition-colors cursor-pointer relative ${
@@ -862,13 +861,7 @@ export function TopUpView({
       </section>
 
       {/* Order History */}
-      <motion.section
-        initial={{ opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.1 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-        className="space-y-4"
-      >
+      <section className="space-y-4">
         <h2 className="font-display text-2xl text-[#0A0A0A]">
           {isAdmin ? 'Semua Riwayat Pesanan TopUp' : 'Riwayat TopUp Anda'}
         </h2>
@@ -959,7 +952,7 @@ export function TopUpView({
             </div>
           )}
         </div>
-      </motion.section>
+      </section>
 
       {/* Proof Image Lightbox */}
       <AnimatePresence>
@@ -968,18 +961,20 @@ export function TopUpView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
             onClick={() => setLightboxImg(null)}
-            className="fixed inset-0 z-50 bg-[#0A0A0A]/90 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-[#0A0A0A]/90 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Preview Bukti Transaksi"
           >
             <motion.div
-              initial={{ scale: 0.92, opacity: 0 }}
+              initial={{ scale: 0.94, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.94, opacity: 0 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
               onClick={(e) => e.stopPropagation()}
-              className="relative max-w-2xl max-h-[88vh] bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-2"
+              className="relative max-w-2xl max-h-[88vh] bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-2 will-change-transform"
             >
               <button
                 type="button"

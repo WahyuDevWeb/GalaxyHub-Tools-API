@@ -219,19 +219,19 @@ export function ToolRunnerModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
-          className="fixed inset-0 z-40 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          transition={{ duration: 0.12 }}
+          className="fixed inset-0 z-40 bg-[#0A0A0A]/82 flex items-center justify-center p-3 sm:p-6"
           role="dialog"
           aria-modal="true"
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 20 }}
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 12 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl max-h-[90vh] flex flex-col manga-panel bg-[#FAF8F3] overflow-hidden"
+            className="w-full max-w-3xl max-h-[90vh] flex flex-col manga-panel bg-[#FAF8F3] overflow-hidden will-change-transform"
           >
             {/* Header */}
             <div className="bg-[#0A0A0A] text-[#FAF8F3] px-5 sm:px-6 py-4 flex items-start justify-between gap-4 border-b-[3px] border-[#0A0A0A] shrink-0">

@@ -1,100 +1,138 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 
 /**
  * Authentic Japanese Manga screentone (ami-ten) & subtle diagonal speedline background canvas.
- * Pure Sumi-e ink on crisp tankobon newsprint paper (#FAF8F3) — lightweight, zero delay, zero pop-comic colors.
+ * Optimized for 120fps: pre-renders the halftone dot field onto an offscreen buffer once per resize
+ * so each animation frame performs 1 GPU blit + 16 light diagonal speedlines with delta-time pacing.
  */
-export function VideoBackground() {
+function VideoBackgroundImpl() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     let rafId = 0;
-    let w = (canvas.width = window.innerWidth);
-    let h = (canvas.height = window.innerHeight);
+    let w = 0;
+    let h = 0;
 
-    const onResize = () => {
-      w = canvas.width = window.innerWidth;
-      h = canvas.height = window.innerHeight;
-    };
-    window.addEventListener('resize', onResize);
+    // Cached offscreen buffer holding newsprint paper + halftone dot vignette + crop marks
+    const staticBuffer = document.createElement('canvas');
+    const staticCtx = staticBuffer.getContext('2d', { alpha: false });
 
-    const lines = Array.from({ length: 22 }, () => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      speed: Math.random() * 0.5 + 0.18,
-      len: Math.random() * 170 + 70,
-      thick: Math.random() * 1.1 + 0.4,
-      alpha: Math.random() * 0.08 + 0.03,
+    const lines = Array.from({ length: 16 }, (_, i) => ({
+      x: ((i * 97) % 1000) / 1000,
+      y: ((i * 173) % 1000) / 1000,
+      speed: 22 + (i % 5) * 9, // px per second (refresh-rate independent)
+      len: 85 + (i % 4) * 38,
+      thick: 0.55 + (i % 3) * 0.28,
+      alpha: 0.035 + (i % 4) * 0.015,
     }));
 
-    const renderFrame = (time: number) => {
-      // Crisp tankobon newsprint paper base
-      ctx.fillStyle = '#FAF8F3';
-      ctx.fillRect(0, 0, w, h);
+    let lineCoords = lines.map((l) => ({
+      ...l,
+      px: l.x * (window.innerWidth || 1200),
+      py: l.y * (window.innerHeight || 800),
+    }));
 
-      // Subtle drifting screentone halftone dot grid
+    const buildStaticLayer = () => {
+      w = Math.max(1, window.innerWidth);
+      h = Math.max(1, window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      staticBuffer.width = canvas.width;
+      staticBuffer.height = canvas.height;
+      if (!staticCtx) return;
+
+      staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      staticCtx.fillStyle = '#FAF8F3';
+      staticCtx.fillRect(0, 0, w, h);
+
+      // Screentone dot grid rendered once per resize
       const spacing = 22;
-      const offsetX = reduced ? 0 : (time * 0.008) % spacing;
-      const offsetY = reduced ? 0 : (time * 0.005) % spacing;
-
-      for (let gx = -spacing + offsetX; gx < w + spacing; gx += spacing) {
-        for (let gy = -spacing + offsetY; gy < h + spacing; gy += spacing) {
+      for (let gx = 10; gx < w; gx += spacing) {
+        for (let gy = 10; gy < h; gy += spacing) {
           const edge = Math.min(gx / w, (w - gx) / w, gy / h, (h - gy) / h);
           const tone = Math.max(0.18, 1 - edge * 2.2);
-          ctx.beginPath();
-          ctx.arc(gx, gy, 0.8 + tone * 0.9, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(10, 10, 10, ${(0.04 + tone * 0.07).toFixed(3)})`;
-          ctx.fill();
+          staticCtx.beginPath();
+          staticCtx.arc(gx, gy, 0.8 + tone * 0.85, 0, Math.PI * 2);
+          staticCtx.fillStyle = `rgba(10, 10, 10, ${(0.04 + tone * 0.065).toFixed(3)})`;
+          staticCtx.fill();
         }
       }
 
-      // Delicate diagonal Japanese manga speedlines (kōka-sen)
-      for (const l of lines) {
+      // Print registration corner crop marks
+      staticCtx.strokeStyle = 'rgba(10, 10, 10, 0.14)';
+      staticCtx.lineWidth = 1;
+      const pad = 16;
+      const tick = 18;
+      staticCtx.beginPath();
+      staticCtx.moveTo(pad, pad + tick);
+      staticCtx.lineTo(pad, pad);
+      staticCtx.lineTo(pad + tick, pad);
+      staticCtx.moveTo(w - pad - tick, pad);
+      staticCtx.lineTo(w - pad, pad);
+      staticCtx.lineTo(w - pad, pad + tick);
+      staticCtx.moveTo(pad, h - pad - tick);
+      staticCtx.lineTo(pad, h - pad);
+      staticCtx.lineTo(pad + tick, h - pad);
+      staticCtx.moveTo(w - pad - tick, h - pad);
+      staticCtx.lineTo(w - pad, h - pad);
+      staticCtx.lineTo(w - pad, h - pad - tick);
+      staticCtx.stroke();
+    };
+
+    buildStaticLayer();
+
+    let resizeRaf = 0;
+    const onResize = () => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        buildStaticLayer();
+        if (reduced) renderFrame(performance.now());
+      });
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+
+    let lastTime = performance.now();
+
+    const renderFrame = (now: number) => {
+      if (document.hidden) {
+        lastTime = now;
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      // Single fast blit of static screentone background
+      ctx.drawImage(staticBuffer, 0, 0, w, h);
+
+      // Subtle diagonal Japanese manga speedlines synced cleanly across 60/90/120Hz displays
+      for (const l of lineCoords) {
         if (!reduced) {
-          l.x += l.speed * 1.1;
-          l.y -= l.speed * 0.6;
-          if (l.x - l.len > w || l.y + l.len < 0) {
-            l.x = -l.len - Math.random() * 140;
-            l.y = Math.random() * (h + 220);
+          l.px += l.speed * 1.1 * dt;
+          l.py -= l.speed * 0.6 * dt;
+          if (l.px - l.len > w || l.py + l.len < 0) {
+            l.px = -l.len - Math.random() * 120;
+            l.py = Math.random() * (h + 200);
           }
         }
         ctx.strokeStyle = `rgba(10, 10, 10, ${l.alpha.toFixed(3)})`;
         ctx.lineWidth = l.thick;
         ctx.beginPath();
-        ctx.moveTo(l.x, l.y);
-        ctx.lineTo(l.x + l.len, l.y - l.len * 0.54);
+        ctx.moveTo(l.px, l.py);
+        ctx.lineTo(l.px + l.len, l.py - l.len * 0.54);
         ctx.stroke();
       }
-
-      // Print registration corner crop marks (authentic Japanese manga page bleed guides)
-      ctx.strokeStyle = 'rgba(10, 10, 10, 0.14)';
-      ctx.lineWidth = 1;
-      const pad = 16;
-      const tick = 18;
-      // Top-left
-      ctx.beginPath();
-      ctx.moveTo(pad, pad + tick);
-      ctx.lineTo(pad, pad);
-      ctx.lineTo(pad + tick, pad);
-      // Top-right
-      ctx.moveTo(w - pad - tick, pad);
-      ctx.lineTo(w - pad, pad);
-      ctx.lineTo(w - pad, pad + tick);
-      // Bottom-left
-      ctx.moveTo(pad, h - pad - tick);
-      ctx.lineTo(pad, h - pad);
-      ctx.lineTo(pad + tick, h - pad);
-      // Bottom-right
-      ctx.moveTo(w - pad - tick, h - pad);
-      ctx.lineTo(w - pad, h - pad);
-      ctx.lineTo(w - pad, h - pad - tick);
-      ctx.stroke();
 
       if (!reduced) {
         rafId = requestAnimationFrame(renderFrame);
@@ -102,15 +140,22 @@ export function VideoBackground() {
     };
 
     rafId = requestAnimationFrame(renderFrame);
+
     return () => {
       cancelAnimationFrame(rafId);
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
       window.removeEventListener('resize', onResize);
     };
   }, []);
 
   return (
-    <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none bg-[#FAF8F3]">
+    <div
+      className="fixed inset-0 -z-10 overflow-hidden pointer-events-none bg-[#FAF8F3]"
+      style={{ contain: 'strict', transform: 'translate3d(0,0,0)' }}
+    >
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
     </div>
   );
 }
+
+export const VideoBackground = memo(VideoBackgroundImpl);

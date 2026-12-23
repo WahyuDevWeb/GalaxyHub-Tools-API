@@ -1592,17 +1592,26 @@ export function AdminDashboardView({
       </section>
 
       {/* Limit Editor Modal */}
-      {limitTarget && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setLimitTarget(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md manga-panel bg-[#FAF8F3] overflow-hidden"
+      <AnimatePresence>
+        {limitTarget && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            className="fixed inset-0 z-50 bg-[#0A0A0A]/82 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setLimitTarget(null)}
           >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md manga-panel bg-[#FAF8F3] overflow-hidden will-change-transform"
+            >
             <div className="bg-[#0A0A0A] text-white px-5 py-3.5 flex items-center justify-between">
               <div className="font-display text-base">Kelola Limit User</div>
               <button
@@ -1709,22 +1718,32 @@ export function AdminDashboardView({
                 </span>
               </button>
             </form>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Send Notification Modal */}
-      {notifOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setNotifOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md manga-panel bg-[#FAF8F3] overflow-hidden"
+      <AnimatePresence>
+        {notifOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            className="fixed inset-0 z-50 bg-[#0A0A0A]/82 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setNotifOpen(false)}
           >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md manga-panel bg-[#FAF8F3] overflow-hidden will-change-transform"
+            >
             <div className="bg-[#0A0A0A] text-white px-5 py-3.5 flex items-center justify-between">
               <div className="font-display text-base">
                 {notifTarget === 'all' ? 'Broadcast Semua User' : 'Kirim Notifikasi'}
@@ -1773,47 +1792,58 @@ export function AdminDashboardView({
                 <span>Kirim Notifikasi</span>
               </button>
             </form>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Delete Confirm Modal */}
-      {deleteTargetEmail && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0A0A0A]/80 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setDeleteTargetEmail(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm manga-panel bg-[#FAF8F3] p-5 space-y-4"
+      <AnimatePresence>
+        {deleteTargetEmail && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            className="fixed inset-0 z-50 bg-[#0A0A0A]/82 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setDeleteTargetEmail(null)}
           >
-            <div className="font-display text-lg text-[#D61F26]">Hapus Akun Permanen?</div>
-            <p className="text-xs text-[#35332E] leading-relaxed">
-              Akun <strong>{deleteTargetEmail}</strong> beserta seluruh datanya akan dihapus permanen. Jumlah Online real-time akan otomatis berkurang.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTargetEmail(null)}
-                className="manga-btn-paper px-4 py-2 text-xs cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => handleDeleteUser(deleteTargetEmail)}
-                className="manga-btn-crimson px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Ya, Hapus</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm manga-panel bg-[#FAF8F3] p-5 space-y-4 will-change-transform"
+            >
+              <div className="font-display text-lg text-[#D61F26]">Hapus Akun Permanen?</div>
+              <p className="text-xs text-[#35332E] leading-relaxed">
+                Akun <strong>{deleteTargetEmail}</strong> beserta seluruh datanya akan dihapus permanen. Jumlah Online real-time akan otomatis berkurang.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTargetEmail(null)}
+                  className="manga-btn-paper px-4 py-2 text-xs cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => handleDeleteUser(deleteTargetEmail)}
+                  className="manga-btn-crimson px-4 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Ya, Hapus</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {/* Proof Image Lightbox Modal */}
       <AnimatePresence>
         {proofLightbox && (
@@ -1821,18 +1851,20 @@ export function AdminDashboardView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
             onClick={() => setProofLightbox(null)}
-            className="fixed inset-0 z-50 bg-[#0A0A0A]/90 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-[#0A0A0A]/90 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Bukti Transfer User"
           >
             <motion.div
-              initial={{ scale: 0.92, opacity: 0 }}
+              initial={{ scale: 0.94, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.94, opacity: 0 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
               onClick={(e) => e.stopPropagation()}
-              className="relative max-w-2xl max-h-[88vh] bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-2"
+              className="relative max-w-2xl max-h-[88vh] bg-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[8px_8px_0px_#D61F26] p-2 will-change-transform"
             >
               <button
                 type="button"

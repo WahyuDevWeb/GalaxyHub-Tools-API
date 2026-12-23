@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { motion, AnimatePresence, useScroll, useSpring, useTransform } from 'framer-motion';
 import {
@@ -137,16 +137,21 @@ function clearLocalSession() {
 export default function App() {
   const { scrollYProgress } = useScroll();
   const scrollBarScale = useSpring(scrollYProgress, {
-    stiffness: 280,
-    damping: 32,
+    stiffness: 420,
+    damping: 36,
     restDelta: 0.001,
   });
   const heroSideParallaxY = useTransform(scrollYProgress, [0, 0.35], [0, -24]);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const showScrollTopRef = useRef(false);
 
   useEffect(() => {
     const onScroll = () => {
-      setShowScrollTop(window.scrollY > 360);
+      const next = window.scrollY > 360;
+      if (next !== showScrollTopRef.current) {
+        showScrollTopRef.current = next;
+        setShowScrollTop(next);
+      }
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -1334,12 +1339,12 @@ export default function App() {
       )}
 
       {/* Top Sticky Chrome: Pinned User & Online Status Bar AT THE VERY TOP + Main Navbar */}
-      <header className="sticky top-0 z-30 border-b-[3px] border-[#0A0A0A] bg-[#FAF8F3]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b-[3px] border-[#0A0A0A] bg-[#FAF8F3]">
         {/* Scroll-linked Crimson Manga Reading Progress Bar */}
         <motion.div
           aria-hidden="true"
           style={{ scaleX: scrollBarScale }}
-          className="h-[3px] w-full bg-[#D61F26] origin-left"
+          className="h-[3px] w-full bg-[#D61F26] origin-left will-change-transform"
         />
         {/* VERY TOP BAR: Live Registered Online Users + Dedicated Non-Colliding Limit Strip + Active User */}
         <div className="bg-[#0A0A0A] text-[#FAF8F3] border-b border-white/15">
@@ -1627,7 +1632,7 @@ export default function App() {
       {/* Main Content Container */}
       <main
         className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 ${
-          channelGateOpen ? 'pointer-events-none select-none blur-sm' : ''
+          channelGateOpen ? 'pointer-events-none select-none' : ''
         }`}
         aria-hidden={channelGateOpen}
       >
@@ -1635,10 +1640,10 @@ export default function App() {
           {view === 'overview' && (
             <motion.div
               key="view-overview"
-              initial={{ opacity: 0, y: 18, scale: 0.99 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, transition: { duration: 0.09 } }}
+              transition={{ type: 'spring', stiffness: 440, damping: 34, mass: 0.72 }}
               className="space-y-10"
             >
               <section className="manga-panel screentone-animated p-6 sm:p-11 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end relative overflow-hidden">
@@ -1717,13 +1722,7 @@ export default function App() {
               </section>
 
               {/* Crisp Manga Highlight Strip — Full Text Always Visible (No Clipping) */}
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
-                transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-                className="bg-[#0A0A0A] text-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] px-4 py-3 font-mono text-[11px] sm:text-xs font-bold tracking-wide uppercase flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-6 gap-y-2 text-center"
-              >
+              <div className="bg-[#0A0A0A] text-[#FAF8F3] border-[3px] border-[#0A0A0A] shadow-[4px_4px_0px_#D61F26] px-4 py-3 font-mono text-[11px] sm:text-xs font-bold tracking-wide uppercase flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-6 gap-y-2 text-center">
                 {[
                   `${toolsCatalog.length} Endpoint API Aktif`,
                   `${categoriesList.length - 1} Kategori Lengkap`,
@@ -1738,7 +1737,7 @@ export default function App() {
                     <span>{label}</span>
                   </span>
                 ))}
-              </motion.div>
+              </div>
 
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {[
@@ -1757,12 +1756,11 @@ export default function App() {
                 ].map((stat, idx) => (
                   <motion.div
                     key={stat.label}
-                    initial={{ opacity: 0, y: 20, scale: 0.95 }}
-                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                    viewport={{ once: true, amount: 0.2 }}
-                    transition={{ type: 'spring', stiffness: 320, damping: 22, delay: idx * 0.05 }}
-                    whileHover={{ y: -5, rotate: idx % 2 === 0 ? -0.6 : 0.6, transition: { duration: 0.14 } }}
-                    whileTap={{ scale: 0.96 }}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 440, damping: 34, delay: idx * 0.03 }}
+                    whileHover={{ y: -4, transition: { duration: 0.11 } }}
+                    whileTap={{ scale: 0.97 }}
                     className="manga-panel p-5 flex flex-col justify-between gap-2 cursor-default"
                   >
                     <div className="flex items-center justify-between font-mono text-[11px] font-bold text-[#52504A]">
@@ -1777,13 +1775,7 @@ export default function App() {
               </section>
 
               <section className="space-y-5">
-                <motion.div
-                  initial={{ opacity: 0, y: 14 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.25 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-                  className="flex items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3"
-                >
+                <div className="flex items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-3">
                   <div>
                     <h2 className="font-display text-2xl sm:text-3xl text-[#0A0A0A]">
                       Endpoint Pilihan
@@ -1798,7 +1790,7 @@ export default function App() {
                   >
                     Lihat semua ({toolsCatalog.length})
                   </motion.button>
-                </motion.div>
+                </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                   {featuredTools.map((tool, idx) => (
@@ -2067,13 +2059,7 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <motion.footer
-        initial={{ opacity: 0, y: 12 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.2 }}
-        transition={{ duration: 0.24 }}
-        className="border-t-[3px] border-[#0A0A0A] bg-[#0A0A0A] mt-12"
-      >
+      <footer className="border-t-[3px] border-[#0A0A0A] bg-[#0A0A0A] mt-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-[#DCDAD2]">
           <div>
             © 2026 <span className="text-[#FAF8F3] font-bold">{DEVELOPER.name}</span> · GalaxyHub Tools &amp; API
@@ -2092,7 +2078,7 @@ export default function App() {
             ))}
           </div>
         </div>
-      </motion.footer>
+      </footer>
 
       {/* Floating Scroll-to-Top + Live Chat Triggers */}
       <div className="fixed bottom-5 right-5 z-30 flex items-center gap-2.5">
@@ -2217,7 +2203,7 @@ export default function App() {
   );
 }
 
-function ToolCard({
+const ToolCard = memo(function ToolCard({
   index,
   tool,
   isFavorite,
@@ -2233,13 +2219,7 @@ function ToolCard({
   const numStr = String(index).padStart(2, '0');
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 18, scale: 0.97 }}
-      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-      viewport={{ once: true, amount: 0.08 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 24, delay: Math.min(index - 1, 8) * 0.025 }}
-      whileHover={{ y: -4 }}
-      whileTap={{ scale: 0.97 }}
+    <div
       onClick={() => onOpen(tool)}
       role="button"
       tabIndex={0}
@@ -2249,7 +2229,7 @@ function ToolCard({
           onOpen(tool);
         }
       }}
-      className="manga-card p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D61F26] group"
+      className="manga-card cv-auto p-5 flex flex-col justify-between gap-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D61F26] group"
     >
       <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-3">
@@ -2265,23 +2245,21 @@ function ToolCard({
               {tool.name}
             </h3>
           </div>
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.8, rotate: -14 }}
             onClick={(e) => {
               e.stopPropagation();
               onToggleFavorite(tool.id);
             }}
             aria-label={isFavorite ? 'Hapus dari favorit' : 'Simpan favorit'}
-            className={`p-1.5 border-2 transition-colors cursor-pointer shrink-0 ${
+            className={`manga-tap p-1.5 border-2 cursor-pointer shrink-0 ${
               isFavorite
                 ? 'bg-[#D61F26] border-[#0A0A0A] text-white'
                 : 'bg-[#FAF8F3] border-[#0A0A0A] text-[#52504A] hover:bg-[#0A0A0A] hover:text-white'
             }`}
           >
             <Bookmark className={`w-3.5 h-3.5 ${isFavorite ? 'fill-white' : ''}`} />
-          </motion.button>
+          </button>
         </div>
         <p className="text-xs text-[#52504A] leading-relaxed font-medium break-words">
           {tool.description}
@@ -2297,6 +2275,6 @@ function ToolCard({
           <ArrowUpRight className="w-3.5 h-3.5 text-[#D61F26] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
         </span>
       </div>
-    </motion.div>
+    </div>
   );
-}
+});

@@ -582,16 +582,6 @@ a:focus-visible {
   100% { transform: translateY(0); opacity: 1; }
 }
 
-@keyframes gh-splash-rail-sweep {
-  0% { transform: translateX(-110%); }
-  100% { transform: translateX(260%); }
-}
-
-@keyframes gh-splash-rail-fill {
-  0% { transform: scaleX(0.35); }
-  100% { transform: scaleX(1); }
-}
-
 .gh-splash-orbit-slow {
   transform-box: view-box;
   transform-origin: 60px 60px;
@@ -660,28 +650,39 @@ a:focus-visible {
   animation: gh-splash-fade-up 620ms cubic-bezier(0.16, 1, 0.3, 1) 700ms both;
 }
 
-.gh-splash-rail-indeterminate {
-  animation: gh-splash-rail-sweep 1.45s cubic-bezier(0.45, 0, 0.25, 1) infinite;
-  will-change: transform;
-}
-
-.gh-splash-rail-complete {
-  animation: gh-splash-rail-fill 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform;
-}
-
 .gh-splash-curtain-top,
 .gh-splash-curtain-bottom {
-  transition: transform 640ms cubic-bezier(0.76, 0, 0.24, 1);
+  transition: transform 740ms cubic-bezier(0.77, 0, 0.175, 1) 90ms;
   will-change: transform;
 }
 
 .gh-splash-curtain-top-exit {
-  transform: translateY(-102%);
+  transform: translateY(-104%);
 }
 
 .gh-splash-curtain-bottom-exit {
-  transform: translateY(102%);
+  transform: translateY(104%);
+}
+
+@keyframes gh-splash-beam-split {
+  0% { transform: scaleX(0); opacity: 0.25; }
+  45% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1.05); opacity: 0; }
+}
+
+.gh-splash-beam-split {
+  animation: gh-splash-beam-split 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes gh-splash-content-exit {
+  0% { transform: scale(1) translateY(0); opacity: 1; filter: blur(0px); }
+  100% { transform: scale(1.06) translateY(-10px); opacity: 0; filter: blur(4px); }
+}
+
+.gh-splash-content-exit {
+  animation: gh-splash-content-exit 520ms cubic-bezier(0.32, 0, 0.2, 1) 80ms forwards;
+  will-change: transform, opacity, filter;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -691,14 +692,15 @@ a:focus-visible {
   .manga-pop-in, .manga-float, .manga-pulse-dot, .manga-stamp, .manga-shake, .manga-speedlines, .screentone-animated, .gh-alert-progress,
   .gh-splash-orbit-slow, .gh-splash-orbit-reverse, .gh-splash-ring-breathe, .gh-splash-stroke-draw, .gh-splash-monogram-draw,
   .gh-splash-seal-pop, .gh-splash-wordmark-rise, .gh-splash-rule-expand, .gh-splash-fade-up, .gh-splash-fade-up-late,
-  .gh-splash-rail-indeterminate, .gh-splash-rail-complete {
+  .gh-splash-beam-split, .gh-splash-content-exit {
     animation: none;
     stroke-dashoffset: 0;
     opacity: 1;
     transform: none;
+    filter: none;
   }
   .gh-splash-curtain-top, .gh-splash-curtain-bottom {
-    transition: opacity 220ms ease;
+    transition: opacity 260ms ease;
   }
   .gh-splash-curtain-top-exit, .gh-splash-curtain-bottom-exit {
     transform: none;

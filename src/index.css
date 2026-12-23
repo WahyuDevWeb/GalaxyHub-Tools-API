@@ -690,20 +690,7 @@ a:focus-visible {
     transition: none;
   }
   .manga-pop-in, .manga-float, .manga-pulse-dot, .manga-stamp, .manga-shake, .manga-speedlines, .screentone-animated, .gh-alert-progress,
-  .gh-splash-orbit-slow, .gh-splash-orbit-reverse, .gh-splash-ring-breathe, .gh-splash-stroke-draw, .gh-splash-monogram-draw,
-  .gh-splash-seal-pop, .gh-splash-wordmark-rise, .gh-splash-rule-expand, .gh-splash-fade-up, .gh-splash-fade-up-late,
-  .gh-splash-beam-split, .gh-splash-content-exit {
+  .gh-splash-orbit-slow, .gh-splash-orbit-reverse, .gh-splash-ring-breathe {
     animation: none;
-    stroke-dashoffset: 0;
-    opacity: 1;
-    transform: none;
-    filter: none;
-  }
-  .gh-splash-curtain-top, .gh-splash-curtain-bottom {
-    transition: opacity 260ms ease;
-  }
-  .gh-splash-curtain-top-exit, .gh-splash-curtain-bottom-exit {
-    transform: none;
-    opacity: 0;
   }
 }

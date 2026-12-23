@@ -7,17 +7,14 @@ interface BrandSplashProps {
 
 const TOTAL_DURATION_MS = 5000;
 const EXIT_DURATION_MS = 850;
-const ENTER_HOLD_MS = TOTAL_DURATION_MS - EXIT_DURATION_MS; // 4150ms silky 0 -> 100% ramp
-const BAR_COMPLETE_AT_MS = ENTER_HOLD_MS - 180; // Hits 100% cleanly before curtain splits
+const ENTER_HOLD_MS = TOTAL_DURATION_MS - EXIT_DURATION_MS; // 4150ms smooth 0 -> 100% progress
+const BAR_COMPLETE_AT_MS = ENTER_HOLD_MS - 180; // Hits 100% right before curtain parts
 
-function easeInOutQuart(t: number): number {
-  return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 export function BrandSplash({ ready, onFinished }: BrandSplashProps) {
-  const mountedAtRef = useRef<number>(
-    typeof performance !== 'undefined' ? performance.now() : Date.now()
-  );
   const readyRef = useRef<boolean>(ready);
   const exitStartedRef = useRef<boolean>(false);
 
@@ -28,54 +25,103 @@ export function BrandSplash({ ready, onFinished }: BrandSplashProps) {
     readyRef.current = ready;
   }, [ready]);
 
+  // Hard-lock viewport & document scroll while splash overlay is mounted so nothing behind leaks or shifts
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-    if (prefersReduced) {
-      if (!ready) return;
-      setProgress(100);
-      const t1 = window.setTimeout(() => setPhase('exit'), 250);
-      const t2 = window.setTimeout(onFinished, 550);
-      return () => {
-        window.clearTimeout(t1);
-        window.clearTimeout(t2);
-      };
-    }
+    const html = document.documentElement;
+    const body = document.body;
 
+    const prev = {
+      htmlOverflow: html.style.overflow,
+      htmlHeight: html.style.height,
+      htmlOverscroll: html.style.overscrollBehavior,
+      bodyOverflow: body.style.overflow,
+      bodyHeight: body.style.height,
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyLeft: body.style.left,
+      bodyRight: body.style.right,
+      bodyWidth: body.style.width,
+      bodyTouchAction: body.style.touchAction,
+      bodyOverscroll: body.style.overscrollBehavior,
+    };
+
+    window.scrollTo(0, 0);
+    html.style.overflow = 'hidden';
+    html.style.height = '100%';
+    html.style.overscrollBehavior = 'none';
+
+    body.style.overflow = 'hidden';
+    body.style.height = '100%';
+    body.style.position = 'fixed';
+    body.style.top = '0';
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.touchAction = 'none';
+    body.style.overscrollBehavior = 'none';
+
+    const preventScroll = (e: Event) => {
+      e.preventDefault();
+    };
+
+    window.addEventListener('touchmove', preventScroll, { passive: false });
+    window.addEventListener('wheel', preventScroll, { passive: false });
+
+    return () => {
+      window.removeEventListener('touchmove', preventScroll);
+      window.removeEventListener('wheel', preventScroll);
+
+      html.style.overflow = prev.htmlOverflow;
+      html.style.height = prev.htmlHeight;
+      html.style.overscrollBehavior = prev.htmlOverscroll;
+
+      body.style.overflow = prev.bodyOverflow;
+      body.style.height = prev.bodyHeight;
+      body.style.position = prev.bodyPosition;
+      body.style.top = prev.bodyTop;
+      body.style.left = prev.bodyLeft;
+      body.style.right = prev.bodyRight;
+      body.style.width = prev.bodyWidth;
+      body.style.touchAction = prev.bodyTouchAction;
+      body.style.overscrollBehavior = prev.bodyOverscroll;
+    };
+  }, []);
+
+  // Continuous 5-second animation timeline (works reliably even when system reduced-motion is enabled)
+  useEffect(() => {
     let rafId = 0;
     let finishTimer = 0;
-    let readyAtTime: number | null = readyRef.current ? mountedAtRef.current : null;
+    let startTime: number | null = null;
+    let readyElapsed: number | null = readyRef.current ? 0 : null;
 
     const tick = (now: number) => {
-      if (readyRef.current && readyAtTime === null) {
-        readyAtTime = now;
+      if (startTime === null) {
+        startTime = now;
       }
 
-      const elapsed = Math.max(0, now - mountedAtRef.current);
+      const elapsed = Math.max(0, now - startTime);
+
+      if (readyRef.current && readyElapsed === null) {
+        readyElapsed = elapsed;
+      }
 
       if (!exitStartedRef.current) {
         let nextPct: number;
 
         if (readyRef.current) {
-          // Smooth continuous 0 -> 100% curve across ~4 seconds; if auth finished late, glide smoothly over final 350ms
-          const finishTarget = Math.max(
-            BAR_COMPLETE_AT_MS,
-            (readyAtTime ?? now) - mountedAtRef.current + 360
-          );
+          const finishTarget = Math.max(BAR_COMPLETE_AT_MS, (readyElapsed ?? 0) + 360);
           const linear = Math.min(1, elapsed / finishTarget);
-          nextPct = Math.min(100, easeInOutQuart(linear) * 100);
+          nextPct = Math.min(100, easeInOutCubic(linear) * 100);
         } else {
-          // Auth still initializing: glide up to 94% and wait gracefully without stalling abruptly
           const linear = Math.min(1, elapsed / BAR_COMPLETE_AT_MS);
-          nextPct = Math.min(94, easeInOutQuart(linear) * 94);
+          nextPct = Math.min(94, easeInOutCubic(linear) * 94);
         }
 
         setProgress(nextPct);
 
-        const holdReached = elapsed >= ENTER_HOLD_MS;
-        if (readyRef.current && holdReached && nextPct >= 99.6) {
+        if (readyRef.current && elapsed >= ENTER_HOLD_MS && nextPct >= 99.6) {
           setProgress(100);
           exitStartedRef.current = true;
           setPhase('exit');
@@ -113,11 +159,9 @@ export function BrandSplash({ ready, onFinished }: BrandSplashProps) {
       role="status"
       aria-live="polite"
       aria-label="Memuat GalaxyHub"
-      className={`fixed inset-0 z-[120] overflow-hidden select-none ${
-        exiting ? 'pointer-events-none' : 'pointer-events-auto'
-      }`}
+      className="fixed inset-0 w-full h-full z-[120] overflow-hidden overscroll-none touch-none select-none"
     >
-      {/* Upper Obsidian Lacquer Curtain — reveals page with luminous champagne trim */}
+      {/* Upper Obsidian Lacquer Curtain */}
       <div
         className={`gh-splash-curtain-top absolute inset-x-0 top-0 h-1/2 bg-[#070707] ${
           exiting ? 'gh-splash-curtain-top-exit' : ''
@@ -178,24 +222,24 @@ export function BrandSplash({ ready, onFinished }: BrandSplashProps) {
         </div>
       </div>
 
-      {/* Centerpiece Identity Lockup — Optically Centered Higher for True Visual Balance */}
-      <div className="relative z-10 h-full w-full flex flex-col items-center justify-center px-5 pb-10 sm:pb-8 text-center">
+      {/* Centerpiece Identity Lockup — Lifted cleanly into true optical center */}
+      <div className="relative z-10 h-full w-full flex flex-col items-center justify-center px-5 text-center">
         <div
-          className={`relative flex flex-col items-center justify-center w-full max-w-md ${
+          className={`relative flex flex-col items-center justify-center w-full max-w-md -translate-y-11 sm:-translate-y-8 ${
             exiting ? 'gh-splash-content-exit' : ''
           }`}
         >
-          {/* Ambient Concentric Halo Rings Aligned Strictly to Emblem & Wordmark Center */}
+          {/* Ambient Concentric Halo Rings Aligned to Centerpiece */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
+            className="pointer-events-none absolute left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
           >
-            <div className="w-[330px] h-[330px] sm:w-[460px] sm:h-[460px] rounded-full border border-[#D6C29B]/[0.065] gh-splash-ring-breathe" />
-            <div className="absolute w-[230px] h-[230px] sm:w-[320px] sm:h-[320px] rounded-full border border-[#D6C29B]/[0.09]" />
+            <div className="w-[320px] h-[320px] sm:w-[460px] sm:h-[460px] rounded-full border border-[#D6C29B]/[0.065] gh-splash-ring-breathe" />
+            <div className="absolute w-[224px] h-[224px] sm:w-[320px] sm:h-[320px] rounded-full border border-[#D6C29B]/[0.09]" />
           </div>
 
           {/* Sculpted Monogram Crest */}
-          <div className="relative w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] mb-5 flex items-center justify-center">
+          <div className="relative w-[84px] h-[84px] sm:w-[100px] sm:h-[100px] mb-4 flex items-center justify-center">
             <div className="absolute inset-1 rounded-full bg-[radial-gradient(circle,rgba(214,194,155,0.18)_0%,rgba(214,31,38,0.07)_54%,transparent_74%)] blur-xl" />
 
             <svg
@@ -300,7 +344,7 @@ export function BrandSplash({ ready, onFinished }: BrandSplashProps) {
           </div>
 
           {/* Expanding Hairline Rule with Center Vermilion Diamond */}
-          <div className="relative mt-3.5 mb-3 w-48 sm:w-64 flex items-center justify-center">
+          <div className="relative mt-3 mb-2.5 w-48 sm:w-64 flex items-center justify-center">
             <div className="w-full h-px bg-gradient-to-r from-transparent via-[#D6C29B]/55 to-transparent gh-splash-rule-expand origin-center" />
             <span className="absolute w-1.5 h-1.5 bg-[#D61F26] rotate-45 gh-splash-seal-pop" />
           </div>
@@ -311,10 +355,10 @@ export function BrandSplash({ ready, onFinished }: BrandSplashProps) {
           </p>
 
           {/* Silky 60fps Calibrated Progress Bar */}
-          <div className="mt-7 w-60 sm:w-72 flex flex-col items-center gap-2.5 gh-splash-fade-up-late">
-            <div className="relative w-full h-[2.5px] bg-white/[0.10] overflow-hidden rounded-full">
+          <div className="mt-6 w-60 sm:w-72 flex flex-col items-center gap-2.5 gh-splash-fade-up-late">
+            <div className="relative w-full h-[3px] bg-white/[0.12] overflow-hidden rounded-full">
               <div
-                className="absolute inset-0 origin-left bg-gradient-to-r from-[#D61F26] via-[#E8D5B0] to-[#FFFDF7] will-change-transform"
+                className="absolute inset-0 origin-left bg-gradient-to-r from-[#D61F26] via-[#D6C29B] to-[#FFFDF7] will-change-transform shadow-[0_0_10px_rgba(232,213,176,0.45)]"
                 style={{ transform: `scaleX(${Math.max(0.015, progress / 100)})` }}
               />
             </div>

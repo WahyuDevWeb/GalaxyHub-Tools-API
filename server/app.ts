@@ -11,7 +11,7 @@ import {
   type NexaEndpointDef,
 } from '../src/data/nexaEndpoints.ts';
 import { isJwtFormat, verifyFirebaseIdTokenLocally } from '../src/lib/firebase-admin.ts';
-import { isSqlConfigured } from '../src/db/index.ts';
+import { getDatabaseProvider, isSqlConfigured } from '../src/db/index.ts';
 import {
   deleteAllDbNotifications,
   deleteAtomicUserLimit,
@@ -2257,6 +2257,7 @@ export function createApp() {
       adminEmail: getAdminEmail(),
       adminPasswordConfigured: envAdminSet || Boolean(claimedAdminPasswordHash),
       databaseConnected: isSqlConfigured(),
+      databaseProvider: getDatabaseProvider(),
       lastSyncAt: lastCatalogSyncAt || null,
     });
   });

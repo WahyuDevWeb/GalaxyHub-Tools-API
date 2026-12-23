@@ -1,23 +1,13 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
+import { isD1Configured } from './d1.ts';
 
 declare global {
   var _postgresPool: Pool | undefined;
 }
 
-const REMOTE_TLS_HOST_SUFFIXES = [
-  '.neon.tech',
-  '.supabase.co',
-  '.supabase.com',
-  '.render.com',
-  '.railway.app',
-  '.aivencloud.com',
-  '.cockroachlabs.cloud',
-  '.rds.amazonaws.com',
-  '.database.azure.com',
-  '.planetscale.com',
-];
+export type DatabaseProvider = 'cloudflare-d1' | 'postgres' | 'none';
 
 function isLocalOrPrivatePgHost(host: string): boolean {
   const lower = host.trim().toLowerCase();
@@ -111,18 +101,25 @@ export function resolvePgConfig(): ResolvedPgConfig {
   } else if (sslMode === 'require' || sslMode === 'verify-full' || sslMode === 'verify-ca' || sslMode === 'prefer') {
     ssl = { rejectUnauthorized: true };
   } else if (!isLocalOrPrivatePgHost(hostLower)) {
-    const isKnownManagedHost = REMOTE_TLS_HOST_SUFFIXES.some((suffix) => hostLower.endsWith(suffix));
-    if (isKnownManagedHost || Boolean(process.env['VERCEL'])) {
-      ssl = { rejectUnauthorized: true };
-    }
+    ssl = { rejectUnauthorized: true };
   }
 
   return { host, port, user, password, database, ssl };
 }
 
-export function isSqlConfigured(): boolean {
+export function isPgConfigured(): boolean {
   const cfg = resolvePgConfig();
   return Boolean(cfg.host && cfg.user && cfg.password && cfg.database);
+}
+
+export function getDatabaseProvider(): DatabaseProvider {
+  if (isD1Configured()) return 'cloudflare-d1';
+  if (isPgConfigured()) return 'postgres';
+  return 'none';
+}
+
+export function isSqlConfigured(): boolean {
+  return isD1Configured() || isPgConfigured();
 }
 
 export function isTransientPgError(err: unknown): boolean {

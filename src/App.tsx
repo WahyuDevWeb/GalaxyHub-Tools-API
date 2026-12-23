@@ -43,6 +43,7 @@ import {
 import { type NexaEndpointDef } from './data/nexaEndpoints';
 import { ASSETS, DEVELOPER, SOCIAL_LINKS } from './data/developer';
 import { VideoBackground } from './components/VideoBackground';
+import { BrandSplash } from './components/BrandSplash';
 import { AuthGate, type AuthSessionUser, type PendingGoogleAuth } from './components/AuthGate';
 import { ChannelJoinGate, clearChannelOpenedState } from './components/ChannelJoinGate';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
@@ -153,6 +154,8 @@ export default function App() {
   }, []);
 
   const [authReady, setAuthReady] = useState(false);
+  const [splashMounted, setSplashMounted] = useState(true);
+  const handleSplashFinished = useCallback(() => setSplashMounted(false), []);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseToken, setFirebaseToken] = useState<string>('');
   const [otpToken, setOtpToken] = useState<string>(() => readStoredToken());
@@ -1292,41 +1295,33 @@ export default function App() {
 
   const featuredTools = useMemo(() => toolsCatalog.slice(0, 9), [toolsCatalog]);
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center p-6">
-        <VideoBackground />
-        <div className="manga-panel px-7 py-5 font-display text-base text-[#0A0A0A]">
-          Memuat Markas GalaxyHub...
-        </div>
-      </div>
-    );
-  }
-
-  if (!sessionUser) {
-    return (
-      <div className="relative min-h-screen">
-        <VideoBackground />
-        <AuthGate
-          onEmailAuthenticated={handleEmailAuthenticated}
-          pendingGoogleAuth={pendingGoogleAuth}
-          onGooglePopupBusyChange={handleGooglePopupBusyChange}
-          onCancelPendingGoogle={handleCancelPendingGoogle}
-        />
-      </div>
-    );
-  }
-
-  const firstName = sessionUser.name.split(' ')[0] || 'User';
-  const isAdmin = Boolean(sessionUser.isAdmin);
-  const channelGateOpen = !sessionUser.channelJoined || !channelGateConfirmed;
+  const firstName = sessionUser?.name.split(' ')[0] || 'User';
+  const isAdmin = Boolean(sessionUser?.isAdmin);
+  const channelGateOpen = sessionUser ? !sessionUser.channelJoined || !channelGateConfirmed : false;
   const navItems: Array<{ id: AppView; label: string }> = isAdmin
     ? [...BASE_NAV_ITEMS, { id: 'admin', label: 'Admin' }]
     : BASE_NAV_ITEMS;
 
   return (
-    <div className="relative min-h-screen flex flex-col">
-      <VideoBackground />
+    <>
+      {splashMounted && (
+        <BrandSplash ready={authReady} onFinished={handleSplashFinished} />
+      )}
+      {!authReady ? (
+        <div className="min-h-screen bg-[#070707]" />
+      ) : !sessionUser ? (
+        <div className="relative min-h-screen">
+          <VideoBackground />
+          <AuthGate
+            onEmailAuthenticated={handleEmailAuthenticated}
+            pendingGoogleAuth={pendingGoogleAuth}
+            onGooglePopupBusyChange={handleGooglePopupBusyChange}
+            onCancelPendingGoogle={handleCancelPendingGoogle}
+          />
+        </div>
+      ) : (
+        <div className="relative min-h-screen flex flex-col">
+          <VideoBackground />
 
       {/* Mandatory Blocking Popup on EVERY user AND admin sign-up or login until confirmed */}
       {channelGateOpen && (
@@ -2216,7 +2211,9 @@ export default function App() {
         onClose={() => setDeleteModalOpen(false)}
         onConfirmDelete={handleConfirmDeleteAccount}
       />
-    </div>
+        </div>
+      )}
+    </>
   );
 }
 

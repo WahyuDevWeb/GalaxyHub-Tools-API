@@ -60,6 +60,7 @@ interface AdminUserRow {
   passwordStatus: 'protected' | 'google' | 'unset';
   limitBalance: number;
   totalLimitUsed: number;
+  limitVersion?: number;
   totalRequests: number;
   channelJoined: boolean;
   online: boolean;
@@ -190,6 +191,7 @@ export function AdminDashboardView({
   onGlobalKeyStatusChangedRef.current = onGlobalKeyStatusChanged;
   const hasLoadedOverviewRef = useRef(false);
   const overviewInFlightRef = useRef(false);
+  const overviewSeqRef = useRef(0);
   const quotaDirtyRef = useRef(false);
 
   const buildHeaders = useCallback((): Record<string, string> => {
@@ -217,16 +219,19 @@ export function AdminDashboardView({
   }, [buildHeaders]);
 
   const loadOverview = useCallback(
-    async (silent = false) => {
-      if (overviewInFlightRef.current) return;
+    async (silent = false, force = false) => {
+      if (overviewInFlightRef.current && !force) return;
       overviewInFlightRef.current = true;
+      const reqSeq = ++overviewSeqRef.current;
       if (!silent && !hasLoadedOverviewRef.current) setLoading(true);
       try {
         const resp = await fetch('/api/admin/overview', {
+          cache: 'no-store',
           credentials: 'same-origin',
           headers: buildHeaders(),
         });
         const data = await resp.json().catch(() => ({}));
+        if (reqSeq !== overviewSeqRef.current) return;
         if (!resp.ok) {
           setError(data.error || 'Gagal memuat dashboard Admin.');
           return;
@@ -263,10 +268,14 @@ export function AdminDashboardView({
           }
         }
       } catch {
-        setError('Gagal terhubung ke server Admin.');
+        if (reqSeq === overviewSeqRef.current) {
+          setError('Gagal terhubung ke server Admin.');
+        }
       } finally {
-        overviewInFlightRef.current = false;
-        if (!silent) setLoading(false);
+        if (reqSeq === overviewSeqRef.current) {
+          overviewInFlightRef.current = false;
+          if (!silent) setLoading(false);
+        }
       }
     },
     [buildHeaders]
@@ -582,6 +591,25 @@ export function AdminDashboardView({
         setBanner({ type: 'err', text: data.error || 'Gagal memproses pesanan TopUp.' });
         return;
       }
+      if (decision === 'approve') {
+        const nextStatus: AdminTopUpOrder['status'] = 'approved';
+        setTopupOrders((prev) =>
+          prev.map((item) => (item.id === order.id ? { ...item, status: nextStatus } : item))
+        );
+        if (typeof data.newBalance === 'number') {
+          setUsers((prev) =>
+            prev.map((u) =>
+              u.email.toLowerCase() === order.email.toLowerCase()
+                ? { ...u, limitBalance: Math.max(0, Number(data.newBalance)) }
+                : u
+            )
+          );
+        }
+      } else {
+        setTopupOrders((prev) =>
+          prev.map((item) => (item.id === order.id ? { ...item, status: 'rejected' } : item))
+        );
+      }
       setBanner({
         type: 'ok',
         text:
@@ -589,7 +617,7 @@ export function AdminDashboardView({
             ? `TopUp ${order.packageName} untuk ${order.email} disetujui (+${order.limitAmount.toLocaleString('id-ID')} Limit).`
             : `Pesanan TopUp ${order.id} ditolak.`,
       });
-      await loadOverview(true);
+      await loadOverview(true, true);
       onNotificationsChanged?.();
     } catch {
       setBanner({ type: 'err', text: 'Koneksi gagal saat memproses TopUp.' });
@@ -623,12 +651,25 @@ export function AdminDashboardView({
         setBanner({ type: 'err', text: data.error || 'Gagal mengubah limit user.' });
         return;
       }
+      const nextBalance = Math.max(0, Number(data.limitBalance ?? 0));
+      const nextVersion = typeof data.limitVersion === 'number' ? data.limitVersion : undefined;
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.email.toLowerCase() === limitTarget.email.toLowerCase()
+            ? {
+                ...u,
+                limitBalance: nextBalance,
+                ...(nextVersion !== undefined ? { limitVersion: nextVersion } : {}),
+              }
+            : u
+        )
+      );
       setBanner({
         type: 'ok',
-        text: `Limit ${limitTarget.email} diperbarui menjadi ${Number(data.limitBalance || 0).toLocaleString('id-ID')}.`,
+        text: `Limit ${limitTarget.email} diperbarui menjadi ${nextBalance.toLocaleString('id-ID')}.`,
       });
       setLimitTarget(null);
-      await loadOverview(true);
+      await loadOverview(true, true);
       onNotificationsChanged?.();
     } catch {
       setBanner({ type: 'err', text: 'Koneksi gagal saat memperbarui limit.' });
@@ -1701,6 +1742,27 @@ export function AdminDashboardView({
                   </div>
                 </div>
               )}
+
+              {(() => {
+                const amt = Math.max(0, Math.floor(Number(limitAmount) || 0));
+                const cur = Math.max(0, limitTarget.limitBalance);
+                const preview =
+                  limitAction === 'reset'
+                    ? 0
+                    : limitAction === 'set'
+                    ? amt
+                    : limitAction === 'subtract'
+                    ? Math.max(0, cur - amt)
+                    : cur + amt;
+                return (
+                  <div className="bg-[#FFF9E6] border-2 border-[#0A0A0A] px-3 py-2 flex items-center justify-between text-xs font-mono font-bold">
+                    <span className="text-[#52504A]">SISA LIMIT BARU:</span>
+                    <span className="text-[#0A0A0A] tabular-nums">
+                      {preview.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <button
                 type="submit"

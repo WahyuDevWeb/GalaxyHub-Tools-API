@@ -21,7 +21,7 @@ interface ToolRunnerModalProps {
   isFavorite: boolean;
   onToggleFavorite: (toolId: string) => void;
   onClose: () => void;
-  onLimitUpdated?: (remaining: number, deducted?: boolean) => void;
+  onLimitUpdated?: (remaining: number, deducted?: boolean, version?: number) => void;
   onOpenTopUp?: () => void;
   onLogUsage: (entry: {
     toolId: string;
@@ -150,7 +150,11 @@ export function ToolRunnerModal({
           resp.ok &&
           json.ok !== false &&
           Boolean(json.limitDeducted ?? !json.probed);
-        onLimitUpdated?.(json.remainingLimit, deducted);
+        onLimitUpdated?.(
+          json.remainingLimit,
+          deducted,
+          typeof json.limitVersion === 'number' ? json.limitVersion : undefined
+        );
       }
 
       if (!resp.ok || json.ok === false) {

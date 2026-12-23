@@ -44,7 +44,7 @@ import { type NexaEndpointDef } from './data/nexaEndpoints';
 import { ASSETS, DEVELOPER, SOCIAL_LINKS } from './data/developer';
 import { VideoBackground } from './components/VideoBackground';
 import { AuthGate, type AuthSessionUser, type PendingGoogleAuth } from './components/AuthGate';
-import { ChannelJoinGate } from './components/ChannelJoinGate';
+import { ChannelJoinGate, clearChannelOpenedState } from './components/ChannelJoinGate';
 import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { ToolRunnerModal } from './components/ToolRunnerModal';
 import { ApiDocsView } from './components/ApiDocsView';
@@ -164,9 +164,15 @@ export default function App() {
     return Boolean(stored && hasChannelGatePassedForSession(stored.email));
   });
   const sessionUserRef = useRef<AuthSessionUser | null>(sessionUser);
+  const pollInFlightRef = useRef(false);
+  const limitVersionRef = useRef<number>(Number(sessionUser?.limitVersion ?? 0));
+  const lastLocalLimitMutationAtRef = useRef<number>(0);
   useEffect(() => {
     sessionUserRef.current = sessionUser;
     if (sessionUser) {
+      if (typeof sessionUser.limitVersion === 'number' && sessionUser.limitVersion > limitVersionRef.current) {
+        limitVersionRef.current = sessionUser.limitVersion;
+      }
       persistSessionLocally(otpToken || readStoredToken(), sessionUser);
     }
   }, [sessionUser, otpToken]);
@@ -262,128 +268,159 @@ export default function App() {
     if (!sessionEmailKey) return;
     let active = true;
     const pollAdminLive = async () => {
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      const pollStartedAt = Date.now();
       try {
-        const resp = await fetch('/api/status/admin-live', { cache: 'no-store' });
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (!active) return;
-        if (typeof data.adminOnline24h === 'boolean') {
-          const nextOnline = data.adminOnline24h;
-          setAdminOnline24h((prev) => (prev === nextOnline ? prev : nextOnline));
-          setAiAutoReplyEnabled((prev) => (prev === !nextOnline ? prev : !nextOnline));
-        }
-        if (typeof data.globalKeyReady === 'boolean') {
-          setGlobalKeyReady((prev) => (prev === data.globalKeyReady ? prev : data.globalKeyReady));
-        }
-        const serverSyncAt = typeof data.lastSyncAt === 'string' ? data.lastSyncAt : null;
-        const countChanged =
-          typeof data.totalEndpoints === 'number' && data.totalEndpoints !== toolsCountRef.current;
-        const syncChanged =
-          serverSyncAt !== null && lastCatalogSyncRef.current !== null && serverSyncAt !== lastCatalogSyncRef.current;
-        if (countChanged || syncChanged) {
-          refreshCatalog();
-        } else if (serverSyncAt !== null && lastCatalogSyncRef.current === null) {
-          lastCatalogSyncRef.current = serverSyncAt;
-        }
-      } catch {
-        // Ignore transient errors
-      }
-
-      // Sync active user's live limit balance & API key straight from server (reflects Admin add/subtract/set/reset immediately!)
-      try {
-        const meHeaders: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
-        const storedTok = readStoredToken();
-        if (storedTok) {
-          meHeaders.Authorization = `Bearer ${storedTok}`;
-        } else if (auth.currentUser) {
-          const freshIdToken = await auth.currentUser.getIdToken().catch(() => '');
-          if (freshIdToken) meHeaders.Authorization = `Bearer ${freshIdToken}`;
-        }
-        const meResp = await fetch('/api/auth/me', {
-          cache: 'no-store',
-          credentials: 'same-origin',
-          headers: meHeaders,
-        });
-        if (meResp.status === 401 && active) {
-          clearLocalSession();
-          setChannelGateConfirmed(false);
-          setOtpToken('');
-          setSessionUser(null);
-          setFavorites([]);
-          setLogs([]);
-          setActiveTool(null);
-          return;
-        }
-        if (meResp.ok && active) {
-          const meData = await meResp.json();
-          if (meData?.user) {
-            const srv = meData.user as AuthSessionUser;
-            setSessionUser((prev) => {
-              if (!prev) return prev;
-              if (prev.email.toLowerCase() !== String(srv.email || '').toLowerCase()) return prev;
-              const nextLimit = srv.isAdmin ? 999999 : Math.max(0, Number(srv.limitBalance ?? 0));
-              const nextUsed = Math.max(0, Number(srv.totalLimitUsed ?? 0));
-              const nextReq = Math.max(0, Number(srv.totalRequests ?? prev.totalRequests ?? 0));
-              const nextApiKey = srv.apiKey || prev.apiKey;
-              const nextNexaKey = srv.isAdmin ? srv.nexaApiKey || prev.nexaApiKey : '';
-              const nextJoined = Boolean(srv.channelJoined || prev.channelJoined);
-              if (
-                prev.limitBalance === nextLimit &&
-                prev.totalLimitUsed === nextUsed &&
-                prev.totalRequests === nextReq &&
-                prev.apiKey === nextApiKey &&
-                prev.nexaApiKey === nextNexaKey &&
-                prev.channelJoined === nextJoined &&
-                prev.isAdmin === Boolean(srv.isAdmin)
-              ) {
-                return prev;
-              }
-              const merged: AuthSessionUser = {
-                ...prev,
-                apiKey: nextApiKey,
-                nexaApiKey: nextNexaKey,
-                channelJoined: nextJoined,
-                limitBalance: nextLimit,
-                totalLimitUsed: nextUsed,
-                totalRequests: nextReq,
-                isAdmin: Boolean(srv.isAdmin),
-                role: srv.role === 'admin' ? 'admin' : 'user',
-              };
-              persistSessionLocally(storedTok, merged);
-              return merged;
-            });
-          }
-          if (sessionUserRef.current?.isAdmin) {
-            try {
-              const limResp = await fetch('/api/admin/nexa-limit', {
-                cache: 'no-store',
-                credentials: 'same-origin',
-                headers: meHeaders,
-              });
-              if (limResp.ok && active) {
-                const limData = await limResp.json();
-                if (limData?.ok && typeof limData.remaining === 'number' && typeof limData.total === 'number') {
-                  setAdminLimit((prev) =>
-                    prev &&
-                    prev.total === Number(limData.total) &&
-                    prev.used === Number(limData.used ?? 0) &&
-                    prev.remaining === Number(limData.remaining)
-                      ? prev
-                      : {
-                          total: Number(limData.total),
-                          used: Number(limData.used ?? 0),
-                          remaining: Number(limData.remaining),
-                        }
-                  );
-                }
-              }
-            } catch {
-              // Ignore transient limit poll error
+        try {
+          const resp = await fetch('/api/status/admin-live', { cache: 'no-store' });
+          if (resp.ok) {
+            const data = await resp.json();
+            if (!active) return;
+            if (typeof data.adminOnline24h === 'boolean') {
+              const nextOnline = data.adminOnline24h;
+              setAdminOnline24h((prev) => (prev === nextOnline ? prev : nextOnline));
+              setAiAutoReplyEnabled((prev) => (prev === !nextOnline ? prev : !nextOnline));
+            }
+            if (typeof data.globalKeyReady === 'boolean') {
+              setGlobalKeyReady((prev) => (prev === data.globalKeyReady ? prev : data.globalKeyReady));
+            }
+            const serverSyncAt = typeof data.lastSyncAt === 'string' ? data.lastSyncAt : null;
+            const countChanged =
+              typeof data.totalEndpoints === 'number' && data.totalEndpoints !== toolsCountRef.current;
+            const syncChanged =
+              serverSyncAt !== null && lastCatalogSyncRef.current !== null && serverSyncAt !== lastCatalogSyncRef.current;
+            if (countChanged || syncChanged) {
+              refreshCatalog();
+            } else if (serverSyncAt !== null && lastCatalogSyncRef.current === null) {
+              lastCatalogSyncRef.current = serverSyncAt;
             }
           }
+        } catch {
+          // Ignore transient errors
         }
-      } catch {
-        // Ignore transient errors
+
+        // Sync active user's live limit balance & API key straight from server (reflects Admin add/subtract/set/reset immediately!)
+        try {
+          const meHeaders: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
+          const storedTok = readStoredToken();
+          if (storedTok) {
+            meHeaders.Authorization = `Bearer ${storedTok}`;
+          } else if (auth.currentUser) {
+            const freshIdToken = await auth.currentUser.getIdToken().catch(() => '');
+            if (freshIdToken) meHeaders.Authorization = `Bearer ${freshIdToken}`;
+          }
+          const meResp = await fetch('/api/auth/me', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: meHeaders,
+          });
+          if (meResp.status === 401 && active) {
+            const curEmail = sessionUserRef.current?.email;
+            clearChannelOpenedState(curEmail);
+            clearLocalSession();
+            limitVersionRef.current = 0;
+            setChannelGateConfirmed(false);
+            setOtpToken('');
+            setSessionUser(null);
+            setFavorites([]);
+            setLogs([]);
+            setActiveTool(null);
+            return;
+          }
+          // Never log out on HTTP 503 or transient server errors
+          if (meResp.ok && active) {
+            const meData = await meResp.json();
+            if (meData?.user) {
+              const srv = meData.user as AuthSessionUser;
+              const srvVersion = Number(srv.limitVersion ?? 0);
+              const mutatedDuringFlight = lastLocalLimitMutationAtRef.current > pollStartedAt;
+              const isStaleVersion =
+                srvVersion > 0 && limitVersionRef.current > 0 && srvVersion < limitVersionRef.current;
+              setSessionUser((prev) => {
+                if (!prev) return prev;
+                if (prev.email.toLowerCase() !== String(srv.email || '').toLowerCase()) return prev;
+                const acceptLimit = !mutatedDuringFlight && !isStaleVersion;
+                if (acceptLimit && srvVersion > limitVersionRef.current) {
+                  limitVersionRef.current = srvVersion;
+                }
+                const nextLimit = srv.isAdmin
+                  ? 999999
+                  : acceptLimit
+                  ? Math.max(0, Number(srv.limitBalance ?? 0))
+                  : Math.max(0, Number(prev.limitBalance ?? 0));
+                const nextUsed = acceptLimit
+                  ? Math.max(0, Number(srv.totalLimitUsed ?? 0))
+                  : Math.max(0, Number(prev.totalLimitUsed ?? 0));
+                const nextLimitVersion = acceptLimit
+                  ? Math.max(Number(prev.limitVersion ?? 0), srvVersion)
+                  : Number(prev.limitVersion ?? 0);
+                const nextReq = Math.max(Number(prev.totalRequests ?? 0), Number(srv.totalRequests ?? 0));
+                const nextApiKey = srv.apiKey || prev.apiKey;
+                const nextNexaKey = srv.isAdmin ? srv.nexaApiKey || prev.nexaApiKey : '';
+                const nextJoined = Boolean(srv.channelJoined || prev.channelJoined);
+                if (
+                  prev.limitBalance === nextLimit &&
+                  prev.totalLimitUsed === nextUsed &&
+                  Number(prev.limitVersion ?? 0) === nextLimitVersion &&
+                  prev.totalRequests === nextReq &&
+                  prev.apiKey === nextApiKey &&
+                  prev.nexaApiKey === nextNexaKey &&
+                  prev.channelJoined === nextJoined &&
+                  prev.isAdmin === Boolean(srv.isAdmin)
+                ) {
+                  return prev;
+                }
+                const merged: AuthSessionUser = {
+                  ...prev,
+                  apiKey: nextApiKey,
+                  nexaApiKey: nextNexaKey,
+                  channelJoined: nextJoined,
+                  limitBalance: nextLimit,
+                  totalLimitUsed: nextUsed,
+                  limitVersion: nextLimitVersion,
+                  totalRequests: nextReq,
+                  isAdmin: Boolean(srv.isAdmin),
+                  role: srv.role === 'admin' ? 'admin' : 'user',
+                };
+                persistSessionLocally(storedTok, merged);
+                return merged;
+              });
+            }
+            if (sessionUserRef.current?.isAdmin) {
+              try {
+                const limResp = await fetch('/api/admin/nexa-limit', {
+                  cache: 'no-store',
+                  credentials: 'same-origin',
+                  headers: meHeaders,
+                });
+                if (limResp.ok && active) {
+                  const limData = await limResp.json();
+                  if (limData?.ok && typeof limData.remaining === 'number' && typeof limData.total === 'number') {
+                    setAdminLimit((prev) =>
+                      prev &&
+                      prev.total === Number(limData.total) &&
+                      prev.used === Number(limData.used ?? 0) &&
+                      prev.remaining === Number(limData.remaining)
+                        ? prev
+                        : {
+                            total: Number(limData.total),
+                            used: Number(limData.used ?? 0),
+                            remaining: Number(limData.remaining),
+                          }
+                    );
+                  }
+                }
+              } catch {
+                // Ignore transient limit poll error
+              }
+            }
+          }
+        } catch {
+          // Ignore transient errors
+        }
+      } finally {
+        pollInFlightRef.current = false;
       }
     };
     pollAdminLive();
@@ -560,9 +597,22 @@ export default function App() {
           }
 
           if (!googleResp.ok || !googleData?.ok || !googleData?.user || !googleData?.token) {
-            clearLocalSession();
-            setOtpToken('');
-            setSessionUser(null);
+            // Only clear local session on genuine auth rejection (401/403), keep intact on 503/5xx transient DB errors
+            if (googleResp.status === 401 || googleResp.status === 403) {
+              clearChannelOpenedState(fbUser.email);
+              clearLocalSession();
+              limitVersionRef.current = 0;
+              setOtpToken('');
+              setSessionUser(null);
+            } else {
+              const cached = readStoredUser();
+              if (cached && readStoredToken() && cached.email.toLowerCase() === (fbUser.email || '').toLowerCase()) {
+                setSessionUser(cached);
+                setOtpToken(readStoredToken());
+              } else {
+                setSessionUser(null);
+              }
+            }
             setAuthReady(true);
             return;
           }
@@ -577,6 +627,7 @@ export default function App() {
           const serverRequests = Number(serverUser?.totalRequests || 0);
           const serverIsAdmin = Boolean(serverUser?.isAdmin);
           const serverRole: 'admin' | 'user' = serverUser?.role === 'admin' ? 'admin' : 'user';
+          const srvLimitVersion = Number(serverUser?.limitVersion ?? 0);
 
           // Non-blocking Firestore profile sync: failures must never break Google login or downgrade Admin
           let profile: Awaited<ReturnType<typeof ensureUserProfile>> | null = null;
@@ -592,6 +643,10 @@ export default function App() {
             profile?.channelJoined || serverChannelJoined
           );
 
+          if (srvLimitVersion > limitVersionRef.current) {
+            limitVersionRef.current = srvLimitVersion;
+          }
+
           const nextUser: AuthSessionUser = {
             id: serverUser?.id || fbUser.uid,
             email: serverUser?.email || profile?.email || fbUser.email || '',
@@ -602,8 +657,9 @@ export default function App() {
             nexaApiKey: effectiveNexaKey,
             channelJoined: effectiveChannelJoined,
             totalRequests: Math.max(profile?.totalRequests || 0, serverRequests),
-            limitBalance: serverIsAdmin ? 999999 : Number(serverUser?.limitBalance ?? 0),
-            totalLimitUsed: Number(serverUser?.totalLimitUsed ?? 0),
+            limitBalance: serverIsAdmin ? 999999 : Math.max(0, Number(serverUser?.limitBalance ?? 0)),
+            totalLimitUsed: Math.max(0, Number(serverUser?.totalLimitUsed ?? 0)),
+            limitVersion: srvLimitVersion,
             role: serverRole,
             isAdmin: serverIsAdmin,
           };
@@ -653,10 +709,17 @@ export default function App() {
         if (resp.ok) {
           const data = await resp.json();
           if (active && data?.user) {
+            const srvVersion = Number(data.user.limitVersion ?? 0);
+            if (srvVersion > limitVersionRef.current) {
+              limitVersionRef.current = srvVersion;
+            }
             const hydrated: AuthSessionUser = {
               ...data.user,
               nexaApiKey: data.user.nexaApiKey || '',
               channelJoined: Boolean(data.user.channelJoined),
+              limitBalance: data.user.isAdmin ? 999999 : Math.max(0, Number(data.user.limitBalance ?? 0)),
+              totalLimitUsed: Math.max(0, Number(data.user.totalLimitUsed ?? 0)),
+              limitVersion: srvVersion,
               isAdmin: Boolean(data.user.isAdmin),
               role: data.user.role === 'admin' ? 'admin' : 'user',
             };
@@ -669,7 +732,9 @@ export default function App() {
         }
         if (resp.status === 401) {
           if (active) {
+            clearChannelOpenedState(storedUser?.email);
             clearLocalSession();
+            limitVersionRef.current = 0;
             setOtpToken('');
             setSessionUser(null);
             setFavorites([]);
@@ -937,9 +1002,13 @@ export default function App() {
       ...user,
       nexaApiKey: user.nexaApiKey || '',
       channelJoined: Boolean(user.channelJoined),
+      limitBalance: user.isAdmin ? 999999 : Math.max(0, Number(user.limitBalance ?? 0)),
+      totalLimitUsed: Math.max(0, Number(user.totalLimitUsed ?? 0)),
+      limitVersion: Number(user.limitVersion ?? 0),
       isAdmin: Boolean(user.isAdmin),
       role: user.role === 'admin' ? 'admin' : 'user',
     };
+    limitVersionRef.current = Number(normalized.limitVersion ?? 0);
     setPendingGoogleAuth(null);
     clearChannelGateSession();
     setChannelGateConfirmed(false);
@@ -965,7 +1034,9 @@ export default function App() {
     setDotsMenuOpen(false);
     setDeleteModalOpen(false);
     setChatOpen(false);
+    clearChannelOpenedState(sessionUser?.email);
     clearLocalSession();
+    limitVersionRef.current = 0;
     setChannelGateConfirmed(false);
     setOtpToken('');
     setSessionUser(null);
@@ -1005,9 +1076,15 @@ export default function App() {
     if (firebaseUser) {
       await saveUserChannelJoined(firebaseUser.uid, true).catch(() => {});
     }
+    clearChannelOpenedState(sessionUser.email);
     markChannelGatePassedForSession(sessionUser.email);
     setChannelGateConfirmed(true);
-    setSessionUser((prev) => (prev ? { ...prev, channelJoined: true } : prev));
+    setSessionUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, channelJoined: true };
+      persistSessionLocally(otpToken || readStoredToken(), updated);
+      return updated;
+    });
   };
 
   const handleRegenerateKey = async () => {
@@ -1059,7 +1136,9 @@ export default function App() {
       await deleteUserAccountPermanently(firebaseUser);
     }
 
+    clearChannelOpenedState(sessionUser.email);
     clearLocalSession();
+    limitVersionRef.current = 0;
     setDeleteModalOpen(false);
     setDotsMenuOpen(false);
     setChatOpen(false);
@@ -1167,6 +1246,7 @@ export default function App() {
       {channelGateOpen && (
         <ChannelJoinGate
           userName={sessionUser.name}
+          userEmail={sessionUser.email}
           onConfirmJoined={handleConfirmChannelJoined}
           onSignOut={handleSignOut}
         />
@@ -1978,7 +2058,11 @@ export default function App() {
         isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
         onToggleFavorite={handleToggleFavorite}
         onClose={() => setActiveTool(null)}
-        onLimitUpdated={(remaining, deducted) => {
+        onLimitUpdated={(remaining, deducted, version) => {
+          lastLocalLimitMutationAtRef.current = Date.now();
+          if (typeof version === 'number' && version > limitVersionRef.current) {
+            limitVersionRef.current = version;
+          }
           if (isAdmin) {
             setAdminLimit((prev) =>
               prev
@@ -1995,12 +2079,17 @@ export default function App() {
           } else {
             setSessionUser((prev) => {
               if (!prev) return prev;
+              const prevVersion = Number(prev.limitVersion ?? 0);
+              if (typeof version === 'number' && prevVersion > 0 && version < prevVersion) {
+                return prev;
+              }
               const nextBalance = Math.max(0, remaining);
               const nextUsed = deducted ? (prev.totalLimitUsed ?? 0) + 1 : (prev.totalLimitUsed ?? 0);
-              const updated = {
+              const updated: AuthSessionUser = {
                 ...prev,
                 limitBalance: nextBalance,
                 totalLimitUsed: nextUsed,
+                limitVersion: typeof version === 'number' ? Math.max(prevVersion, version) : prevVersion,
               };
               persistSessionLocally(otpToken || readStoredToken(), updated);
               return updated;

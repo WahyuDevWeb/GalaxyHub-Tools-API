@@ -14,17 +14,21 @@ import { isJwtFormat, verifyFirebaseIdTokenLocally } from '../src/lib/firebase-a
 import { isSqlConfigured } from '../src/db/index.ts';
 import {
   deleteAllDbNotifications,
+  deleteAtomicUserLimit,
   deleteDbNotificationById,
   deleteDbUserByEmail,
   getAppSetting,
+  getAtomicUserLimit,
   getDbUserByEmail,
   insertDbChatMessage,
   insertDbNotification,
+  listAtomicUserLimits,
   listDbChatMessages,
   listDbNotifications,
   listDbUsers,
   markDbChatThreadRead,
   markDbNotificationRead,
+  mutateAtomicUserLimit,
   setAppSetting,
   upsertDbUser,
 } from '../src/db/users.ts';
@@ -44,6 +48,8 @@ export interface SessionUser {
   channelJoined: boolean;
   limitBalance: number;
   totalLimitUsed: number;
+  limitVersion?: number;
+  limitUpdatedAt?: number;
   createdAt: string;
   totalRequests: number;
   globalKeyReady?: boolean;
@@ -150,10 +156,11 @@ interface PersistedDbSnapshot {
   topupOrders?: TopUpOrder[];
 }
 
-// Runtime secrets (falls back to cryptographically strong ephemeral memory key)
+// Runtime secrets (prefers SESSION_SECRET env var, otherwise shares generated secret via PostgreSQL across serverless instances)
 const RUNTIME_SECRET = crypto.randomBytes(32).toString('hex');
+let sharedSigningSecret: string | null = null;
 function getSigningSecret(): string {
-  return (process.env.SESSION_SECRET || '').trim() || RUNTIME_SECRET;
+  return (process.env.SESSION_SECRET || '').trim() || sharedSigningSecret || RUNTIME_SECRET;
 }
 
 function getAdminEmail(): string {
@@ -161,7 +168,20 @@ function getAdminEmail(): string {
 }
 
 function isAdminEmail(email: string): boolean {
-  return email.trim().toLowerCase() === getAdminEmail();
+  const target = email.trim().toLowerCase();
+  const admin = getAdminEmail();
+  if (target === admin) return true;
+  if (target.endsWith('@gmail.com') && admin.endsWith('@gmail.com')) {
+    return canonicalizeEmail(target) === canonicalizeEmail(admin);
+  }
+  return false;
+}
+
+class DbUnavailableError extends Error {
+  constructor(message = 'Database sedang sibuk. Silakan coba sesaat lagi.') {
+    super(message);
+    this.name = 'DbUnavailableError';
+  }
 }
 
 // Dynamic allowlisted Nexa endpoints (strict SSRF allowlist — baseline + live synced updates)
@@ -207,6 +227,8 @@ const otpAttemptsByJti = new Map<string, number>();
 const consumedOtpJtis = new Map<string, number>();
 const ipSendRate = new Map<string, { count: number; windowStart: number }>();
 const ipVerifyRate = new Map<string, { count: number; windowStart: number }>();
+const loginFailRate = new Map<string, { count: number; windowStart: number }>();
+const limitVersionByEmail = new Map<string, number>();
 const responseCache = new Map<string, { data: unknown; expiresAt: number }>();
 const firebaseTokenCache = new Map<
   string,
@@ -266,26 +288,35 @@ const chatMessages: ChatMessage[] = [];
 const notifications: AppNotification[] = [];
 const topupOrders: TopUpOrder[] = [];
 
-type UserLimitRecord = { limitBalance: number; totalLimitUsed: number };
+type UserLimitRecord = { limitBalance: number; totalLimitUsed: number; version?: number; updatedAt?: number };
+
+function applyLimitSnapshotIfNewer(
+  acc: StoredAccount,
+  incoming: { limitBalance: number; totalLimitUsed: number; version?: number; updatedAt?: number } | null | undefined,
+  force = false
+): void {
+  if (!incoming || isAdminEmail(acc.email)) return;
+  const email = acc.email.trim().toLowerCase();
+  const knownVer = Math.max(limitVersionByEmail.get(email) ?? 0, acc.limitVersion ?? 0);
+  const incVer = Math.max(0, Math.floor(Number(incoming.version ?? 0)));
+  if (!force && incVer < knownVer) {
+    return;
+  }
+  const safeBal = Math.max(0, Math.floor(Number(incoming.limitBalance ?? 0)));
+  const safeUsed = Math.max(0, Math.floor(Number(incoming.totalLimitUsed ?? 0)));
+  const nextVer = Math.max(knownVer, incVer);
+  const nextUpd = Number.isFinite(Number(incoming.updatedAt)) ? Number(incoming.updatedAt) : Date.now();
+  acc.limitBalance = safeBal;
+  acc.totalLimitUsed = safeUsed;
+  acc.limitVersion = nextVer;
+  acc.limitUpdatedAt = nextUpd;
+  limitVersionByEmail.set(email, nextVer);
+}
 
 async function readLimitsMapFromDb(): Promise<Record<string, UserLimitRecord>> {
   if (!isSqlConfigured()) return {};
   try {
-    const raw = await getAppSetting('user_limits_map');
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, { limitBalance?: number; totalLimitUsed?: number }>;
-    const out: Record<string, UserLimitRecord> = {};
-    if (parsed && typeof parsed === 'object') {
-      for (const [k, v] of Object.entries(parsed)) {
-        const email = k.trim().toLowerCase();
-        if (!email || isAdminEmail(email) || !v || typeof v !== 'object') continue;
-        out[email] = {
-          limitBalance: Math.max(0, Math.floor(Number(v.limitBalance ?? 0))),
-          totalLimitUsed: Math.max(0, Math.floor(Number(v.totalLimitUsed ?? 0))),
-        };
-      }
-    }
-    return out;
+    return await listAtomicUserLimits();
   } catch {
     return {};
   }
@@ -297,37 +328,71 @@ async function persistLimitsToDb(options?: {
 }): Promise<void> {
   if (!isSqlConfigured()) return;
   try {
-    const map = await readLimitsMapFromDb();
-    const overrides = options?.overrideEmails?.map((e) => e.trim().toLowerCase()).filter(Boolean);
-    if (overrides && overrides.length > 0) {
-      for (const email of overrides) {
-        if (isAdminEmail(email)) continue;
-        const acc = accountsByEmail.get(email);
-        if (acc) {
-          map[email] = {
-            limitBalance: Math.max(0, Math.floor(acc.limitBalance ?? 0)),
-            totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
-          };
-        }
-      }
-    } else if (!options?.deleteEmail) {
-      for (const acc of accountsByEmail.values()) {
-        const email = acc.email.trim().toLowerCase();
-        if (!isAdminEmail(email)) {
-          map[email] = {
-            limitBalance: Math.max(0, Math.floor(acc.limitBalance ?? 0)),
-            totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
-          };
-        }
-      }
-    }
     if (options?.deleteEmail) {
-      delete map[options.deleteEmail.trim().toLowerCase()];
+      const delEmail = options.deleteEmail.trim().toLowerCase();
+      limitVersionByEmail.delete(delEmail);
+      await deleteAtomicUserLimit(delEmail);
+      const raw = await getAppSetting('user_limits_map');
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          if (parsed && typeof parsed === 'object' && delEmail in parsed) {
+            delete parsed[delEmail];
+            await setAppSetting('user_limits_map', JSON.stringify(parsed));
+          }
+        } catch {
+          // Ignore malformed legacy map
+        }
+      }
+      return;
     }
-    await setAppSetting('user_limits_map', JSON.stringify(map));
+
+    const targets = options?.overrideEmails?.map((e) => e.trim().toLowerCase()).filter(Boolean) || [];
+    for (const email of targets) {
+      if (isAdminEmail(email)) continue;
+      const acc = accountsByEmail.get(email);
+      if (!acc) continue;
+      const saved = await mutateAtomicUserLimit(email, () => ({
+        limitBalance: Math.max(0, Math.floor(acc.limitBalance ?? 0)),
+        totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
+      }));
+      if (saved) applyLimitSnapshotIfNewer(acc, saved, true);
+    }
   } catch (err) {
-    console.error('Failed to persist user_limits_map:', err);
+    console.error('Failed to persist user limit:', err);
   }
+}
+
+async function mutateUserLimitAtomically(
+  email: string,
+  acc: StoredAccount | undefined,
+  updater: (current: { limitBalance: number; totalLimitUsed: number }) => { limitBalance: number; totalLimitUsed: number } | null
+): Promise<{ limitBalance: number; totalLimitUsed: number; version: number; updatedAt: number } | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || isAdminEmail(normalized)) return null;
+
+  if (isSqlConfigured()) {
+    const saved = await mutateAtomicUserLimit(normalized, (curr) => updater(curr));
+    if (!saved) return null;
+    if (acc) applyLimitSnapshotIfNewer(acc, saved, true);
+    else limitVersionByEmail.set(normalized, saved.version);
+    return saved;
+  }
+
+  const currentBal = Math.max(0, Math.floor(acc?.limitBalance ?? 0));
+  const currentUsed = Math.max(0, Math.floor(acc?.totalLimitUsed ?? 0));
+  const nextVals = updater({ limitBalance: currentBal, totalLimitUsed: currentUsed });
+  if (!nextVals) return null;
+  const nextVer = (limitVersionByEmail.get(normalized) ?? acc?.limitVersion ?? 0) + 1;
+  const rec = {
+    limitBalance: Math.max(0, Math.floor(nextVals.limitBalance)),
+    totalLimitUsed: Math.max(0, Math.floor(nextVals.totalLimitUsed)),
+    version: nextVer,
+    updatedAt: Date.now(),
+  };
+  if (acc) applyLimitSnapshotIfNewer(acc, rec, true);
+  else limitVersionByEmail.set(normalized, nextVer);
+  return rec;
 }
 
 async function persistOrdersToDb(mergedOrder?: TopUpOrder): Promise<void> {
@@ -678,6 +743,7 @@ async function ensureDbHydrated(): Promise<void> {
         dbLimitsRaw,
         dbOrdersRaw,
         dbLiveCfgRaw,
+        dbSigningSecret,
       ] = await Promise.all([
         listDbUsers(),
         listDbChatMessages(),
@@ -686,32 +752,23 @@ async function ensureDbHydrated(): Promise<void> {
         getAppSetting('global_nexa_api_key'),
         getAppSetting('synced_nexa_endpoints'),
         getAppSetting('last_catalog_sync_at'),
-        getAppSetting('user_limits_map'),
+        listAtomicUserLimits(),
         getAppSetting('topup_orders'),
         getAppSetting('admin_live_config'),
+        getAppSetting('server_signing_secret'),
       ]);
 
-      let limitsMap: Record<string, { limitBalance: number; totalLimitUsed: number }> = {};
-      if (dbLimitsRaw) {
-        try {
-          const parsed = JSON.parse(dbLimitsRaw) as Record<
-            string,
-            { limitBalance?: number; totalLimitUsed?: number }
-          >;
-          if (parsed && typeof parsed === 'object') {
-            for (const [k, v] of Object.entries(parsed)) {
-              if (v && typeof v === 'object') {
-                limitsMap[k.toLowerCase()] = {
-                  limitBalance: Math.max(0, Math.floor(Number(v.limitBalance ?? 0))),
-                  totalLimitUsed: Math.max(0, Math.floor(Number(v.totalLimitUsed ?? 0))),
-                };
-              }
-            }
-          }
-        } catch {
-          // Ignore malformed limits map
+      if (!(process.env.SESSION_SECRET || '').trim()) {
+        if (dbSigningSecret && dbSigningSecret.length >= 32) {
+          sharedSigningSecret = dbSigningSecret.trim();
+        } else {
+          const generated = crypto.randomBytes(32).toString('hex');
+          sharedSigningSecret = generated;
+          await setAppSetting('server_signing_secret', generated).catch(() => {});
         }
       }
+
+      const limitsMap = dbLimitsRaw || {};
       if (dbOrdersRaw) {
         try {
           const parsed = JSON.parse(dbOrdersRaw) as TopUpOrder[];
@@ -822,11 +879,16 @@ async function ensureDbHydrated(): Promise<void> {
             : existingLocal
             ? existingLocal.totalLimitUsed
             : 0,
+          limitVersion: admin ? 0 : lim ? lim.version : existingLocal?.limitVersion ?? 0,
+          limitUpdatedAt: admin ? 0 : lim ? lim.updatedAt : existingLocal?.limitUpdatedAt ?? 0,
           createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
           totalRequests: Number(row.totalRequests || 0),
           passwordHash: row.passwordHash || undefined,
           lastSeenAt: Number(row.lastSeenAt || 0),
         };
+        if (!admin && lim) {
+          applyLimitSnapshotIfNewer(hydrated, lim, false);
+        }
         accountsByEmail.set(email, hydrated);
         if (hydrated.apiKey && !revokedApiKeys.has(hydrated.apiKey)) {
           apiKeysToEmail.set(hydrated.apiKey, email);
@@ -927,11 +989,16 @@ async function refreshUserRosterIfStale(force = false): Promise<void> {
             channelJoined: admin ? true : Boolean(row.channelJoined),
             limitBalance: admin ? 999999 : lim ? lim.limitBalance : globalConfig.defaultSignupLimit,
             totalLimitUsed: admin ? 0 : lim ? lim.totalLimitUsed : 0,
+            limitVersion: admin ? 0 : lim ? lim.version : 0,
+            limitUpdatedAt: admin ? 0 : lim ? lim.updatedAt : 0,
             createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
             totalRequests: Number(row.totalRequests || 0),
             passwordHash: row.passwordHash || undefined,
             lastSeenAt: Number(row.lastSeenAt || 0),
           };
+          if (!admin && lim) {
+            limitVersionByEmail.set(email, lim.version ?? 0);
+          }
           accountsByEmail.set(email, hydrated);
           if (hydrated.apiKey && !revokedApiKeys.has(hydrated.apiKey)) {
             apiKeysToEmail.set(hydrated.apiKey, email);
@@ -941,8 +1008,7 @@ async function refreshUserRosterIfStale(force = false): Promise<void> {
           existing.channelJoined = admin ? true : Boolean(row.channelJoined);
           existing.totalRequests = Math.max(existing.totalRequests || 0, Number(row.totalRequests || 0));
           if (!admin && lim) {
-            existing.limitBalance = lim.limitBalance;
-            existing.totalLimitUsed = lim.totalLimitUsed;
+            applyLimitSnapshotIfNewer(existing, lim, false);
           }
           if (row.apiKey && existing.apiKey !== row.apiKey) {
             apiKeysToEmail.delete(existing.apiKey);
@@ -986,11 +1052,11 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
 
   sharedConfigSyncPromise = (async () => {
     try {
-      const [dbGlobalKey, dbLiveCfgRaw, dbLastSync, dbLimitsRaw, dbOrdersRaw] = await Promise.all([
+      const [dbGlobalKey, dbLiveCfgRaw, dbLastSync, dbLimitsMap, dbOrdersRaw] = await Promise.all([
         getAppSetting('global_nexa_api_key'),
         getAppSetting('admin_live_config'),
         getAppSetting('last_catalog_sync_at'),
-        getAppSetting('user_limits_map'),
+        listAtomicUserLimits().catch(() => null),
         getAppSetting('topup_orders'),
       ]);
 
@@ -998,29 +1064,14 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
         globalConfig.globalApiKey = dbGlobalKey.trim().slice(0, 160);
       }
 
-      if (dbLimitsRaw) {
-        try {
-          const parsedLimits = JSON.parse(dbLimitsRaw) as Record<
-            string,
-            { limitBalance?: number; totalLimitUsed?: number }
-          >;
-          if (parsedLimits && typeof parsedLimits === 'object') {
-            for (const [rawEmail, v] of Object.entries(parsedLimits)) {
-              const email = rawEmail.trim().toLowerCase();
-              if (!email || isAdminEmail(email) || !v || typeof v !== 'object') continue;
-              const acc = accountsByEmail.get(email);
-              if (acc) {
-                if (Number.isFinite(v.limitBalance)) {
-                  acc.limitBalance = Math.max(0, Math.floor(Number(v.limitBalance)));
-                }
-                if (Number.isFinite(v.totalLimitUsed)) {
-                  acc.totalLimitUsed = Math.max(0, Math.floor(Number(v.totalLimitUsed)));
-                }
-              }
-            }
+      if (dbLimitsMap && typeof dbLimitsMap === 'object') {
+        for (const [rawEmail, v] of Object.entries(dbLimitsMap)) {
+          const email = rawEmail.trim().toLowerCase();
+          if (!email || isAdminEmail(email) || !v || typeof v !== 'object') continue;
+          const acc = accountsByEmail.get(email);
+          if (acc) {
+            applyLimitSnapshotIfNewer(acc, v, false);
           }
-        } catch {
-          // Ignore malformed limits snapshot
         }
       }
 
@@ -1235,6 +1286,34 @@ function getEmailProvider(): 'smtp' | 'none' {
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160;
+}
+
+// Strict Gmail validation for new registrations: exact @gmail.com ASCII domain, no + aliases, valid Gmail username
+function isStrictGmailEmail(email: string): boolean {
+  const clean = email.trim().toLowerCase();
+  if (clean.length > 120) return false;
+  const parts = clean.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (domain !== 'gmail.com') return false;
+  if (local.includes('+') || local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
+    return false;
+  }
+  if (!/^[a-z0-9.]+$/.test(local)) return false;
+  const stripped = local.replace(/\./g, '');
+  return stripped.length >= 6 && stripped.length <= 30;
+}
+
+function canonicalizeEmail(email: string): string {
+  const clean = email.trim().toLowerCase();
+  const parts = clean.split('@');
+  if (parts.length !== 2) return clean;
+  const [local, domain] = parts;
+  if (domain === 'gmail.com') {
+    const base = local.split('+')[0].replace(/\./g, '');
+    return `${base}@gmail.com`;
+  }
+  return clean;
 }
 
 function generateApiKey(email?: string): string {
@@ -1693,6 +1772,8 @@ function publicAccount(acc: StoredAccount): SessionUser {
     channelJoined: admin ? true : Boolean(acc.channelJoined),
     limitBalance: admin ? 999999 : Math.max(0, Math.floor(acc.limitBalance ?? globalConfig.defaultSignupLimit)),
     totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
+    limitVersion: admin ? 0 : Math.max(0, Math.floor(acc.limitVersion ?? limitVersionByEmail.get(acc.email.toLowerCase()) ?? 0)),
+    limitUpdatedAt: admin ? 0 : Number(acc.limitUpdatedAt ?? 0),
     createdAt: acc.createdAt,
     totalRequests: acc.totalRequests,
     globalKeyReady: Boolean(getEffectiveGlobalApiKey()),
@@ -1821,58 +1902,81 @@ interface AuthedRequest extends Request {
   verifiedMediaPlayback?: boolean;
 }
 
-// Shared helper: find existing verified account across memory, vault cookie, and PostgreSQL (including saved limits)
+// Shared helper: find existing verified account across memory, vault cookie, and PostgreSQL (including atomic limits)
 async function resolveExistingAccount(req: Request | undefined, email: string): Promise<StoredAccount | undefined> {
   const normalized = email.trim().toLowerCase();
   if (!normalized || deletedEmails.has(normalized)) return undefined;
+  const canonicalTarget = canonicalizeEmail(normalized);
+
   if (isSqlConfigured()) {
-    const [dbRow, limitsMap] = await Promise.all([
-      getDbUserByEmail(normalized).catch(() => null),
-      readLimitsMapFromDb(),
-    ]);
+    let dbRow: Awaited<ReturnType<typeof getDbUserByEmail>> = null;
+    try {
+      dbRow = await getDbUserByEmail(normalized);
+      // Fallback: detect dot-alias duplicates for Gmail accounts (e.g. b.u.d.i@gmail.com vs budi@gmail.com)
+      if (!dbRow && normalized.endsWith('@gmail.com') && canonicalTarget !== normalized) {
+        dbRow = await getDbUserByEmail(canonicalTarget);
+      }
+      if (!dbRow && normalized.endsWith('@gmail.com')) {
+        const allUsers = await listDbUsers();
+        dbRow = allUsers.find((u) => canonicalizeEmail(u.email) === canonicalTarget) || null;
+      }
+    } catch {
+      // Transient DB error: preserve cached account if present, otherwise signal 503 instead of false 401 logout!
+      const cached = accountsByEmail.get(normalized);
+      if (cached) return cached;
+      throw new DbUnavailableError();
+    }
+
     if (dbRow) {
-      const admin = isAdminEmail(normalized);
-      const lim = limitsMap[normalized];
-      const existing = accountsByEmail.get(normalized);
+      const actualEmail = dbRow.email.trim().toLowerCase();
+      const admin = isAdminEmail(actualEmail);
+      const lim = admin ? null : await getAtomicUserLimit(actualEmail).catch(() => null);
+      const existing = accountsByEmail.get(actualEmail);
       if (existing) {
         existing.name = dbRow.name || existing.name;
-        existing.channelJoined = admin ? true : Boolean(dbRow.channelJoined);
+        existing.channelJoined = admin ? true : Boolean(dbRow.channelJoined || existing.channelJoined);
         existing.totalRequests = Math.max(existing.totalRequests || 0, Number(dbRow.totalRequests || 0));
         if (!admin && lim) {
-          existing.limitBalance = lim.limitBalance;
-          existing.totalLimitUsed = lim.totalLimitUsed;
+          applyLimitSnapshotIfNewer(existing, lim, false);
         }
         return existing;
       }
       const restored: StoredAccount = {
         id: dbRow.userId,
-        email: normalized,
-        name: dbRow.name || normalized.split('@')[0],
+        email: actualEmail,
+        name: dbRow.name || actualEmail.split('@')[0],
         provider: dbRow.provider === 'google' ? 'google' : 'email-otp',
         emailVerified: Boolean(dbRow.emailVerified),
         role: admin ? 'admin' : 'user',
         isAdmin: admin,
-        apiKey: dbRow.apiKey || generateApiKey(normalized),
+        apiKey: dbRow.apiKey || generateApiKey(actualEmail),
         nexaApiKey: '',
         channelJoined: admin ? true : Boolean(dbRow.channelJoined),
         limitBalance: admin ? 999999 : lim ? lim.limitBalance : globalConfig.defaultSignupLimit,
         totalLimitUsed: admin ? 0 : lim ? lim.totalLimitUsed : 0,
+        limitVersion: admin ? 0 : lim ? lim.version : 0,
+        limitUpdatedAt: admin ? 0 : lim ? lim.updatedAt : 0,
         createdAt: dbRow.createdAt ? new Date(dbRow.createdAt).toISOString() : new Date().toISOString(),
         totalRequests: Number(dbRow.totalRequests || 0),
         passwordHash: dbRow.passwordHash || undefined,
         lastSeenAt: Number(dbRow.lastSeenAt || 0),
       };
-      accountsByEmail.set(normalized, restored);
+      if (!admin && lim) {
+        limitVersionByEmail.set(actualEmail, lim.version);
+      }
+      accountsByEmail.set(actualEmail, restored);
       if (restored.apiKey && !revokedApiKeys.has(restored.apiKey)) {
-        apiKeysToEmail.set(restored.apiKey, normalized);
+        apiKeysToEmail.set(restored.apiKey, actualEmail);
       }
       return restored;
     }
     return undefined;
   }
 
-  const cached = accountsByEmail.get(normalized) || (req ? hydrateAccountFromVault(req, normalized) : undefined);
-  return cached;
+  for (const [k, v] of accountsByEmail.entries()) {
+    if (canonicalizeEmail(k) === canonicalTarget) return v;
+  }
+  return req ? hydrateAccountFromVault(req, normalized) : undefined;
 }
 
 // Middleware: requires valid personal API key, verified HttpOnly cookie, verified Bearer token, or short-lived raw media token
@@ -2002,7 +2106,14 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
     res.status(401).json({
       error: 'Sesi berakhir atau akun tidak ditemukan. Silakan login kembali.',
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DbUnavailableError) {
+      res.status(503).json({
+        code: 'DB_UNAVAILABLE',
+        error: 'Database sedang sibuk. Sesi Anda tetap aman, silakan coba lagi sebentar.',
+      });
+      return;
+    }
     res.status(401).json({ error: 'Gagal memverifikasi sesi pengguna.' });
   }
 }
@@ -2332,6 +2443,13 @@ export function createApp() {
           res.status(401).json({ error: 'Verifikasi akun Google gagal atau kedaluwarsa. Silakan ulangi login Google.' });
           return;
         }
+        if (!isStrictGmailEmail(fbUser.email)) {
+          res.status(400).json({
+            code: 'GMAIL_ONLY',
+            error: 'Pendaftaran wajib menggunakan akun Google asli berdomain @gmail.com (tanpa alias +).',
+          });
+          return;
+        }
         const existingGoogle = await findExistingAccount(req, fbUser.email);
         if (existingGoogle) {
           res.status(409).json({
@@ -2363,6 +2481,13 @@ export function createApp() {
       }
 
       const normalizedEmail = email.trim().toLowerCase();
+      if (otpPurpose === 'register' && !isStrictGmailEmail(normalizedEmail)) {
+        res.status(400).json({
+          code: 'GMAIL_ONLY',
+          error: 'Pendaftaran wajib menggunakan akun Google asli @gmail.com (bukan domain lain atau alias +).',
+        });
+        return;
+      }
       if (otpPurpose === 'register' && isAdminEmail(normalizedEmail)) {
         res.status(403).json({
           code: 'ADMIN_EMAIL_RESERVED',
@@ -2444,6 +2569,13 @@ export function createApp() {
       }
 
       const normalizedEmail = email.trim().toLowerCase();
+      if (expectedPurpose === 'register' && !isStrictGmailEmail(normalizedEmail)) {
+        res.status(400).json({
+          code: 'GMAIL_ONLY',
+          error: 'Pendaftaran wajib menggunakan akun Google asli @gmail.com (bukan domain lain atau alias +).',
+        });
+        return;
+      }
       if (expectedPurpose === 'register' && isAdminEmail(normalizedEmail)) {
         res.status(403).json({
           error: 'Email ini adalah email Admin/Pemilik. Gunakan Login Khusus Admin.',
@@ -2489,21 +2621,23 @@ export function createApp() {
 
       account.passwordHash = hashPassword(password);
       account.emailVerified = true;
+      if (isSqlConfigured()) {
+        await upsertDbUser({
+          id: account.id,
+          email: account.email,
+          name: account.name,
+          provider: account.provider,
+          emailVerified: true,
+          role: account.role,
+          isAdmin: account.isAdmin,
+          apiKey: account.apiKey,
+          channelJoined: account.channelJoined,
+          totalRequests: account.totalRequests,
+          passwordHash: account.passwordHash,
+          lastSeenAt: Date.now(),
+        });
+      }
       flushStoreSync();
-      await upsertDbUser({
-        id: account.id,
-        email: account.email,
-        name: account.name,
-        provider: account.provider,
-        emailVerified: true,
-        role: account.role,
-        isAdmin: account.isAdmin,
-        apiKey: account.apiKey,
-        channelJoined: account.channelJoined,
-        totalRequests: account.totalRequests,
-        passwordHash: account.passwordHash,
-        lastSeenAt: Date.now(),
-      }).catch(() => {});
       persistAccountToVault(req, res, account);
 
       const sessionPayload: VerifiedSession = {
@@ -2523,8 +2657,11 @@ export function createApp() {
         token,
         user: publicAccount(account),
       });
-    } catch {
-      res.status(500).json({ error: 'Terjadi kesalahan saat memverifikasi kode.' });
+    } catch (err) {
+      console.error('Verify OTP failed:', err);
+      res.status(err instanceof DbUnavailableError ? 503 : 500).json({
+        error: 'Gagal menyimpan akun ke database. Silakan coba lagi sebentar.',
+      });
     }
   });
 
@@ -2532,6 +2669,10 @@ export function createApp() {
   app.post('/api/auth/admin-claim', async (req: Request, res: Response) => {
     try {
       const envAdminPass = (process.env.ADMIN_PASSWORD || '').trim();
+      if (isSqlConfigured()) {
+        const dbAdminHash = await getAppSetting('admin_password_hash').catch(() => null);
+        if (dbAdminHash) claimedAdminPasswordHash = dbAdminHash;
+      }
       if (envAdminPass.length >= 6 || claimedAdminPasswordHash) {
         res.status(409).json({
           error: 'Password Admin sudah dikonfigurasi dan terkunci. Silakan masuk melalui form Login.',
@@ -2622,6 +2763,13 @@ export function createApp() {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    if (!isStrictGmailEmail(normalizedEmail)) {
+      res.status(400).json({
+        code: 'GMAIL_ONLY',
+        error: 'Pendaftaran wajib menggunakan akun Google asli @gmail.com (bukan domain lain atau alias +).',
+      });
+      return;
+    }
     if (isAdminEmail(normalizedEmail)) {
       res.status(403).json({
         code: 'ADMIN_EMAIL_RESERVED',
@@ -2668,8 +2816,28 @@ export function createApp() {
     account.name = cleanName;
     account.passwordHash = hashPassword(password);
     account.emailVerified = true;
+    try {
+      if (isSqlConfigured()) {
+        await upsertDbUser({
+          id: account.id,
+          email: account.email,
+          name: account.name,
+          provider: account.provider,
+          emailVerified: true,
+          role: account.role,
+          isAdmin: account.isAdmin,
+          apiKey: account.apiKey,
+          channelJoined: account.channelJoined,
+          totalRequests: account.totalRequests,
+          passwordHash: account.passwordHash,
+          lastSeenAt: Date.now(),
+        });
+      }
+    } catch {
+      res.status(503).json({ error: 'Gagal menyimpan akun ke database. Silakan coba lagi.' });
+      return;
+    }
     flushStoreSync();
-    syncAccountToDb(account);
 
     const token = signSessionToken({
       userId: account.id,
@@ -2698,6 +2866,16 @@ export function createApp() {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const loginKey = `${req.ip || 'unknown'}:${normalizedEmail}`;
+    const loginWindowMs = 15 * 60 * 1000;
+    const nowLogin = Date.now();
+    const failRec = loginFailRate.get(loginKey);
+    if (failRec && nowLogin - failRec.windowStart < loginWindowMs && failRec.count >= 12) {
+      res.status(429).json({
+        error: 'Terlalu banyak percobaan login gagal. Tunggu 15 menit demi keamanan akun.',
+      });
+      return;
+    }
 
     // Direct Admin/Owner login via ADMIN_PASSWORD env var OR one-time claimed scrypt hash (NEVER hardcoded!)
     if (isAdminEmail(normalizedEmail)) {
@@ -2754,11 +2932,16 @@ export function createApp() {
       return;
     }
     if (!verifyPassword(password, account.passwordHash)) {
+      loginFailRate.set(loginKey, {
+        count: failRec && nowLogin - failRec.windowStart < loginWindowMs ? failRec.count + 1 : 1,
+        windowStart: failRec && nowLogin - failRec.windowStart < loginWindowMs ? failRec.windowStart : nowLogin,
+      });
       res.status(401).json({
         error: 'Password salah. Periksa kembali password Anda atau gunakan Lupa Password.',
       });
       return;
     }
+    loginFailRate.delete(loginKey);
 
     const token = signSessionToken({
       userId: account.id,
@@ -2809,10 +2992,23 @@ export function createApp() {
     }
 
     const normalizedEmail = fbUser.email.toLowerCase();
-    const existingAccount = await findExistingAccount(req, normalizedEmail);
+    let existingAccount: StoredAccount | undefined;
+    try {
+      existingAccount = await findExistingAccount(req, normalizedEmail);
+    } catch {
+      res.status(503).json({ error: 'Database sedang sibuk. Silakan coba lagi sebentar.' });
+      return;
+    }
 
-    // Brand-new Google registrations MUST complete 6-digit OTP verification first (anti-bot guard)
+    // Brand-new Google registrations MUST be @gmail.com AND complete 6-digit OTP verification first (anti-bot guard)
     if (!existingAccount) {
+      if (!isStrictGmailEmail(normalizedEmail)) {
+        res.status(400).json({
+          code: 'GMAIL_ONLY',
+          error: 'Pendaftaran wajib menggunakan akun Google asli berdomain @gmail.com (tanpa alias +).',
+        });
+        return;
+      }
       if (!otpCode || !otpToken) {
         const challenge = await issueOtpChallenge(req, normalizedEmail, 'google-register', fbUser.name, true);
         if (!challenge.ok) {
@@ -2861,7 +3057,28 @@ export function createApp() {
     }
 
     const account = existingAccount || getOrCreateAccount(normalizedEmail, fbUser.name, 'google', true);
-    syncAccountToDb(account);
+    try {
+      if (isSqlConfigured()) {
+        await upsertDbUser({
+          id: account.id,
+          uid: fbUser.uid,
+          email: account.email,
+          name: account.name,
+          provider: 'google',
+          emailVerified: true,
+          role: account.role,
+          isAdmin: account.isAdmin,
+          apiKey: account.apiKey,
+          channelJoined: account.channelJoined,
+          totalRequests: account.totalRequests,
+          passwordHash: account.passwordHash,
+          lastSeenAt: Date.now(),
+        });
+      }
+    } catch {
+      res.status(503).json({ error: 'Gagal menyimpan akun Google ke database. Silakan coba lagi.' });
+      return;
+    }
 
     const token = signSessionToken({
       userId: account.id,
@@ -2892,15 +3109,18 @@ export function createApp() {
     res.json({ ok: true });
   });
 
-  // Get current authenticated user info, live limit balance, & personal API keys
+  // Get current authenticated user info, live atomic limit balance, & personal API keys
   app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res: Response) => {
-    await refreshSharedServerConfigIfStale(true);
     setNoStoreHeaders(res);
     let currentUser = req.authedUser;
     if (currentUser?.email) {
-      const freshAcc = accountsByEmail.get(currentUser.email.toLowerCase());
-      if (freshAcc) {
-        currentUser = publicAccount(freshAcc);
+      try {
+        const freshAcc = await resolveExistingAccount(req, currentUser.email);
+        if (freshAcc) {
+          currentUser = publicAccount(freshAcc);
+        }
+      } catch {
+        // Keep authenticated snapshot on transient DB error
       }
     }
     if (currentUser && currentUser.emailVerified) {
@@ -2952,8 +3172,28 @@ export function createApp() {
       (await resolveExistingAccount(req, req.authedUser.email)) ||
       getOrCreateAccount(req.authedUser.email, req.authedUser.name, req.authedUser.provider);
     acc.channelJoined = true;
+    try {
+      if (isSqlConfigured()) {
+        await upsertDbUser({
+          id: acc.id,
+          email: acc.email,
+          name: acc.name,
+          provider: acc.provider,
+          emailVerified: acc.emailVerified,
+          role: acc.role,
+          isAdmin: acc.isAdmin,
+          apiKey: acc.apiKey,
+          channelJoined: true,
+          totalRequests: acc.totalRequests,
+          passwordHash: acc.passwordHash,
+          lastSeenAt: Date.now(),
+        });
+      }
+    } catch {
+      res.status(503).json({ error: 'Gagal menyimpan konfirmasi saluran ke database. Silakan coba lagi.' });
+      return;
+    }
     flushStoreSync();
-    syncAccountToDb(acc);
     persistAccountToVault(req, res, acc);
     res.json({ ok: true, user: publicAccount(acc) });
   });
@@ -3198,15 +3438,20 @@ export function createApp() {
           let remainingLimit = callerIsAdmin
             ? currentAdminSnap().remaining
             : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+          let limitVersion = callerIsAdmin
+            ? 0
+            : Math.max(0, Math.floor(callingAcc?.limitVersion ?? 0));
           let limitDeducted = false;
           if (!probeMode && callingAcc) {
             callingAcc.totalRequests += 1;
             if (!callerIsAdmin) {
-              callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
-              callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
-              remainingLimit = callingAcc.limitBalance;
+              const saved = await mutateUserLimitAtomically(callingAcc.email, callingAcc, (curr) => ({
+                limitBalance: Math.max(0, curr.limitBalance - 1),
+                totalLimitUsed: curr.totalLimitUsed + 1,
+              }));
+              remainingLimit = saved ? saved.limitBalance : Math.max(0, Math.floor(callingAcc.limitBalance ?? 0));
+              limitVersion = saved ? saved.version : limitVersion;
               limitDeducted = true;
-              await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
             }
             schedulePersist();
           }
@@ -3218,6 +3463,7 @@ export function createApp() {
             endpoint: endpoint.path,
             latencyMs: Date.now() - start,
             remainingLimit,
+            limitVersion,
             limitDeducted,
             data: cached.data,
           });
@@ -3257,9 +3503,10 @@ export function createApp() {
               await persistAdminLiveConfigToDb();
             }
             if (!callerIsAdmin) {
-              callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
-              callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
-              await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
+              await mutateUserLimitAtomically(callingAcc.email, callingAcc, (curr) => ({
+                limitBalance: Math.max(0, curr.limitBalance - 1),
+                totalLimitUsed: curr.totalLimitUsed + 1,
+              }));
             }
             schedulePersist();
           }
@@ -3281,6 +3528,9 @@ export function createApp() {
         let remainingLimit = callerIsAdmin
           ? currentAdminSnap().remaining
           : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+        let limitVersion = callerIsAdmin
+          ? 0
+          : Math.max(0, Math.floor(callingAcc?.limitVersion ?? 0));
         let limitDeducted = false;
         if (!probeMode && upstreamResp.ok && callingAcc) {
           callingAcc.totalRequests += 1;
@@ -3293,11 +3543,13 @@ export function createApp() {
             if (callerIsAdmin) limitDeducted = true;
           }
           if (!callerIsAdmin) {
-            callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
-            callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
-            remainingLimit = callingAcc.limitBalance;
+            const saved = await mutateUserLimitAtomically(callingAcc.email, callingAcc, (curr) => ({
+              limitBalance: Math.max(0, curr.limitBalance - 1),
+              totalLimitUsed: curr.totalLimitUsed + 1,
+            }));
+            remainingLimit = saved ? saved.limitBalance : Math.max(0, Math.floor(callingAcc.limitBalance ?? 0));
+            limitVersion = saved ? saved.version : limitVersion;
             limitDeducted = true;
-            await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
           } else {
             remainingLimit = currentAdminSnap().remaining;
           }
@@ -3310,6 +3562,7 @@ export function createApp() {
           endpoint: endpoint.path,
           latencyMs,
           remainingLimit,
+          limitVersion,
           limitDeducted,
           media: {
             url: `/api/gateway/proxy?${mediaParams.toString()}`,
@@ -3436,6 +3689,9 @@ export function createApp() {
       let remainingLimit = callerIsAdmin
         ? currentAdminSnap().remaining
         : Math.max(0, Math.floor(callingAcc?.limitBalance ?? 0));
+      let limitVersion = callerIsAdmin
+        ? 0
+        : Math.max(0, Math.floor(callingAcc?.limitVersion ?? 0));
       let limitDeducted = false;
       if (!probeMode && upstreamResp.ok && callingAcc) {
         callingAcc.totalRequests += 1;
@@ -3448,11 +3704,13 @@ export function createApp() {
           if (callerIsAdmin) limitDeducted = true;
         }
         if (!callerIsAdmin) {
-          callingAcc.limitBalance = Math.max(0, Math.floor(callingAcc.limitBalance ?? 0) - 1);
-          callingAcc.totalLimitUsed = Math.max(0, Math.floor(callingAcc.totalLimitUsed ?? 0)) + 1;
-          remainingLimit = callingAcc.limitBalance;
+          const saved = await mutateUserLimitAtomically(callingAcc.email, callingAcc, (curr) => ({
+            limitBalance: Math.max(0, curr.limitBalance - 1),
+            totalLimitUsed: curr.totalLimitUsed + 1,
+          }));
+          remainingLimit = saved ? saved.limitBalance : Math.max(0, Math.floor(callingAcc.limitBalance ?? 0));
+          limitVersion = saved ? saved.version : limitVersion;
           limitDeducted = true;
-          await persistLimitsToDb({ overrideEmails: [callingAcc.email] });
         } else {
           remainingLimit = currentAdminSnap().remaining;
         }
@@ -3467,6 +3725,7 @@ export function createApp() {
         upstreamStatus: upstreamResp.status,
         latencyMs,
         remainingLimit,
+        limitVersion,
         limitDeducted,
         data: parsed,
       });
@@ -5221,57 +5480,68 @@ export function createApp() {
     res.status(201).json({ ok: true, order });
   });
 
+  const processingTopUpIds = new Set<string>();
   app.post('/api/admin/topup/:id/approve', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
-    await refreshSharedServerConfigIfStale(true);
     const orderId = String(req.params.id || '').trim();
-    const order = topupOrders.find((o) => o.id === orderId);
-    if (!order) {
-      res.status(404).json({ error: 'Pesanan TopUp tidak ditemukan.' });
+    if (!orderId) {
+      res.status(400).json({ error: 'ID pesanan tidak valid.' });
       return;
     }
-    if (order.status !== 'pending') {
-      res.status(400).json({ error: `Pesanan ini sudah diproses (${order.status}).` });
+    if (processingTopUpIds.has(orderId)) {
+      res.status(409).json({ error: 'Pesanan TopUp ini sedang diproses. Tunggu sebentar.' });
       return;
     }
-    const targetEmail = order.email.trim().toLowerCase();
-    const userAcc = await resolveExistingAccount(req, targetEmail);
-    let newBalance: number | null = null;
-    if (userAcc && !isAdminEmail(targetEmail)) {
-      userAcc.limitBalance = Math.max(0, Math.floor(userAcc.limitBalance ?? 0)) + order.limitAmount;
-      newBalance = userAcc.limitBalance;
-      order.status = 'approved';
-      order.processedAt = new Date().toISOString();
-      await Promise.all([
-        persistOrdersToDb(order),
-        persistLimitsToDb({ overrideEmails: [targetEmail] }),
-      ]);
-    } else if (!isAdminEmail(targetEmail) && isSqlConfigured()) {
-      // Fallback: directly credit user_limits_map even if account row isn't cached locally
-      const map = await readLimitsMapFromDb();
-      const prev = map[targetEmail]?.limitBalance ?? 0;
-      const used = map[targetEmail]?.totalLimitUsed ?? 0;
-      newBalance = Math.max(0, Math.floor(prev)) + order.limitAmount;
-      map[targetEmail] = { limitBalance: newBalance, totalLimitUsed: used };
-      order.status = 'approved';
-      order.processedAt = new Date().toISOString();
-      await Promise.all([
-        persistOrdersToDb(order),
-        setAppSetting('user_limits_map', JSON.stringify(map)),
-      ]);
-    } else {
+    processingTopUpIds.add(orderId);
+    try {
+      await refreshSharedServerConfigIfStale(true);
+      const order = topupOrders.find((o) => o.id === orderId);
+      if (!order) {
+        res.status(404).json({ error: 'Pesanan TopUp tidak ditemukan.' });
+        return;
+      }
+      if (order.status !== 'pending') {
+        res.status(400).json({ error: `Pesanan ini sudah diproses (${order.status}).` });
+        return;
+      }
+      const targetEmail = order.email.trim().toLowerCase();
+      const userAcc = await resolveExistingAccount(req, targetEmail);
       order.status = 'approved';
       order.processedAt = new Date().toISOString();
       await persistOrdersToDb(order);
+
+      let newBalance: number | null = null;
+      let limitVersion: number | null = null;
+      if (!isAdminEmail(targetEmail)) {
+        try {
+          const saved = await mutateUserLimitAtomically(targetEmail, userAcc, (curr) => ({
+            limitBalance: curr.limitBalance + order.limitAmount,
+            totalLimitUsed: curr.totalLimitUsed,
+          }));
+          newBalance = saved ? saved.limitBalance : null;
+          limitVersion = saved ? saved.version : null;
+        } catch (creditErr) {
+          order.status = 'pending';
+          order.processedAt = undefined;
+          await persistOrdersToDb(order).catch(() => {});
+          console.error('[topup-approve] limit credit failed, rolled back to pending:', creditErr);
+          res.status(503).json({
+            error: 'Gagal menambahkan limit ke database. Status pesanan dikembalikan ke Pending, silakan coba lagi.',
+          });
+          return;
+        }
+      }
+      lastSharedConfigSyncMs = Date.now();
+      addNotification(
+        targetEmail,
+        `TopUp ${order.packageName} Disetujui!`,
+        `Selamat! +${order.limitAmount.toLocaleString('id-ID')} Limit berhasil ditambahkan ke akun Anda. Terima kasih sudah bertransaksi.`,
+        'topup'
+      );
+      flushStoreSync();
+      res.json({ ok: true, order, newBalance, limitVersion });
+    } finally {
+      processingTopUpIds.delete(orderId);
     }
-    lastSharedConfigSyncMs = Date.now();
-    addNotification(
-      targetEmail,
-      `TopUp ${order.packageName} Disetujui!`,
-      `Selamat! +${order.limitAmount.toLocaleString('id-ID')} Limit berhasil ditambahkan ke akun Anda. Terima kasih sudah bertransaksi.`,
-      'topup'
-    );
-    flushStoreSync();
-    res.json({ ok: true, order, newBalance });
   });
 
   app.post('/api/admin/topup/:id/reject', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {
@@ -5504,19 +5774,22 @@ export function createApp() {
       return;
     }
 
-    const prev = Math.max(0, Math.floor(acc.limitBalance ?? 0));
-    let next = prev;
-    if (action === 'add') next = prev + amount;
-    else if (action === 'subtract') next = Math.max(0, prev - amount);
-    else if (action === 'set') next = amount;
-    else if (action === 'reset') next = 0;
-    else {
+    if (!['add', 'subtract', 'set', 'reset'].includes(action)) {
       res.status(400).json({ error: 'Aksi limit tidak valid.' });
       return;
     }
 
-    acc.limitBalance = next;
-    await persistLimitsToDb({ overrideEmails: [email] });
+    let prev = Math.max(0, Math.floor(acc.limitBalance ?? 0));
+    const saved = await mutateUserLimitAtomically(email, acc, (curr) => {
+      prev = curr.limitBalance;
+      let nextBal = curr.limitBalance;
+      if (action === 'add') nextBal = curr.limitBalance + amount;
+      else if (action === 'subtract') nextBal = Math.max(0, curr.limitBalance - amount);
+      else if (action === 'set') nextBal = amount;
+      else if (action === 'reset') nextBal = 0;
+      return { limitBalance: nextBal, totalLimitUsed: curr.totalLimitUsed };
+    });
+    const next = saved ? saved.limitBalance : Math.max(0, Math.floor(acc.limitBalance ?? 0));
     lastSharedConfigSyncMs = Date.now();
     flushStoreSync();
 
@@ -5531,7 +5804,14 @@ export function createApp() {
     addNotification(email, 'Perubahan Saldo Limit', deltaLabel, 'topup');
     flushStoreSync();
 
-    res.json({ ok: true, email, previousBalance: prev, limitBalance: next, persistedToDb: isSqlConfigured() });
+    res.json({
+      ok: true,
+      email,
+      previousBalance: prev,
+      limitBalance: next,
+      limitVersion: saved?.version ?? acc.limitVersion ?? 0,
+      persistedToDb: isSqlConfigured(),
+    });
   });
 
   app.post('/api/admin/users/notify', requireAuth, requireAdmin, async (req: AuthedRequest, res: Response) => {

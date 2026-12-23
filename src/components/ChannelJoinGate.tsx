@@ -12,15 +12,50 @@ import {
 import { ASSETS, DEVELOPER } from '../data/developer';
 import { AutoDismissAlert } from './AutoDismissAlert';
 
+const CHANNEL_OPENED_PREFIX = 'gh_channel_opened:';
+
+export function clearChannelOpenedState(email?: string | null) {
+  if (!email) return;
+  try {
+    window.localStorage.removeItem(`${CHANNEL_OPENED_PREFIX}${email.trim().toLowerCase()}`);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readChannelOpenedState(email?: string | null): boolean {
+  if (!email) return false;
+  try {
+    return window.localStorage.getItem(`${CHANNEL_OPENED_PREFIX}${email.trim().toLowerCase()}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveChannelOpenedState(email?: string | null) {
+  if (!email) return;
+  try {
+    window.localStorage.setItem(`${CHANNEL_OPENED_PREFIX}${email.trim().toLowerCase()}`, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 interface ChannelJoinGateProps {
   userName: string;
+  userEmail?: string;
   onConfirmJoined: () => Promise<void>;
   onSignOut: () => void;
 }
 
-export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: ChannelJoinGateProps) {
-  const [openedLink, setOpenedLink] = useState(false);
-  const [checked, setChecked] = useState(false);
+export function ChannelJoinGate({
+  userName,
+  userEmail,
+  onConfirmJoined,
+  onSignOut,
+}: ChannelJoinGateProps) {
+  const [openedLink, setOpenedLink] = useState<boolean>(() => readChannelOpenedState(userEmail));
+  const [checked, setChecked] = useState<boolean>(() => readChannelOpenedState(userEmail));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -38,6 +73,7 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
     setSubmitting(true);
     try {
       await onConfirmJoined();
+      clearChannelOpenedState(userEmail);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan status bergabung.');
     } finally {
@@ -162,6 +198,7 @@ export function ChannelJoinGate({ userName, onConfirmJoined, onSignOut }: Channe
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => {
+                saveChannelOpenedState(userEmail);
                 setOpenedLink(true);
                 setError('');
               }}

@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, like } from 'drizzle-orm';
 import { db, formatPgErrorSummary, isSqlConfigured, isTransientPgError } from './index.ts';
 import { appSettings, chatMessages, notifications, users } from './schema.ts';
 
@@ -278,5 +278,200 @@ export async function setAppSetting(key: string, value: string): Promise<void> {
   } catch (error) {
     console.error('Database setting upsert failed:', formatPgErrorSummary(error));
     throw new Error('Database operation failed. Please try again later.', { cause: error });
+  }
+}
+
+export interface AtomicUserLimitRecord {
+  limitBalance: number;
+  totalLimitUsed: number;
+  version: number;
+  updatedAt: number;
+}
+
+const USER_LIMIT_KEY_PREFIX = 'user_limit:';
+
+function userLimitKey(email: string): string {
+  return `${USER_LIMIT_KEY_PREFIX}${email.trim().toLowerCase()}`;
+}
+
+function parseLimitRecord(raw: string | null | undefined): AtomicUserLimitRecord | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<AtomicUserLimitRecord>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      limitBalance: Math.max(0, Math.floor(Number(parsed.limitBalance ?? 0))),
+      totalLimitUsed: Math.max(0, Math.floor(Number(parsed.totalLimitUsed ?? 0))),
+      version: Math.max(0, Math.floor(Number(parsed.version ?? 0))),
+      updatedAt: Number.isFinite(Number(parsed.updatedAt)) ? Number(parsed.updatedAt) : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function readLegacyLimitFromMapRaw(raw: string | null | undefined, email: string): AtomicUserLimitRecord | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, { limitBalance?: number; totalLimitUsed?: number; version?: number; updatedAt?: number }>;
+    const entry = parsed?.[email.trim().toLowerCase()];
+    if (!entry || typeof entry !== 'object') return null;
+    return {
+      limitBalance: Math.max(0, Math.floor(Number(entry.limitBalance ?? 0))),
+      totalLimitUsed: Math.max(0, Math.floor(Number(entry.totalLimitUsed ?? 0))),
+      version: Math.max(0, Math.floor(Number(entry.version ?? 0))),
+      updatedAt: Number.isFinite(Number(entry.updatedAt)) ? Number(entry.updatedAt) : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getAtomicUserLimit(email: string): Promise<AtomicUserLimitRecord | null> {
+  if (!isSqlConfigured()) return null;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  try {
+    const rows = await withPgRetry(() =>
+      db
+        .select({ value: appSettings.value })
+        .from(appSettings)
+        .where(eq(appSettings.key, userLimitKey(normalized)))
+        .limit(1)
+    );
+    const direct = parseLimitRecord(rows[0]?.value);
+    if (direct) return direct;
+    const legacyRaw = await getAppSetting('user_limits_map');
+    return readLegacyLimitFromMapRaw(legacyRaw, normalized);
+  } catch (error) {
+    console.error('Database atomic limit lookup failed:', formatPgErrorSummary(error));
+    throw new Error('Database operation failed. Please try again later.', { cause: error });
+  }
+}
+
+export async function listAtomicUserLimits(): Promise<Record<string, AtomicUserLimitRecord>> {
+  if (!isSqlConfigured()) return {};
+  try {
+    const [atomicRows, legacyRaw] = await Promise.all([
+      withPgRetry(() =>
+        db
+          .select({ key: appSettings.key, value: appSettings.value })
+          .from(appSettings)
+          .where(like(appSettings.key, `${USER_LIMIT_KEY_PREFIX}%`))
+      ),
+      getAppSetting('user_limits_map'),
+    ]);
+
+    const out: Record<string, AtomicUserLimitRecord> = {};
+    if (legacyRaw) {
+      try {
+        const parsed = JSON.parse(legacyRaw) as Record<
+          string,
+          { limitBalance?: number; totalLimitUsed?: number; version?: number; updatedAt?: number }
+        >;
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            const email = k.trim().toLowerCase();
+            if (!email || !v || typeof v !== 'object') continue;
+            out[email] = {
+              limitBalance: Math.max(0, Math.floor(Number(v.limitBalance ?? 0))),
+              totalLimitUsed: Math.max(0, Math.floor(Number(v.totalLimitUsed ?? 0))),
+              version: Math.max(0, Math.floor(Number(v.version ?? 0))),
+              updatedAt: Number.isFinite(Number(v.updatedAt)) ? Number(v.updatedAt) : 0,
+            };
+          }
+        }
+      } catch {
+        // Ignore malformed legacy snapshot
+      }
+    }
+
+    for (const row of atomicRows) {
+      const email = row.key.slice(USER_LIMIT_KEY_PREFIX.length).trim().toLowerCase();
+      if (!email) continue;
+      const rec = parseLimitRecord(row.value);
+      if (rec) {
+        const prev = out[email];
+        if (!prev || rec.version >= prev.version) {
+          out[email] = rec;
+        }
+      }
+    }
+    return out;
+  } catch (error) {
+    console.error('Database atomic limits list failed:', formatPgErrorSummary(error));
+    throw new Error('Database operation failed. Please try again later.', { cause: error });
+  }
+}
+
+export async function mutateAtomicUserLimit(
+  email: string,
+  updater: (current: AtomicUserLimitRecord) => { limitBalance: number; totalLimitUsed: number } | null
+): Promise<AtomicUserLimitRecord | null> {
+  if (!isSqlConfigured()) return null;
+  const normalized = email.trim().toLowerCase();
+  const key = userLimitKey(normalized);
+  try {
+    return await withPgRetry(() =>
+      db.transaction(async (tx) => {
+        // Seed row idempotently before acquiring FOR UPDATE so concurrent first writes serialize cleanly
+        const seedLegacyRows = await tx
+          .select({ value: appSettings.value })
+          .from(appSettings)
+          .where(eq(appSettings.key, 'user_limits_map'))
+          .limit(1);
+        const seed = readLegacyLimitFromMapRaw(seedLegacyRows[0]?.value, normalized) || {
+          limitBalance: 0,
+          totalLimitUsed: 0,
+          version: 0,
+          updatedAt: 0,
+        };
+        await tx
+          .insert(appSettings)
+          .values({ key, value: JSON.stringify(seed) })
+          .onConflictDoNothing({ target: appSettings.key });
+
+        const existingRows = await tx
+          .select({ value: appSettings.value })
+          .from(appSettings)
+          .where(eq(appSettings.key, key))
+          .for('update');
+
+        const current = parseLimitRecord(existingRows[0]?.value) || seed;
+
+        const nextVals = updater(current);
+        if (!nextVals) return null;
+
+        const nextRec: AtomicUserLimitRecord = {
+          limitBalance: Math.max(0, Math.floor(nextVals.limitBalance)),
+          totalLimitUsed: Math.max(0, Math.floor(nextVals.totalLimitUsed)),
+          version: Math.max(1, current.version + 1),
+          updatedAt: Date.now(),
+        };
+
+        await tx
+          .update(appSettings)
+          .set({ value: JSON.stringify(nextRec), updatedAt: new Date() })
+          .where(eq(appSettings.key, key));
+
+        return nextRec;
+      })
+    );
+  } catch (error) {
+    console.error('Database atomic limit mutation failed:', formatPgErrorSummary(error));
+    throw new Error('Database operation failed. Please try again later.', { cause: error });
+  }
+}
+
+export async function deleteAtomicUserLimit(email: string): Promise<void> {
+  if (!isSqlConfigured()) return;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return;
+  try {
+    await withPgRetry(() =>
+      db.delete(appSettings).where(eq(appSettings.key, userLimitKey(normalized)))
+    );
+  } catch (error) {
+    console.error('Database atomic limit delete failed:', formatPgErrorSummary(error));
   }
 }

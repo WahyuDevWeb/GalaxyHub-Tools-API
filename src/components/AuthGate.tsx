@@ -31,10 +31,28 @@ export interface AuthSessionUser {
   totalRequests: number;
   limitBalance?: number;
   totalLimitUsed?: number;
+  limitVersion?: number;
+  limitUpdatedAt?: number;
   adminOnline24h?: boolean;
   aiAutoReplyEnabled?: boolean;
   role?: 'admin' | 'user';
   isAdmin?: boolean;
+}
+
+function isStrictGmailEmail(raw: string): boolean {
+  const clean = raw.trim().toLowerCase();
+  if (!clean || clean.length > 100) return false;
+  if (/[^\x20-\x7e]/.test(clean)) return false;
+  const parts = clean.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (domain !== 'gmail.com') return false;
+  if (!local || local.includes('+')) return false;
+  if (!/^[a-z0-9.]+$/.test(local)) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  const withoutDots = local.replace(/\./g, '');
+  if (withoutDots.length < 6 || withoutDots.length > 30) return false;
+  return true;
 }
 
 export interface PendingGoogleAuth {
@@ -171,8 +189,15 @@ export function AuthGate({
     setError('');
     setNotice('');
     setAccountExistsHint(false);
-    if (!email.trim() || !email.includes('@')) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
       setError('Masukkan alamat email yang valid.');
+      return;
+    }
+    if (purpose === 'register' && !isStrictGmailEmail(trimmedEmail)) {
+      setError(
+        'Pendaftaran wajib menggunakan email Google asli (@gmail.com) yang aktif, tanpa alias "+" atau domain lain.'
+      );
       return;
     }
     setLoading(true);
@@ -1338,7 +1363,7 @@ export function AuthGate({
                   </h2>
                   <p className="text-xs text-[#52504A] font-medium leading-relaxed">
                     {screen === 'register'
-                      ? 'Pendaftaran akun baru wajib verifikasi kode OTP (baik daftar lewat Email maupun Google) untuk memastikan bukan bot.'
+                      ? 'Pendaftaran wajib memakai akun Google asli (@gmail.com) aktif dan verifikasi kode OTP 6 digit dari email (saldo awal 0 limit).'
                       : 'Kirim kode 6 digit ke email terdaftar Anda untuk membuat password baru.'}
                   </p>
                 </div>
@@ -1402,7 +1427,7 @@ export function AuthGate({
 
                     <div className="space-y-1.5">
                       <label htmlFor="otp-email" className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
-                        Email
+                        {screen === 'register' ? 'Email Google (@gmail.com)' : 'Email'}
                       </label>
                       <input
                         id="otp-email"
@@ -1410,9 +1435,14 @@ export function AuthGate({
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="nama@email.com"
+                        placeholder={screen === 'register' ? 'nama@gmail.com' : 'nama@email.com'}
                         className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
                       />
+                      {screen === 'register' && (
+                        <p className="text-[11px] text-[#52504A] leading-snug">
+                          Hanya menerima akun Google asli berakhiran <strong>@gmail.com</strong> (6–30 karakter, tanpa alias <code>+</code>). Kode OTP 6 digit akan dikirim langsung ke inbox Gmail Anda.
+                        </p>
+                      )}
                     </div>
 
                     <button

@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
@@ -10,6 +11,7 @@ import {
   Mail,
   RefreshCw,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { ASSETS, DEVELOPER } from '../data/developer';
 import {
@@ -18,6 +20,35 @@ import {
   signInWithGoogleRedirect,
 } from '../firebase';
 import { AutoDismissAlert } from './AutoDismissAlert';
+
+const OTP_COOLDOWN_STORAGE = 'gh_otp_cooldowns_v1';
+
+function readStoredCooldownMap(): Record<string, number> {
+  try {
+    const raw = window.sessionStorage.getItem(OTP_COOLDOWN_STORAGE);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const now = Date.now();
+    const cleaned: Record<string, number> = {};
+    for (const [k, until] of Object.entries(parsed)) {
+      if (typeof until === 'number' && until > now) {
+        cleaned[k] = until;
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredCooldownMap(map: Record<string, number>) {
+  try {
+    window.sessionStorage.setItem(OTP_COOLDOWN_STORAGE, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export interface AuthSessionUser {
   id: string;
@@ -106,11 +137,56 @@ export function AuthGate({
   const [error, setError] = useState('');
   const [accountExistsHint, setAccountExistsHint] = useState(false);
   const [notice, setNotice] = useState('');
-  const [cooldown, setCooldown] = useState(0);
+  const [topAlert, setTopAlert] = useState<{ key: string; message: string } | null>(null);
+  const [cooldownUntilMap, setCooldownUntilMap] = useState<Record<string, number>>(() =>
+    typeof window !== 'undefined' ? readStoredCooldownMap() : {}
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [artFailed, setArtFailed] = useState(false);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
   const activeGooglePending = localGooglePending || pendingGoogleAuth || null;
+
+  const recordEmailCooldown = useCallback((rawEmail: string, seconds: number) => {
+    const key = rawEmail.trim().toLowerCase();
+    if (!key || seconds <= 0) return;
+    const now = Date.now();
+    const until = now + Math.ceil(seconds) * 1000;
+    setNowMs(now);
+    setCooldownUntilMap((prev) => {
+      const cleaned: Record<string, number> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v > now) cleaned[k] = v;
+      }
+      cleaned[key] = Math.max(cleaned[key] || 0, until);
+      writeStoredCooldownMap(cleaned);
+      return cleaned;
+    });
+  }, []);
+
+  const getEmailCooldown = useCallback(
+    (rawEmail: string): number => {
+      const key = rawEmail.trim().toLowerCase();
+      if (!key) return 0;
+      const until = cooldownUntilMap[key] || 0;
+      if (until <= nowMs) return 0;
+      return Math.max(0, Math.ceil((until - nowMs) / 1000));
+    },
+    [cooldownUntilMap, nowMs]
+  );
+
+  const emailFormCooldown = getEmailCooldown(email);
+  const googleOtpCooldown = activeGooglePending ? getEmailCooldown(activeGooglePending.email) : 0;
+
+  const showTopAnimatedWarning = useCallback((message: string) => {
+    setTopAlert({ key: `${Date.now()}:${message}`, message });
+  }, []);
+
+  useEffect(() => {
+    if (!topAlert) return;
+    const t = window.setTimeout(() => setTopAlert(null), 5500);
+    return () => window.clearTimeout(t);
+  }, [topAlert]);
 
   useEffect(() => {
     if (pendingGoogleAuth) {
@@ -118,6 +194,9 @@ export function AuthGate({
       if (pendingGoogleAuth.errorMessage) {
         setError(pendingGoogleAuth.errorMessage);
         setNotice('');
+        if (pendingGoogleAuth.errorMessage.includes('@gmail.com') || pendingGoogleAuth.errorMessage.includes('Google asli')) {
+          showTopAnimatedWarning(pendingGoogleAuth.errorMessage);
+        }
       } else {
         setError('');
         setNotice(
@@ -125,10 +204,13 @@ export function AuthGate({
             `Kode verifikasi 6 digit telah dikirim ke email ${pendingGoogleAuth.email}. Cek inbox atau folder spam.`
         );
       }
-      setCooldown(pendingGoogleAuth.cooldownSeconds || 60);
+      if (pendingGoogleAuth.email && (pendingGoogleAuth.cooldownSeconds || 0) > 0) {
+        recordEmailCooldown(pendingGoogleAuth.email, pendingGoogleAuth.cooldownSeconds || 60);
+      }
+      window.history.pushState({ ghAuthNav: true }, '');
       window.setTimeout(() => otpRefs.current[0]?.focus(), 140);
     }
-  }, [pendingGoogleAuth]);
+  }, [pendingGoogleAuth, recordEmailCooldown, showTopAnimatedWarning]);
 
   useEffect(() => {
     fetch('/api/auth/status')
@@ -138,12 +220,24 @@ export function AuthGate({
   }, []);
 
   useEffect(() => {
-    if (cooldown <= 0) return;
+    const hasActiveCooldown = Object.values(cooldownUntilMap).some((until) => until > Date.now());
+    if (!hasActiveCooldown) return;
     const t = window.setInterval(() => {
-      setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+      const now = Date.now();
+      setNowMs(now);
+      setCooldownUntilMap((prev) => {
+        let changed = false;
+        const next: Record<string, number> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v > now) next[k] = v;
+          else changed = true;
+        }
+        if (changed) writeStoredCooldownMap(next);
+        return changed ? next : prev;
+      });
     }, 1000);
     return () => window.clearInterval(t);
-  }, [cooldown]);
+  }, [cooldownUntilMap]);
 
   const safeReadJson = async (resp: Response): Promise<Record<string, any> | null> => {
     const contentType = resp.headers.get('content-type') || '';
@@ -162,32 +256,98 @@ export function AuthGate({
     return `Respons server tidak valid (HTTP ${resp.status}).`;
   };
 
-  const navigateScreen = (next: Screen) => {
-    setError('');
-    setNotice('');
-    setGooglePopupBlocked(false);
-    setAccountExistsHint(false);
-    setShowPassword(false);
-    setLocalGooglePending(null);
-    if (pendingGoogleAuth) {
-      onCancelPendingGoogle?.();
-    }
-    if (next === 'register' || next === 'reset') {
-      setOtpStep('email');
-      setOtpToken('');
-      setOtpDigits(['', '', '', '', '', '']);
-    }
-    if ((next === 'admin-claim' || next === 'admin-login') && serverStatus?.adminEmail) {
-      setEmail(serverStatus.adminEmail);
-    }
-    setScreen(next);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+  const navigateScreen = useCallback(
+    (next: Screen, options?: { fromPopState?: boolean }) => {
+      setError('');
+      setNotice('');
+      setTopAlert(null);
+      setGooglePopupBlocked(false);
+      setAccountExistsHint(false);
+      setShowPassword(false);
+      setLocalGooglePending(null);
+      if (pendingGoogleAuth) {
+        onCancelPendingGoogle?.();
+      }
+      if (next === 'register' || next === 'reset') {
+        setOtpStep('email');
+        setOtpToken('');
+        setOtpDigits(['', '', '', '', '', '']);
+      }
+      if ((next === 'admin-claim' || next === 'admin-login') && serverStatus?.adminEmail) {
+        setEmail(serverStatus.adminEmail);
+      }
+      if (!options?.fromPopState && next !== 'intro') {
+        window.history.pushState({ ghAuthNav: true, screen: next }, '');
+      }
+      setScreen(next);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [pendingGoogleAuth, onCancelPendingGoogle, serverStatus?.adminEmail]
+  );
+
+  const authNavStateRef = useRef({
+    screen,
+    otpStep,
+    hasGooglePending: Boolean(activeGooglePending),
+  });
+  authNavStateRef.current = {
+    screen,
+    otpStep,
+    hasGooglePending: Boolean(activeGooglePending),
   };
+
+  const handleBackNavigation = useCallback(
+    (fromPopState = false) => {
+      const cur = authNavStateRef.current;
+      if (cur.hasGooglePending) {
+        setError('');
+        setNotice('');
+        setTopAlert(null);
+        setOtpDigits(['', '', '', '', '', '']);
+        setLocalGooglePending(null);
+        onCancelPendingGoogle?.();
+        return;
+      }
+      if ((cur.screen === 'register' || cur.screen === 'reset') && cur.otpStep === 'code') {
+        setError('');
+        setNotice('');
+        setTopAlert(null);
+        setOtpStep('email');
+        setOtpDigits(['', '', '', '', '', '']);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
+      if (cur.screen === 'reset' || cur.screen === 'admin-claim') {
+        navigateScreen('login', { fromPopState });
+        return;
+      }
+      if (cur.screen !== 'intro') {
+        navigateScreen('intro', { fromPopState });
+      }
+    },
+    [navigateScreen, onCancelPendingGoogle]
+  );
+
+  // Intercept Android/mobile hardware Back button so user navigates step-by-step & never exits site accidentally
+  useEffect(() => {
+    window.history.pushState({ ghAuthGuard: true }, '');
+    const onPopState = () => {
+      const cur = authNavStateRef.current;
+      if (cur.hasGooglePending || cur.otpStep === 'code' || cur.screen !== 'intro') {
+        handleBackNavigation(true);
+      } else {
+        window.history.pushState({ ghAuthGuard: true }, '');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [handleBackNavigation]);
 
   const handleSendOtp = async (purpose: 'register' | 'reset', e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError('');
     setNotice('');
+    setTopAlert(null);
     setAccountExistsHint(false);
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -195,9 +355,15 @@ export function AuthGate({
       return;
     }
     if (purpose === 'register' && !isStrictGmailEmail(trimmedEmail)) {
-      setError(
-        'Pendaftaran wajib menggunakan email Google asli (@gmail.com) yang aktif, tanpa alias "+" atau domain lain.'
-      );
+      const msg =
+        'Pendaftaran hanya menerima akun Google asli berakhiran @gmail.com yang aktif (tanpa alias "+" atau domain lain).';
+      setError(msg);
+      showTopAnimatedWarning(msg);
+      return;
+    }
+    const existingCooldown = getEmailCooldown(trimmedEmail);
+    if (existingCooldown > 0) {
+      setError(`Email ${trimmedEmail} sedang jeda ${existingCooldown} detik. Gunakan email lain atau tunggu sebentar.`);
       return;
     }
     setLoading(true);
@@ -210,7 +376,7 @@ export function AuthGate({
           'X-Requested-With': 'GalaxyHub',
         },
         body: JSON.stringify({
-          email: email.trim(),
+          email: trimmedEmail,
           name: name.trim(),
           website: honeypot,
           purpose,
@@ -225,14 +391,26 @@ export function AuthGate({
         if (data.code === 'ACCOUNT_EXISTS' || data.code === 'ADMIN_EMAIL_RESERVED') {
           setAccountExistsHint(true);
         }
-        setError(data.error || 'Gagal mengirim kode verifikasi.');
+        const errMsg = String(data.error || 'Gagal mengirim kode verifikasi.');
+        if (resp.status === 429) {
+          const waitSec =
+            Number(data.cooldownSeconds) || Number(errMsg.match(/(\d+)\s*detik/)?.[1] || 0);
+          if (waitSec > 0) recordEmailCooldown(trimmedEmail, waitSec);
+        }
+        if (errMsg.includes('@gmail.com') || errMsg.includes('Google asli')) {
+          showTopAnimatedWarning(errMsg);
+        }
+        setError(errMsg);
         return;
       }
       setOtpToken(typeof data.otpToken === 'string' ? data.otpToken : '');
       setOtpDigits(['', '', '', '', '', '']);
+      if (otpStep !== 'code') {
+        window.history.pushState({ ghAuthNav: true, screen, otpStep: 'code' }, '');
+      }
       setOtpStep('code');
-      setCooldown(data.cooldownSeconds || 60);
-      setNotice(data.message || `Kode verifikasi 6 digit telah dikirim ke email ${email.trim()}.`);
+      recordEmailCooldown(trimmedEmail, Number(data.cooldownSeconds || 60));
+      setNotice(data.message || `Kode verifikasi 6 digit telah dikirim ke email ${trimmedEmail}.`);
       window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
     } catch {
       setError('Tidak dapat terhubung ke server. Periksa koneksi Anda.');
@@ -399,19 +577,32 @@ export function AuthGate({
         return;
       }
       if (data.requiresOtp) {
+        const gEmail = String(data.email || fbUser.email || '');
         if (resp.status >= 400 && data.error) {
-          setError(data.error);
+          const errStr = String(data.error);
+          if (resp.status === 429 && gEmail) {
+            const waitSec =
+              Number(data.cooldownSeconds) || Number(errStr.match(/(\d+)\s*detik/)?.[1] || 0);
+            if (waitSec > 0) recordEmailCooldown(gEmail, waitSec);
+          }
+          if (errStr.includes('@gmail.com') || errStr.includes('Google asli')) {
+            showTopAnimatedWarning(errStr);
+          }
+          setError(errStr);
           return;
         }
         setOtpDigits(['', '', '', '', '', '']);
-        setCooldown(Number(data.cooldownSeconds || 60));
+        if (gEmail && (data.cooldownSeconds || 0) > 0) {
+          recordEmailCooldown(gEmail, Number(data.cooldownSeconds || 60));
+        }
         setNotice(
           data.message ||
-            `Kode verifikasi 6 digit telah dikirim ke email ${String(data.email || fbUser.email || '')}. Cek inbox atau folder spam.`
+            `Kode verifikasi 6 digit telah dikirim ke email ${gEmail}. Cek inbox atau folder spam.`
         );
+        window.history.pushState({ ghAuthNav: true, googleOtp: true }, '');
         setLocalGooglePending({
           idToken,
-          email: String(data.email || fbUser.email || ''),
+          email: gEmail,
           name: String(data.name || fbUser.displayName || 'Developer'),
           otpToken: String(data.otpToken || ''),
           cooldownSeconds: Number(data.cooldownSeconds || 60),
@@ -422,7 +613,13 @@ export function AuthGate({
         return;
       }
       if (!resp.ok || !data?.user || !data?.token) {
-        setError(data?.error || 'Gagal menyimpan sesi login Google di server. Silakan coba lagi.');
+        const errStr = String(
+          data?.error || 'Gagal menyimpan sesi login Google di server. Silakan coba lagi.'
+        );
+        if (errStr.includes('@gmail.com') || errStr.includes('Google asli')) {
+          showTopAnimatedWarning(errStr);
+        }
+        setError(errStr);
         return;
       }
       if (screen === 'admin-login' && !data.user?.isAdmin) {
@@ -451,6 +648,12 @@ export function AuthGate({
     if (!activeGooglePending) return;
     setError('');
     setNotice('');
+    setTopAlert(null);
+    const existingCooldown = getEmailCooldown(activeGooglePending.email);
+    if (existingCooldown > 0) {
+      setError(`Tunggu ${existingCooldown} detik sebelum mengirim ulang kode ke ${activeGooglePending.email}.`);
+      return;
+    }
     setLoading(true);
     try {
       const resp = await fetch('/api/auth/send-otp', {
@@ -472,7 +675,13 @@ export function AuthGate({
         return;
       }
       if (!resp.ok) {
-        setError(data.error || 'Gagal mengirim ulang kode verifikasi.');
+        const errMsg = String(data.error || 'Gagal mengirim ulang kode verifikasi.');
+        if (resp.status === 429) {
+          const waitSec =
+            Number(data.cooldownSeconds) || Number(errMsg.match(/(\d+)\s*detik/)?.[1] || 0);
+          if (waitSec > 0) recordEmailCooldown(activeGooglePending.email, waitSec);
+        }
+        setError(errMsg);
         return;
       }
       setLocalGooglePending({
@@ -482,7 +691,7 @@ export function AuthGate({
         errorMessage: undefined,
       });
       setOtpDigits(['', '', '', '', '', '']);
-      setCooldown(Number(data.cooldownSeconds || 60));
+      recordEmailCooldown(activeGooglePending.email, Number(data.cooldownSeconds || 60));
       setNotice(data.message || `Kode verifikasi baru telah dikirim ke email ${activeGooglePending.email}.`);
       window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
     } catch {
@@ -541,11 +750,7 @@ export function AuthGate({
   };
 
   const handleCancelGoogleOtp = () => {
-    setError('');
-    setNotice('');
-    setOtpDigits(['', '', '', '', '', '']);
-    setLocalGooglePending(null);
-    onCancelPendingGoogle?.();
+    handleBackNavigation(false);
   };
 
   const handleGoogleRedirect = async () => {
@@ -645,7 +850,45 @@ export function AuthGate({
   const adminClaimAvailable = serverStatus && !serverStatus.adminPasswordConfigured;
 
   return (
-    <div className="min-h-[100svh] w-full bg-[#FAF8F3] screentone-light text-[#0A0A0A] grid grid-cols-1 lg:grid-cols-12 items-stretch">
+    <div className="min-h-[100svh] w-full bg-[#FAF8F3] screentone-light text-[#0A0A0A] grid grid-cols-1 lg:grid-cols-12 items-stretch relative">
+      {/* Animated Floating Top Warning Notification (e.g. non-Gmail registration domain) */}
+      <AnimatePresence>
+        {topAlert && (
+          <motion.div
+            key={topAlert.key}
+            initial={{ opacity: 0, y: -32, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -26, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.7 }}
+            role="alert"
+            aria-live="assertive"
+            className="fixed top-3 inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:inset-x-auto sm:w-full sm:max-w-lg z-[100] pointer-events-auto will-change-transform"
+          >
+            <div className="bg-[#D61F26] text-white border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] px-4 py-3 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#FFD166]" />
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FFD166]">
+                    PERINGATAN DOMAIN EMAIL
+                  </div>
+                  <p className="text-xs font-bold leading-snug text-white">
+                    {topAlert.message}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTopAlert(null)}
+                aria-label="Tutup peringatan"
+                className="p-1 text-white/85 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Left Full-Bleed Manga Comic Cover Column (Desktop) — Image untouched! */}
       <aside className="hidden lg:block lg:col-span-6 xl:col-span-7 relative bg-[#0A0A0A] border-r-[4px] border-[#0A0A0A] overflow-hidden">
         {!artFailed ? (
@@ -836,14 +1079,14 @@ export function AuthGate({
 
                   <button
                     type="button"
-                    disabled={cooldown > 0 || loading}
+                    disabled={googleOtpCooldown > 0 || loading}
                     onClick={handleResendGoogleOtp}
                     className="w-full manga-btn-paper py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>
-                      {cooldown > 0
-                        ? `Kirim ulang dalam ${cooldown} detik`
+                      {googleOtpCooldown > 0
+                        ? `Kirim ulang dalam ${googleOtpCooldown} detik`
                         : 'Kirim ulang kode'}
                     </span>
                   </button>
@@ -982,7 +1225,7 @@ export function AuthGate({
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => navigateScreen('intro')}
+                    onClick={() => handleBackNavigation(false)}
                     className="manga-btn-paper px-3 py-1.5 inline-flex items-center gap-1.5 text-xs cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -1125,7 +1368,7 @@ export function AuthGate({
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => navigateScreen('intro')}
+                    onClick={() => handleBackNavigation(false)}
                     className="manga-btn-paper px-3 py-1.5 inline-flex items-center gap-1.5 text-xs cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -1253,7 +1496,7 @@ export function AuthGate({
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => navigateScreen('login')}
+                    onClick={() => handleBackNavigation(false)}
                     className="manga-btn-paper px-3 py-1.5 inline-flex items-center gap-1.5 text-xs cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -1346,7 +1589,7 @@ export function AuthGate({
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => navigateScreen(screen === 'reset' ? 'login' : 'intro')}
+                    onClick={() => handleBackNavigation(false)}
                     className="manga-btn-paper px-3 py-1.5 inline-flex items-center gap-1.5 text-xs cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -1363,7 +1606,7 @@ export function AuthGate({
                   </h2>
                   <p className="text-xs text-[#52504A] font-medium leading-relaxed">
                     {screen === 'register'
-                      ? 'Pendaftaran wajib memakai akun Google asli (@gmail.com) aktif dan verifikasi kode OTP 6 digit dari email (saldo awal 0 limit).'
+                      ? 'Lengkapi data di bawah ini dan verifikasi kode 6 digit yang dikirim ke inbox email aktif Anda (saldo awal 0 limit).'
                       : 'Kirim kode 6 digit ke email terdaftar Anda untuk membuat password baru.'}
                   </p>
                 </div>
@@ -1427,7 +1670,7 @@ export function AuthGate({
 
                     <div className="space-y-1.5">
                       <label htmlFor="otp-email" className="font-mono text-xs font-bold text-[#0A0A0A] block uppercase">
-                        {screen === 'register' ? 'Email Google (@gmail.com)' : 'Email'}
+                        Email
                       </label>
                       <input
                         id="otp-email"
@@ -1435,27 +1678,27 @@ export function AuthGate({
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder={screen === 'register' ? 'nama@gmail.com' : 'nama@email.com'}
+                        placeholder="nama@email.com"
                         className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
                       />
                       {screen === 'register' && (
                         <p className="text-[11px] text-[#52504A] leading-snug">
-                          Hanya menerima akun Google asli berakhiran <strong>@gmail.com</strong> (6–30 karakter, tanpa alias <code>+</code>). Kode OTP 6 digit akan dikirim langsung ke inbox Gmail Anda.
+                          Kode OTP 6 digit akan dikirim langsung ke kotak masuk email Anda.
                         </p>
                       )}
                     </div>
 
                     <button
                       type="submit"
-                      disabled={loading || cooldown > 0}
+                      disabled={loading || emailFormCooldown > 0}
                       className="w-full manga-btn-crimson text-sm py-3 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                     >
                       <Mail className="w-4 h-4" />
                       <span>
                         {loading
                           ? 'Menyiapkan kode...'
-                          : cooldown > 0
-                          ? `Kirim ulang (${cooldown}d)`
+                          : emailFormCooldown > 0
+                          ? `Kirim ulang (${emailFormCooldown}d)`
                           : 'Kirim Kode Verifikasi'}
                       </span>
                     </button>
@@ -1538,12 +1781,12 @@ export function AuthGate({
 
                     <button
                       type="button"
-                      disabled={cooldown > 0 || loading}
+                      disabled={emailFormCooldown > 0 || loading}
                       onClick={() => handleSendOtp(screen)}
                       className="w-full manga-btn-paper py-2.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      <span>{cooldown > 0 ? `Kirim ulang dalam ${cooldown} detik` : 'Kirim ulang kode'}</span>
+                      <span>{emailFormCooldown > 0 ? `Kirim ulang dalam ${emailFormCooldown} detik` : 'Kirim ulang kode'}</span>
                     </button>
                   </form>
                 )}

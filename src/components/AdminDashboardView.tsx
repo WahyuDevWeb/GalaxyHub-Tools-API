@@ -111,6 +111,7 @@ interface AdminDashboardViewProps {
   authHeader: string;
   onOpenChatWithUser: (email: string) => void;
   onCatalogUpdated?: () => void;
+  onRefreshAll?: () => Promise<void> | void;
   onLiveStatusChanged?: (status: { adminOnline24h: boolean; aiAutoReplyEnabled: boolean }) => void;
   onAdminLimitChanged?: (limit: { total: number; used: number; remaining: number }) => void;
   onGlobalKeyStatusChanged?: (ready: boolean) => void;
@@ -128,6 +129,7 @@ export function AdminDashboardView({
   authHeader,
   onOpenChatWithUser,
   onCatalogUpdated,
+  onRefreshAll,
   onLiveStatusChanged,
   onAdminLimitChanged,
   onGlobalKeyStatusChanged,
@@ -139,8 +141,11 @@ export function AdminDashboardView({
   const [topupOrders, setTopupOrders] = useState<AdminTopUpOrder[]>([]);
   const [recentNotifications, setRecentNotifications] = useState<AdminNotificationRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshEpoch, setRefreshEpoch] = useState(0);
   const [error, setError] = useState('');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [topRefreshToast, setTopRefreshToast] = useState<{ key: string; type: 'ok' | 'err'; text: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
 
   // Live Status toggles
@@ -227,8 +232,8 @@ export function AdminDashboardView({
   }, [buildHeaders]);
 
   const loadOverview = useCallback(
-    async (silent = false, force = false) => {
-      if (overviewInFlightRef.current && !force) return;
+    async (silent = false, force = false): Promise<boolean> => {
+      if (overviewInFlightRef.current && !force) return true;
       overviewInFlightRef.current = true;
       const reqSeq = ++overviewSeqRef.current;
       if (!silent && !hasLoadedOverviewRef.current) setLoading(true);
@@ -239,10 +244,10 @@ export function AdminDashboardView({
           headers: buildHeaders(),
         });
         const data = await resp.json().catch(() => ({}));
-        if (reqSeq !== overviewSeqRef.current) return;
+        if (reqSeq !== overviewSeqRef.current) return true;
         if (!resp.ok) {
           setError(data.error || 'Gagal memuat dashboard Admin.');
-          return;
+          return false;
         }
         hasLoadedOverviewRef.current = true;
         setError('');
@@ -280,10 +285,12 @@ export function AdminDashboardView({
             remaining,
           });
         }
+        return true;
       } catch {
         if (reqSeq === overviewSeqRef.current) {
           setError('Gagal terhubung ke server Admin.');
         }
+        return false;
       } finally {
         if (reqSeq === overviewSeqRef.current) {
           overviewInFlightRef.current = false;
@@ -293,6 +300,41 @@ export function AdminDashboardView({
     },
     [buildHeaders]
   );
+
+  useEffect(() => {
+    if (!topRefreshToast) return;
+    const t = window.setTimeout(() => setTopRefreshToast(null), 4200);
+    return () => window.clearTimeout(t);
+  }, [topRefreshToast]);
+
+  const handleRefreshPanel = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setBanner(null);
+    try {
+      const [overviewOk] = await Promise.all([
+        loadOverview(true, true),
+        loadNexaConfig(),
+        Promise.resolve(onCatalogUpdated?.()),
+        Promise.resolve(onNotificationsChanged?.()),
+        Promise.resolve(onRefreshAll?.()),
+        new Promise((resolve) => window.setTimeout(resolve, 420)),
+      ]);
+      setRefreshEpoch((e) => e + 1);
+      const msg = overviewOk
+        ? 'Panel Admin berhasil disegarkan · Seluruh data terbaru telah dimuat ulang.'
+        : 'Gagal menyegarkan data Panel Admin. Periksa koneksi server Anda.';
+      const type = overviewOk ? 'ok' : 'err';
+      setBanner({ type, text: msg });
+      setTopRefreshToast({ key: `${Date.now()}:${type}`, type, text: msg });
+    } catch {
+      const msg = 'Gagal menyegarkan data Panel Admin.';
+      setBanner({ type: 'err', text: msg });
+      setTopRefreshToast({ key: `${Date.now()}:err`, type: 'err', text: msg });
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     loadOverview(false);
@@ -816,7 +858,44 @@ export function AdminDashboardView({
   const aiAutoReply = !adminOnline;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 relative">
+      {/* Animated Floating Top Toast on Manual Segarkan */}
+      <AnimatePresence>
+        {topRefreshToast && (
+          <motion.div
+            key={topRefreshToast.key}
+            initial={{ opacity: 0, y: -32, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -26, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.7 }}
+            role="status"
+            aria-live="polite"
+            className="fixed top-3 inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:inset-x-auto sm:w-full sm:max-w-lg z-[90] pointer-events-auto will-change-transform"
+          >
+            <div
+              className={`border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] px-4 py-3 flex items-center justify-between gap-3 ${
+                topRefreshToast.type === 'ok'
+                  ? 'bg-[#0F7B53] text-white'
+                  : 'bg-[#D61F26] text-white'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#FFD166]" />
+                <span className="text-xs font-bold leading-snug">{topRefreshToast.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTopRefreshToast(null)}
+                aria-label="Tutup notifikasi"
+                className="p-1 text-white/85 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b-[3px] border-[#0A0A0A] pb-5">
         <div className="space-y-1.5">
@@ -846,14 +925,12 @@ export function AdminDashboardView({
           </button>
           <button
             type="button"
-            onClick={() => {
-              loadOverview(true);
-              loadNexaConfig();
-            }}
-            className="manga-btn-paper px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            disabled={refreshing}
+            onClick={handleRefreshPanel}
+            className="manga-btn-paper px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-70"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Segarkan</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#D61F26]' : ''}`} />
+            <span>{refreshing ? 'Menyegarkan...' : 'Segarkan'}</span>
           </button>
         </div>
       </div>
@@ -868,6 +945,14 @@ export function AdminDashboardView({
         {banner?.text}
       </AutoDismissAlert>
 
+      {/* Refreshable Admin Body Container (Visibly reloads smoothly when Segarkan is clicked) */}
+      <motion.div
+        key={`admin-body-${refreshEpoch}`}
+        initial={refreshEpoch > 0 ? { opacity: 0.35, y: 10 } : false}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+        className="space-y-8"
+      >
       {/* Unified Admin Online + AI Auto-Reply Single Toggle Panel */}
       <section>
         <div className="manga-panel p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FFFFFF]">
@@ -1590,6 +1675,7 @@ export function AdminDashboardView({
           )}
         </div>
       </section>
+      </motion.div>
 
       {/* Limit Editor Modal */}
       <AnimatePresence>

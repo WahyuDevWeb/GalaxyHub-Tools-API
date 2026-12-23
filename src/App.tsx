@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { motion, AnimatePresence, useScroll, useSpring, useTransform } from 'framer-motion';
 import {
+  ArrowLeft,
   ArrowUp,
   ArrowUpRight,
   Bookmark,
@@ -1091,6 +1092,10 @@ export default function App() {
     setGlobalKeyReady((prev) => (prev === ready ? prev : ready));
   }, []);
 
+  const handleRefreshAllForAdmin = useCallback(async () => {
+    await Promise.all([refreshCatalog(), fetchAdminLimit(), fetchNotifications()]);
+  }, [refreshCatalog, fetchAdminLimit, fetchNotifications]);
+
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
     const normalized: AuthSessionUser = {
       ...user,
@@ -1306,6 +1311,127 @@ export default function App() {
   const navItems: Array<{ id: AppView; label: string }> = isAdmin
     ? [...BASE_NAV_ITEMS, { id: 'admin', label: 'Admin' }]
     : BASE_NAV_ITEMS;
+
+  // Step-back handler shared by top-left Kembali button and Android/mobile HP Back button
+  const appBackStateRef = useRef({
+    authenticated: Boolean(sessionUser),
+    channelGateOpen,
+    deleteModalOpen,
+    hasActiveTool: Boolean(activeTool),
+    chatOpen,
+    mobileMenuOpen,
+    dotsMenuOpen,
+    view,
+  });
+  appBackStateRef.current = {
+    authenticated: Boolean(sessionUser),
+    channelGateOpen,
+    deleteModalOpen,
+    hasActiveTool: Boolean(activeTool),
+    chatOpen,
+    mobileMenuOpen,
+    dotsMenuOpen,
+    view,
+  };
+
+  const handleAppBack = useCallback(() => {
+    const s = appBackStateRef.current;
+    if (!s.authenticated) return;
+    if (s.channelGateOpen) return;
+    if (s.deleteModalOpen) {
+      setDeleteModalOpen(false);
+      return;
+    }
+    if (s.hasActiveTool) {
+      setActiveTool(null);
+      return;
+    }
+    if (s.chatOpen) {
+      setChatOpen(false);
+      return;
+    }
+    if (s.mobileMenuOpen) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (s.dotsMenuOpen) {
+      setDotsMenuOpen(false);
+      return;
+    }
+    if (s.view !== 'overview') {
+      setView('overview');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  // Push history layer whenever user navigates into sub-view or opens a modal/drawer (so HP Back steps back instead of exiting)
+  const prevHistoryLayerRef = useRef<{
+    authenticated: boolean;
+    view: AppView;
+    hasActiveTool: boolean;
+    chatOpen: boolean;
+    deleteModalOpen: boolean;
+  }>({
+    authenticated: false,
+    view: 'overview',
+    hasActiveTool: false,
+    chatOpen: false,
+    deleteModalOpen: false,
+  });
+
+  useEffect(() => {
+    const curAuth = Boolean(sessionUser);
+    const prev = prevHistoryLayerRef.current;
+    const hasTool = Boolean(activeTool);
+
+    if (curAuth && !prev.authenticated) {
+      window.history.pushState({ ghAppGuard: true }, '');
+    } else if (curAuth) {
+      const enteredSubView = view !== 'overview' && prev.view === 'overview';
+      const switchedSubView = view !== 'overview' && prev.view !== 'overview' && view !== prev.view;
+      const openedTool = hasTool && !prev.hasActiveTool;
+      const openedChat = chatOpen && !prev.chatOpen;
+      const openedDelete = deleteModalOpen && !prev.deleteModalOpen;
+      if (enteredSubView || switchedSubView || openedTool || openedChat || openedDelete) {
+        window.history.pushState({ ghAppLayer: true, view }, '');
+      }
+    }
+
+    prevHistoryLayerRef.current = {
+      authenticated: curAuth,
+      view,
+      hasActiveTool: hasTool,
+      chatOpen,
+      deleteModalOpen,
+    };
+  }, [sessionUser, view, activeTool, chatOpen, deleteModalOpen]);
+
+  // Intercept mobile hardware Back button while authenticated so it NEVER exits the web abruptly
+  useEffect(() => {
+    if (!sessionEmailKey) return;
+    const onPopState = () => {
+      const s = appBackStateRef.current;
+      if (!s.authenticated) return;
+      if (s.channelGateOpen) {
+        window.history.pushState({ ghAppGuard: true }, '');
+        return;
+      }
+      const hasOpenLayer =
+        s.deleteModalOpen ||
+        s.hasActiveTool ||
+        s.chatOpen ||
+        s.mobileMenuOpen ||
+        s.dotsMenuOpen ||
+        s.view !== 'overview';
+      if (hasOpenLayer) {
+        handleAppBack();
+      } else {
+        window.history.pushState({ ghAppGuard: true }, '');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [sessionEmailKey, handleAppBack]);
 
   return (
     <>
@@ -1636,6 +1762,21 @@ export default function App() {
         }`}
         aria-hidden={channelGateOpen}
       >
+        {view !== 'overview' && (
+          <div className="mb-5 flex items-center justify-start">
+            <motion.button
+              type="button"
+              whileHover={{ x: -2 }}
+              whileTap={{ scale: 0.94 }}
+              onClick={handleAppBack}
+              className="manga-btn-paper px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Kembali</span>
+            </motion.button>
+          </div>
+        )}
+
         <AnimatePresence mode="wait">
           {view === 'overview' && (
             <motion.div
@@ -2048,6 +2189,7 @@ export default function App() {
                 authHeader={authHeader}
                 onOpenChatWithUser={handleOpenChatWithUser}
                 onCatalogUpdated={refreshCatalog}
+                onRefreshAll={handleRefreshAllForAdmin}
                 onLiveStatusChanged={handleLiveStatusChanged}
                 onAdminLimitChanged={handleAdminLimitChanged}
                 onGlobalKeyStatusChanged={handleGlobalKeyStatusChanged}

@@ -5,10 +5,10 @@ interface BrandSplashProps {
   onFinished: () => void;
 }
 
-const TOTAL_DURATION_MS = 5000;
-const EXIT_DURATION_MS = 850;
-const ENTER_HOLD_MS = TOTAL_DURATION_MS - EXIT_DURATION_MS; // 4150ms smooth 0 -> 100% progress
-const BAR_COMPLETE_AT_MS = ENTER_HOLD_MS - 180; // Hits 100% right before curtain parts
+const TOTAL_DURATION_MS = 10000;
+const EXIT_DURATION_MS = 900;
+const ENTER_HOLD_MS = TOTAL_DURATION_MS - EXIT_DURATION_MS; // 9100ms smooth 0 -> 100% progress
+const BAR_COMPLETE_AT_MS = ENTER_HOLD_MS - 220; // Hits 100% right before curtain parts
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;

@@ -15,7 +15,7 @@
 
 **151 Endpoint Aktif** &nbsp;&middot;&nbsp; **13 Kategori** &nbsp;&middot;&nbsp; **Database Tunggal Cloudflare D1** &nbsp;&middot;&nbsp; **OTP Email Wajib**
 
-[Fitur](#fitur-utama) &nbsp;&middot;&nbsp; [Panduan `.env` Lengkap](#panduan-lengkap-environment-variables-14-variabel-inti) &nbsp;&middot;&nbsp; [Arsitektur](#arsitektur-sistem) &nbsp;&middot;&nbsp; [API Backend](#referensi-api-backend) &nbsp;&middot;&nbsp; [Lokal](#menjalankan-secara-lokal) &nbsp;&middot;&nbsp; [Deploy Vercel](#deploy-ke-github--vercel)
+[Fitur](#fitur-utama) &nbsp;&middot;&nbsp; [Panduan `.env` Lengkap](#panduan-lengkap-environment-variables-15-variabel-inti) &nbsp;&middot;&nbsp; [Arsitektur](#arsitektur-sistem) &nbsp;&middot;&nbsp; [API Backend](#referensi-api-backend) &nbsp;&middot;&nbsp; [Lokal](#menjalankan-secara-lokal) &nbsp;&middot;&nbsp; [Deploy Vercel](#deploy-ke-github--vercel)
 
 </div>
 
@@ -48,37 +48,38 @@ Seluruh penyimpanan permanen memakai **1 penyedia database tunggal: Cloudflare D
 
 ---
 
-## Panduan Lengkap Environment Variables (14 Variabel Inti)
+## Panduan Lengkap Environment Variables (15 Variabel Inti)
 
-Kamu **hanya perlu mengisi 14 variabel penting ini saja** di Vercel (tidak perlu mengisi `SQL_*`, `PORT`, `ADMIN_PASSWORD`, `NEXA_HOME_*`, `SMTP_HOST`, `SMTP_PORT`, atau `SMTP_FROM` karena sudah ditangani otomatis atau diatur lewat Panel Admin).
+Kamu **hanya perlu mengisi 15 variabel penting ini saja** di Vercel (tidak perlu mengisi `SQL_*`, `PORT`, `NEXA_HOME_*`, `SMTP_HOST`, `SMTP_PORT`, atau `SMTP_FROM` karena sudah ditangani otomatis atau diatur lewat Panel Admin).
 
 > **Peringatan Keamanan:** JANGAN PERNAH menaruh API key, password, token, atau secret asli di file `.env.example` maupun repository GitHub!
 >
 > **Cara memasukkan ke Vercel:**
 > 1. Buka **[vercel.com/dashboard](https://vercel.com/dashboard)** → pilih project **GalaxyHub**
 > 2. Buka **Settings → Environment Variables**
-> 3. Tambahkan ke-14 variabel di bawah satu per satu
+> 3. Tambahkan ke-15 variabel di bawah satu per satu
 > 4. Centang **Production**, **Preview**, dan **Development** → klik **Save**
 > 5. Buka tab **Deployments** → klik ikon `⋯` pada deploy terbaru → klik **Redeploy**
 
-### Ringkasan Cepat 14 Variabel
+### Ringkasan Cepat 15 Variabel
 
 | No | Variabel | Sumber / Link Langsung |
 | :---: | :--- | :--- |
 | 1 | `NEXA_API_KEY` | **[api.nexadev.my.id/home](https://api.nexadev.my.id/home)** |
 | 2 | `SESSION_SECRET` | **[generate-secret.vercel.app/32](https://generate-secret.vercel.app/32)** |
 | 3 | `ADMIN_EMAIL` | Alamat Gmail pribadi pemilik website |
-| 4 | `CLOUDFLARE_ACCOUNT_ID` | **[dash.cloudflare.com](https://dash.cloudflare.com)** → Workers & Pages → D1 |
-| 5 | `CLOUDFLARE_D1_DATABASE_ID` | **[dash.cloudflare.com](https://dash.cloudflare.com)** → Workers & Pages → D1 |
-| 6 | `CLOUDFLARE_API_TOKEN` | **[dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)** |
-| 7 | `SMTP_USER` | Email Gmail pengirim (`@gmail.com`) |
-| 8 | `SMTP_PASS` | **[myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)** |
-| 9 | `FIREBASE_API_KEY` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
-| 10 | `FIREBASE_AUTH_DOMAIN` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
-| 11 | `FIREBASE_PROJECT_ID` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
-| 12 | `FIREBASE_STORAGE_BUCKET` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
-| 13 | `FIREBASE_MESSAGING_SENDER_ID` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
-| 14 | `FIREBASE_APP_ID` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
+| 4 | `ADMIN_PASSWORD` | Tentukan sendiri (minimal 6 karakter, wajib untuk mengunci login Admin) |
+| 5 | `CLOUDFLARE_ACCOUNT_ID` | **[dash.cloudflare.com](https://dash.cloudflare.com)** → Workers & Pages → D1 |
+| 6 | `CLOUDFLARE_D1_DATABASE_ID` | **[dash.cloudflare.com](https://dash.cloudflare.com)** → Workers & Pages → D1 |
+| 7 | `CLOUDFLARE_API_TOKEN` | **[dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)** |
+| 8 | `SMTP_USER` | Email Gmail pengirim (`@gmail.com`) |
+| 9 | `SMTP_PASS` | **[myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)** |
+| 10 | `FIREBASE_API_KEY` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
+| 11 | `FIREBASE_AUTH_DOMAIN` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
+| 12 | `FIREBASE_PROJECT_ID` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
+| 13 | `FIREBASE_STORAGE_BUCKET` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
+| 14 | `FIREBASE_MESSAGING_SENDER_ID` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
+| 15 | `FIREBASE_APP_ID` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
 
 ---
 
@@ -107,11 +108,13 @@ Kamu **hanya perlu mengisi 14 variabel penting ini saja** di Vercel (tidak perlu
 
 ---
 
-### 3. Email Pemilik / Admin Panel (`ADMIN_EMAIL`)
+### 3. Akun Pemilik / Admin Panel (`ADMIN_EMAIL`, `ADMIN_PASSWORD` — Wajib!)
 
 - **Link:** Tidak perlu daftar — gunakan alamat Gmail pribadi Anda.
-- **Langkah mengisi:** Isi **`ADMIN_EMAIL`** dengan alamat Gmail pemilik website (contoh: `wahyuramadhandev@gmail.com`).
-- **Cara membuat password Admin:** `ADMIN_PASSWORD` tidak perlu ditulis di Vercel. Setelah deploy pertama ke database Cloudflare D1 yang baru, **segera buka website → Login Khusus Admin → Aktivasi Pertama Kali** untuk membuat dan mengunci password Admin (atau masuk langsung lewat Google dengan email Admin).
+- **Langkah mengisi:**
+  1. Isi **`ADMIN_EMAIL`** dengan alamat Gmail pemilik website (contoh: `wahyuramadhandev@gmail.com`).
+  2. Isi **`ADMIN_PASSWORD`** dengan password login Admin pilihan Anda (**minimal 6 karakter**).
+- **Fungsi:** Mengaktifkan login langsung **Email + Password** di menu **Login Khusus Admin** sekaligus otomatis mengunci rute *Aktivasi Pertama Kali* agar akun pemilik tidak bisa diambil alih orang lain.
 
 ---
 
@@ -281,7 +284,7 @@ cd GalaxyHub-Tools-API
 # 2. Pasang dependensi
 npm install
 
-# 3. Salin template environment variables lalu isi ke-14 nilainya
+# 3. Salin template environment variables lalu isi ke-15 nilainya
 cp .env.example .env
 
 # 4. Jalankan server development (port 3000)
@@ -299,10 +302,10 @@ npm start
 
 1. Push kode terbaru ke branch `main` repository GitHub Anda.
 2. Import repository di **[vercel.com](https://vercel.com)** dengan Framework Preset **Vite** (`api/index.ts` otomatis menangani seluruh rute `/api/*`).
-3. Tambahkan **14 Environment Variables** inti di **Vercel → Settings → Environment Variables** (centang *Production, Preview, Development*):
+3. Tambahkan **15 Environment Variables** inti di **Vercel → Settings → Environment Variables** (centang *Production, Preview, Development*):
    - `NEXA_API_KEY`
    - `SESSION_SECRET`
-   - `ADMIN_EMAIL`
+   - `ADMIN_EMAIL`, `ADMIN_PASSWORD`
    - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_API_TOKEN`
    - `SMTP_USER`, `SMTP_PASS`
    - `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`
@@ -311,8 +314,8 @@ npm start
 6. Buka `https://<domain-vercel-kamu>/api/auth/status` dan pastikan muncul:
    - `"databaseConnected": true` & `"databaseProvider": "cloudflare-d1"`
    - `"emailProviderConfigured": true` & `"emailProvider": "smtp"`
-   - `"firebaseEnabled": true` & `"globalKeyReady": true`
-7. Buka website → klik **Login Khusus Admin → Aktivasi Pertama Kali** untuk membuat password Admin (kunci segera setelah deploy pertama), lalu isi Username/Password/Cookie `api.nexadev.my.id/home` langsung di **Panel Admin**.
+   - `"firebaseEnabled": true`, `"adminPasswordConfigured": true`, & `"globalKeyReady": true`
+7. Login sebagai Admin menggunakan `ADMIN_EMAIL` & `ADMIN_PASSWORD`, lalu isi Username/Password/Cookie `api.nexadev.my.id/home` langsung di **Panel Admin**.
 
 ---
 

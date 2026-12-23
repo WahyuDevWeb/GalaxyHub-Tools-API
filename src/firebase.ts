@@ -28,7 +28,31 @@ import {
   serverTimestamp,
   increment,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import defaultFirebaseConfig from '../firebase-applet-config.json';
+
+const envApiKey = (import.meta.env.VITE_FIREBASE_API_KEY || '').trim();
+const envAuthDomain = (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '').trim();
+const envProjectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+const envStorageBucket = (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '').trim();
+const envMessagingSenderId = (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim();
+const envAppId = (import.meta.env.VITE_FIREBASE_APP_ID || '').trim();
+const envDatabaseId = (import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim();
+
+const resolvedProjectId = envProjectId || defaultFirebaseConfig.projectId;
+const firebaseConfig = {
+  ...defaultFirebaseConfig,
+  apiKey: envApiKey || defaultFirebaseConfig.apiKey,
+  authDomain: envAuthDomain || defaultFirebaseConfig.authDomain,
+  projectId: resolvedProjectId,
+  storageBucket: envStorageBucket || defaultFirebaseConfig.storageBucket,
+  messagingSenderId: envMessagingSenderId || defaultFirebaseConfig.messagingSenderId,
+  appId: envAppId || defaultFirebaseConfig.appId,
+  firestoreDatabaseId:
+    envDatabaseId ||
+    (resolvedProjectId === defaultFirebaseConfig.projectId
+      ? defaultFirebaseConfig.firestoreDatabaseId
+      : '(default)'),
+};
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);

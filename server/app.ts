@@ -1332,18 +1332,24 @@ function syncAccountToDb(acc: StoredAccount): void {
 
 // Load Firebase web config public API key for stateless ID token verification (no IAM needed)
 function getFirebaseWebApiKey(): string | null {
+  const envKey = (
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    ''
+  ).trim();
+  if (envKey) return envKey;
   try {
     const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     if (fs.existsSync(configPath)) {
       const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-      if (parsed && typeof parsed.apiKey === 'string') {
-        return parsed.apiKey;
+      if (parsed && typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
+        return parsed.apiKey.trim();
       }
     }
   } catch {
     // Ignore read error
   }
-  return process.env.VITE_FIREBASE_API_KEY || null;
+  return null;
 }
 
 function getSmtpConfig(): {

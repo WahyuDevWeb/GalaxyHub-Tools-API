@@ -2,10 +2,37 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const readPublic = (key: string, viteKey: string) =>
+    (process.env[key] || env[key] || process.env[viteKey] || env[viteKey] || '').trim();
+
   return {
+    define: {
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(
+        readPublic('FIREBASE_API_KEY', 'VITE_FIREBASE_API_KEY')
+      ),
+      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(
+        readPublic('FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_AUTH_DOMAIN')
+      ),
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(
+        readPublic('FIREBASE_PROJECT_ID', 'VITE_FIREBASE_PROJECT_ID')
+      ),
+      'import.meta.env.VITE_FIREBASE_STORAGE_BUCKET': JSON.stringify(
+        readPublic('FIREBASE_STORAGE_BUCKET', 'VITE_FIREBASE_STORAGE_BUCKET')
+      ),
+      'import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID': JSON.stringify(
+        readPublic('FIREBASE_MESSAGING_SENDER_ID', 'VITE_FIREBASE_MESSAGING_SENDER_ID')
+      ),
+      'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify(
+        readPublic('FIREBASE_APP_ID', 'VITE_FIREBASE_APP_ID')
+      ),
+      'import.meta.env.VITE_FIREBASE_DATABASE_ID': JSON.stringify(
+        readPublic('FIREBASE_DATABASE_ID', 'VITE_FIREBASE_DATABASE_ID')
+      ),
+    },
     plugins: [
       react(),
       tailwindcss(),

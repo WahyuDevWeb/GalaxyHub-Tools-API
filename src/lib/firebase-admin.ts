@@ -25,6 +25,15 @@ export function isJwtFormat(token: string): boolean {
 
 export function getFirebaseProjectId(): string {
   if (cachedProjectId) return cachedProjectId;
+  const envProjectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+  if (envProjectId) {
+    cachedProjectId = envProjectId;
+    return cachedProjectId;
+  }
   try {
     const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     if (fs.existsSync(configPath)) {
@@ -35,13 +44,9 @@ export function getFirebaseProjectId(): string {
       }
     }
   } catch {
-    // Ignore read errors on serverless cold starts and fall back to env vars
+    // Ignore read errors on serverless cold starts and fall back to default project ID
   }
-  cachedProjectId = (
-    process.env.FIREBASE_PROJECT_ID ||
-    process.env.VITE_FIREBASE_PROJECT_ID ||
-    'forward-pivot-qm2sj'
-  ).trim();
+  cachedProjectId = 'forward-pivot-qm2sj';
   return cachedProjectId;
 }
 

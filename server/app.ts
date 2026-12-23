@@ -520,6 +520,7 @@ const ephemeralNexaKeySeed = crypto.randomBytes(32);
 function getNexaCipherKey(): Buffer {
   const envSeed =
     (process.env.SESSION_SECRET || '').trim() ||
+    (process.env.CLOUDFLARE_API_TOKEN || '').trim() ||
     (process.env.SQL_PASSWORD || '').trim();
   if (envSeed) {
     return crypto.createHash('sha256').update(`gh_nexa_v1:${envSeed}`).digest();
@@ -4658,7 +4659,7 @@ export function createApp() {
         message: saved
           ? isSqlConfigured()
             ? `API Key AKTIF (${check.latencyMs}ms)! Otomatis langsung disimpan permanen & mengganti key sebelumnya.`
-            : `API Key AKTIF (${check.latencyMs}ms)! Catatan: Database PostgreSQL (SQL_*) belum disetel di server, jadi key bisa hilang saat redeploy/refresh serverless.`
+            : `API Key AKTIF (${check.latencyMs}ms)! Catatan: Database Cloudflare D1 (CLOUDFLARE_*) belum disetel di server, jadi key bisa hilang saat redeploy/refresh serverless.`
           : check.message,
       });
     } catch (err) {

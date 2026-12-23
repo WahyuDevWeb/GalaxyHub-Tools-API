@@ -7,7 +7,7 @@
 [![React 19](https://img.shields.io/badge/React-19-0A0A0A?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-0A0A0A?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Express](https://img.shields.io/badge/Express-API_Gateway-0A0A0A?style=flat-square&logo=express&logoColor=white)](https://expressjs.com)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Drizzle_ORM-D61F26?style=flat-square&logo=postgresql&logoColor=white)](https://orm.drizzle.team)
+[![Cloudflare D1](https://img.shields.io/badge/Cloudflare_D1-SQLite_Database-D61F26?style=flat-square&logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-0A0A0A?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 [![Firebase Auth](https://img.shields.io/badge/Firebase-Auth_%26_Admin-0A0A0A?style=flat-square&logo=firebase&logoColor=white)](https://firebase.google.com)
 
@@ -42,7 +42,7 @@ Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuD
 | **Cek Update Micro-Diff & Salin Update** | Khusus Admin. Menggunakan fingerprint **SHA-256** tanpa cache untuk mendeteksi perubahan sekecil apa pun (endpoint baru, perubahan parameter/field sebelum → sesudah, dan endpoint dihapus). Tombol **Salin Update** dan **Update Sekarang** hanya muncul setelah **Cek Update** diklik dan perubahan benar-benar terdeteksi. |
 | **TopUp Limit & Kontrol Penuh Admin** | Paket **Plus** (`3.000` limit / `Rp 10.800`), **Pro** (`5.000` limit / `Rp 15.800`), **Max** (`10.000` limit / `Rp 20.800`). Manual **SeaBank** (`901590547224` a.n. `Wahyu Ramadhan`) aktif; QRIS otomatis berstatus *Maintenance*. |
 | **Admin Online / AI Auto-Reply Terpadu** | Satu toggle ON/OFF real-time: saat **Admin ON**, AI Auto-Reply otomatis **OFF** dan sebaliknya. AI berbasis aturan lokal (**tanpa API Key eksternal**) yang hanya menjawab seputar website GalaxyHub dan mengarahkan ke Telegram `@WahyuDevWeb`. |
-| **Notifikasi Global & Sinkron Lintas Instance** | Perubahan API Key server, limit user, status live, dan katalog langsung tersinkron via PostgreSQL (`Cache-Control: no-store` + polling real-time). Koneksi PostgreSQL dilengkapi retry otomatis pada error koneksi idle / Drizzle `cause`. |
+| **Notifikasi Global & Sinkron Lintas Instance** | Perubahan API Key server, limit user, status live, dan katalog langsung tersinkron via **Cloudflare D1** (`Cache-Control: no-store` + polling real-time) dengan pembaruan limit atomik. |
 | **Daftar & Login Ganda (Email + Google)** | Mendukung Email & Password serta **Lanjutkan dengan Google** via Firebase Auth (termasuk mode *Redirect* cadangan). |
 
 ---
@@ -71,19 +71,17 @@ Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuD
 | `ADMIN_PASSWORD` | Opsional | Tentukan sendiri (min. 6 karakter), atau kosongkan lalu set lewat tombol **Aktivasi Pertama Kali** di menu Login Khusus Admin | Password login langsung Admin via Email & Password. |
 | `PORT` | Opsional | Biarkan `3000` | Port server lokal saat `npm run dev`. |
 
-### 3. Database PostgreSQL (Wajib di Vercel agar Data Permanen!)
+### 3. Database Cloudflare D1 (Wajib di Vercel agar Data Permanen!)
 
-Tanpa variabel `SQL_*` di Vercel, API Key, perubahan limit user, TopUp, Live Chat, notifikasi, dan hasil **Update Sekarang** **tidak akan tersimpan permanen saat refresh/redeploy**.
+Tanpa variabel `CLOUDFLARE_*` di Vercel, API Key, perubahan limit user, TopUp, Live Chat, notifikasi, dan hasil **Update Sekarang** **tidak akan tersimpan permanen saat refresh/redeploy**.
 
 | Variabel | Ambil Dari Web Mana & Langkahnya |
 | :--- | :--- |
-| `SQL_HOST` | **Opsi A (Neon — Gratis):** Daftar di **[neon.tech](https://neon.tech)** → Create Project → **Connection Details** → pilih *Parameters only* → salin **Host**. |
-| `SQL_USER` | Salin **Role / User** dari halaman yang sama (di Supabase: **Project Settings → Database → User**). |
-| `SQL_PASSWORD` | Salin **Password** database dari Neon / Supabase (**[supabase.com](https://supabase.com)**). |
-| `SQL_DB_NAME` | Salin **Database name** (biasanya `neondb` di Neon atau `postgres` di Supabase). |
-| `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Opsional — hanya dibutuhkan jika Anda menjalankan migrasi skema Drizzle CLI sebagai admin. |
+| `CLOUDFLARE_ACCOUNT_ID` | Login di **[dash.cloudflare.com](https://dash.cloudflare.com)** → buka **Workers & Pages → D1 SQL Database** → buat database baru lalu salin **Account ID**. |
+| `CLOUDFLARE_D1_DATABASE_ID` | Dari halaman database D1 yang baru dibuat, salin **Database ID**. |
+| `CLOUDFLARE_API_TOKEN` | Buka **My Profile → API Tokens → Create Token → Custom Token** → tambahkan permission **Account · D1 · Edit** → buat & salin token. |
 
-> *Catatan AI Studio:* Di dalam Google AI Studio Cloud SQL, variabel `SQL_*` sudah terisi otomatis.
+> *Catatan:* Tabel (`users`, `chat_messages`, `notifications`, `app_settings`) dibuat **otomatis** saat server pertama kali aktif (atau dapat dijalankan manual dari file `migrations/d1_schema.sql`).
 
 ### 4. Firebase Login Google *(Opsional — Sudah Aktif Otomatis)*
 
@@ -118,12 +116,12 @@ Semua pendaftaran akun baru (Email maupun Google) wajib verifikasi OTP dari emai
 |                Express API Gateway (server/app.ts)                |
 |  • Vercel Handler (api/index.ts)      • 1 Jalur NEXA_API_KEY      |
 |  • 151 Allowlisted Endpoints (13 Kat.)• SHA-256 Micro-Diff Sync   |
-|  • Auto-Login /home (AES-256-GCM)     • Retry PG Drizzle Cause    |
+|  • Auto-Login /home (AES-256-GCM)     • Cloudflare D1 REST API    |
 +-----------+-----------------------+-----------------------+-------+
             |                       |                       |
             v                       v                       v
 +-----------------------+ +--------------------+ +------------------+
-|  PostgreSQL / CloudSQL| |   api.nexadev.my.id| |  Firebase Auth   |
+|     Cloudflare D1     | |   api.nexadev.my.id| |  Firebase Auth   |
 |  • users              | | • 151 Endpoint API | |  (Google Login)  |
 |  • chat_messages      | | • /home Auto-Login | |                  |
 |  • notifications      | |   & Limit Real-Time| |                  |
@@ -214,7 +212,7 @@ npm start
 3. Isi **Environment Variables** wajib di **Vercel → Settings → Environment Variables**:
    - `SESSION_SECRET`
    - `ADMIN_EMAIL`
-   - `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` *(sangat wajib agar data tidak hilang saat refresh/redeploy)*
+   - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_API_TOKEN` *(sangat wajib agar data tidak hilang saat refresh/redeploy)*
    - `NEXA_API_KEY` *(opsional — bisa juga diisi dari Panel Admin)*
    - `NEXA_HOME_USERNAME`, `NEXA_HOME_PASSWORD` *(opsional — untuk Auto-Login limit real-time)*
 4. Klik **Redeploy** setelah menambah Environment Variables.

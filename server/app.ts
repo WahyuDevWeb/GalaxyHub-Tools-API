@@ -5282,7 +5282,8 @@ export function createApp() {
       return;
     }
 
-    // 2. Handle PHPSESSID cache cookie
+    // 2. Handle PHPSESSID cache cookie (verify before saving so bad cookies never overwrite a working session)
+    const prevCookie = globalConfig.nexaSessionCookie || '';
     let cookieUpdated = false;
     if (typeof rawCookie === 'string' && rawCookie.trim() !== '') {
       const normalized = normalizePhpSessIdCookie(rawCookie);
@@ -5297,9 +5298,12 @@ export function createApp() {
       (rawRemaining !== undefined && rawRemaining !== '' && Number.isFinite(Number(rawRemaining))) ||
       (rawUsed !== undefined && rawUsed !== '' && Number.isFinite(Number(rawUsed)));
 
-    // If admin pasted a new PHPSESSID without manually overriding numbers, sync immediately!
+    // If admin pasted a new PHPSESSID without manually overriding numbers, sync & verify immediately!
     if (cookieUpdated && !hasManualNumbers && globalConfig.nexaSessionCookie) {
-      const synced = await syncNexaLimitFromUpstream({ cookieOverride: globalConfig.nexaSessionCookie });
+      const synced = await syncNexaLimitFromUpstream({
+        cookieOverride: globalConfig.nexaSessionCookie,
+        allowAutoLogin: false,
+      });
       const updatedAuth = getEffectiveNexaAuth();
       if (synced.ok) {
         res.json({
@@ -5316,8 +5320,7 @@ export function createApp() {
         });
         return;
       }
-      await persistAdminLiveConfigToDb();
-      flushStoreSync();
+      globalConfig.nexaSessionCookie = prevCookie;
       res.status(synced.status).json({
         ok: false,
         needsCookie: Boolean(synced.needsCookie),

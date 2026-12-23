@@ -149,7 +149,7 @@ export async function insertDbChatMessage(msg: DbChatInput): Promise<void> {
           senderRole: msg.senderRole,
           senderEmail: msg.senderEmail.trim().toLowerCase(),
           senderName: msg.senderName.slice(0, 64),
-          text: msg.text.slice(0, 1000),
+          text: msg.text.slice(0, 1_800_000),
           readByAdmin: msg.readByAdmin,
           readByUser: msg.readByUser,
         })

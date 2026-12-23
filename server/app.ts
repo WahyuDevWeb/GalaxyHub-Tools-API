@@ -201,6 +201,7 @@ const STORE_PATH = resolveStorePath();
 const accountsByEmail = new Map<string, StoredAccount>();
 const apiKeysToEmail = new Map<string, string>();
 const revokedApiKeys = new Set<string>();
+const deletedEmails = new Set<string>();
 const otpByEmail = new Map<string, OtpRecord>();
 const otpAttemptsByJti = new Map<string, number>();
 const consumedOtpJtis = new Map<string, number>();
@@ -256,7 +257,7 @@ const globalConfig: GlobalConfig = {
   globalApiKey: (process.env.NEXA_API_KEY || '').trim(),
   upstreamLimitTotal: 10000,
   upstreamLimitUsed: 0,
-  defaultSignupLimit: 50,
+  defaultSignupLimit: 0,
   adminOnline24h: true,
   aiAutoReplyEnabled: false,
   updatedAt: new Date().toISOString(),
@@ -265,28 +266,98 @@ const chatMessages: ChatMessage[] = [];
 const notifications: AppNotification[] = [];
 const topupOrders: TopUpOrder[] = [];
 
-async function persistLimitsToDb(): Promise<void> {
-  if (!isSqlConfigured()) return;
-  const map: Record<string, { limitBalance: number; totalLimitUsed: number }> = {};
-  for (const acc of accountsByEmail.values()) {
-    if (!isAdminEmail(acc.email)) {
-      map[acc.email.toLowerCase()] = {
-        limitBalance: Math.max(0, Math.floor(acc.limitBalance ?? 0)),
-        totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
-      };
-    }
-  }
+type UserLimitRecord = { limitBalance: number; totalLimitUsed: number };
+
+async function readLimitsMapFromDb(): Promise<Record<string, UserLimitRecord>> {
+  if (!isSqlConfigured()) return {};
   try {
+    const raw = await getAppSetting('user_limits_map');
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, { limitBalance?: number; totalLimitUsed?: number }>;
+    const out: Record<string, UserLimitRecord> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        const email = k.trim().toLowerCase();
+        if (!email || isAdminEmail(email) || !v || typeof v !== 'object') continue;
+        out[email] = {
+          limitBalance: Math.max(0, Math.floor(Number(v.limitBalance ?? 0))),
+          totalLimitUsed: Math.max(0, Math.floor(Number(v.totalLimitUsed ?? 0))),
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+async function persistLimitsToDb(options?: {
+  overrideEmails?: string[];
+  deleteEmail?: string;
+}): Promise<void> {
+  if (!isSqlConfigured()) return;
+  try {
+    const map = await readLimitsMapFromDb();
+    const overrides = options?.overrideEmails?.map((e) => e.trim().toLowerCase()).filter(Boolean);
+    if (overrides && overrides.length > 0) {
+      for (const email of overrides) {
+        if (isAdminEmail(email)) continue;
+        const acc = accountsByEmail.get(email);
+        if (acc) {
+          map[email] = {
+            limitBalance: Math.max(0, Math.floor(acc.limitBalance ?? 0)),
+            totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
+          };
+        }
+      }
+    } else if (!options?.deleteEmail) {
+      for (const acc of accountsByEmail.values()) {
+        const email = acc.email.trim().toLowerCase();
+        if (!isAdminEmail(email)) {
+          map[email] = {
+            limitBalance: Math.max(0, Math.floor(acc.limitBalance ?? 0)),
+            totalLimitUsed: Math.max(0, Math.floor(acc.totalLimitUsed ?? 0)),
+          };
+        }
+      }
+    }
+    if (options?.deleteEmail) {
+      delete map[options.deleteEmail.trim().toLowerCase()];
+    }
     await setAppSetting('user_limits_map', JSON.stringify(map));
   } catch (err) {
     console.error('Failed to persist user_limits_map:', err);
   }
 }
 
-async function persistOrdersToDb(): Promise<void> {
+async function persistOrdersToDb(mergedOrder?: TopUpOrder): Promise<void> {
   if (!isSqlConfigured()) return;
   try {
-    await setAppSetting('topup_orders', JSON.stringify(topupOrders.slice(-300)));
+    const raw = await getAppSetting('topup_orders');
+    const byId = new Map<string, TopUpOrder>();
+    if (raw) {
+      try {
+        const existing = JSON.parse(raw) as TopUpOrder[];
+        if (Array.isArray(existing)) {
+          for (const o of existing) {
+            if (o && typeof o.id === 'string') byId.set(o.id, o);
+          }
+        }
+      } catch {
+        // Ignore malformed existing snapshot
+      }
+    }
+    for (const o of topupOrders) {
+      if (!byId.has(o.id)) byId.set(o.id, o);
+    }
+    if (mergedOrder) {
+      byId.set(mergedOrder.id, mergedOrder);
+    }
+    const mergedList = Array.from(byId.values())
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+      .slice(-300);
+    topupOrders.splice(0, topupOrders.length, ...mergedList);
+    await setAppSetting('topup_orders', JSON.stringify(mergedList));
   } catch (err) {
     console.error('Failed to persist topup_orders:', err);
   }
@@ -478,9 +549,7 @@ function loadStoreFromDisk(): void {
       if (typeof gc.upstreamLimitRemaining === 'number' && Number.isFinite(gc.upstreamLimitRemaining) && gc.upstreamLimitRemaining >= 0) {
         globalConfig.upstreamLimitRemaining = Math.floor(gc.upstreamLimitRemaining);
       }
-      if (Number.isFinite(gc.defaultSignupLimit) && gc.defaultSignupLimit >= 0) {
-        globalConfig.defaultSignupLimit = Math.floor(gc.defaultSignupLimit);
-      }
+      globalConfig.defaultSignupLimit = 0;
       if (typeof gc.adminOnline24h === 'boolean') {
         globalConfig.adminOnline24h = gc.adminOnline24h;
       }
@@ -834,14 +903,16 @@ async function refreshUserRosterIfStale(force = false): Promise<void> {
 
   userRosterSyncPromise = (async () => {
     try {
-      const dbUsers = await listDbUsers();
+      const [dbUsers, limitsMap] = await Promise.all([listDbUsers(), readLimitsMapFromDb()]);
       const dbEmailSet = new Set<string>();
       for (const row of dbUsers) {
         const email = row.email.trim().toLowerCase();
         if (!email) continue;
         dbEmailSet.add(email);
+        deletedEmails.delete(email);
         const existing = accountsByEmail.get(email);
         const admin = isAdminEmail(email);
+        const lim = limitsMap[email];
         if (!existing) {
           const hydrated: StoredAccount = {
             id: row.userId,
@@ -854,8 +925,8 @@ async function refreshUserRosterIfStale(force = false): Promise<void> {
             apiKey: row.apiKey,
             nexaApiKey: '',
             channelJoined: admin ? true : Boolean(row.channelJoined),
-            limitBalance: admin ? 999999 : globalConfig.defaultSignupLimit,
-            totalLimitUsed: 0,
+            limitBalance: admin ? 999999 : lim ? lim.limitBalance : globalConfig.defaultSignupLimit,
+            totalLimitUsed: admin ? 0 : lim ? lim.totalLimitUsed : 0,
             createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
             totalRequests: Number(row.totalRequests || 0),
             passwordHash: row.passwordHash || undefined,
@@ -869,6 +940,10 @@ async function refreshUserRosterIfStale(force = false): Promise<void> {
           existing.name = row.name || existing.name;
           existing.channelJoined = admin ? true : Boolean(row.channelJoined);
           existing.totalRequests = Math.max(existing.totalRequests || 0, Number(row.totalRequests || 0));
+          if (!admin && lim) {
+            existing.limitBalance = lim.limitBalance;
+            existing.totalLimitUsed = lim.totalLimitUsed;
+          }
           if (row.apiKey && existing.apiKey !== row.apiKey) {
             apiKeysToEmail.delete(existing.apiKey);
             existing.apiKey = row.apiKey;
@@ -911,11 +986,12 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
 
   sharedConfigSyncPromise = (async () => {
     try {
-      const [dbGlobalKey, dbLiveCfgRaw, dbLastSync, dbLimitsRaw] = await Promise.all([
+      const [dbGlobalKey, dbLiveCfgRaw, dbLastSync, dbLimitsRaw, dbOrdersRaw] = await Promise.all([
         getAppSetting('global_nexa_api_key'),
         getAppSetting('admin_live_config'),
         getAppSetting('last_catalog_sync_at'),
         getAppSetting('user_limits_map'),
+        getAppSetting('topup_orders'),
       ]);
 
       if (dbGlobalKey !== null) {
@@ -945,6 +1021,17 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
           }
         } catch {
           // Ignore malformed limits snapshot
+        }
+      }
+
+      if (dbOrdersRaw) {
+        try {
+          const parsedOrders = JSON.parse(dbOrdersRaw) as TopUpOrder[];
+          if (Array.isArray(parsedOrders)) {
+            topupOrders.splice(0, topupOrders.length, ...parsedOrders.slice(-300));
+          }
+        } catch {
+          // Ignore malformed orders snapshot
         }
       }
 
@@ -1026,6 +1113,65 @@ async function refreshSharedServerConfigIfStale(force = false): Promise<void> {
   })();
 
   return sharedConfigSyncPromise;
+}
+
+const CHAT_NOTIF_SYNC_TTL_MS = 4000;
+let lastChatNotifSyncMs = 0;
+let chatNotifSyncPromise: Promise<void> | null = null;
+
+async function refreshChatsAndNotifsIfStale(force = false): Promise<void> {
+  if (!isSqlConfigured()) return;
+  if (!force && Date.now() - lastChatNotifSyncMs < CHAT_NOTIF_SYNC_TTL_MS) return;
+  if (chatNotifSyncPromise) return chatNotifSyncPromise;
+
+  chatNotifSyncPromise = (async () => {
+    try {
+      const [dbChats, dbNotifs] = await Promise.all([listDbChatMessages(), listDbNotifications()]);
+      chatMessages.splice(
+        0,
+        chatMessages.length,
+        ...dbChats.slice(-600).map((m) => ({
+          id: m.id,
+          threadEmail: m.threadEmail,
+          senderRole:
+            m.senderRole === 'admin'
+              ? ('admin' as const)
+              : m.senderRole === 'ai'
+              ? ('ai' as const)
+              : ('user' as const),
+          senderEmail: m.senderEmail,
+          senderName: m.senderName,
+          text: m.text,
+          createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : new Date().toISOString(),
+          readByAdmin: Boolean(m.readByAdmin),
+          readByUser: Boolean(m.readByUser),
+        }))
+      );
+      notifications.splice(
+        0,
+        notifications.length,
+        ...dbNotifs.slice(-600).map((n): AppNotification => ({
+          id: n.id,
+          recipient: n.recipient,
+          title: n.title,
+          body: n.body,
+          type:
+            n.type === 'chat' || n.type === 'topup' || n.type === 'purchase_request'
+              ? n.type
+              : 'system',
+          read: Boolean(n.read),
+          createdAt: n.createdAt ? new Date(n.createdAt).toISOString() : new Date().toISOString(),
+        }))
+      );
+      lastChatNotifSyncMs = Date.now();
+    } catch {
+      // Keep last cached chats/notifications on transient DB error
+    } finally {
+      chatNotifSyncPromise = null;
+    }
+  })();
+
+  return chatNotifSyncPromise;
 }
 
 function syncAccountToDb(acc: StoredAccount): void {
@@ -1173,6 +1319,63 @@ function verifyOtpChallengeToken(token: string): OtpChallengePayload | null {
       return null;
     }
     return parsed;
+  } catch {
+    return null;
+  }
+}
+
+interface MediaTokenPayload {
+  e: string;
+  id: string;
+  pq: string;
+  exp: number;
+}
+
+function buildMediaParamsDigest(endpointId: string, paramsObj: Record<string, string>): string {
+  const keys = Object.keys(paramsObj).sort();
+  const canonical = keys.map((k) => `${k}=${paramsObj[k]}`).join('&');
+  return crypto.createHash('sha256').update(`${endpointId}:${canonical}`).digest('base64url').slice(0, 16);
+}
+
+function signMediaToken(email: string, endpointId: string, paramsObj: Record<string, string>): string {
+  const payload: MediaTokenPayload = {
+    e: email.trim().toLowerCase(),
+    id: endpointId,
+    pq: buildMediaParamsDigest(endpointId, paramsObj),
+    exp: Date.now() + 10 * 60 * 1000,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`media:${encoded}`)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyMediaToken(
+  token: string,
+  endpointId: string,
+  paramsObj: Record<string, string>
+): string | null {
+  try {
+    const dot = token.indexOf('.');
+    if (dot === -1) return null;
+    const encoded = token.slice(0, dot);
+    const sig = token.slice(dot + 1);
+    if (!encoded || !sig) return null;
+    const expectedSig = crypto
+      .createHmac('sha256', getSigningSecret())
+      .update(`media:${encoded}`)
+      .digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as MediaTokenPayload;
+    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) return null;
+    if (parsed.id !== endpointId) return null;
+    if (parsed.pq !== buildMediaParamsDigest(endpointId, paramsObj)) return null;
+    if (!parsed.e || !isValidEmail(parsed.e)) return null;
+    return parsed.e.toLowerCase();
   } catch {
     return null;
   }
@@ -1340,6 +1543,7 @@ function writeVaultEntries(res: Response, entries: VaultEntry[]): void {
 
 function hydrateAccountFromVault(req: Request, email: string): StoredAccount | undefined {
   const normalized = email.trim().toLowerCase();
+  if (deletedEmails.has(normalized)) return undefined;
   const existing = accountsByEmail.get(normalized);
   if (existing) return existing;
   const entries = readVaultEntries(req);
@@ -1613,11 +1817,90 @@ async function verifyFirebaseIdToken(
 
 interface AuthedRequest extends Request {
   authedUser?: SessionUser;
+  verifiedMediaPlayback?: boolean;
 }
 
-// Middleware: requires valid personal API key, verified HttpOnly cookie, OR verified Bearer token
+// Shared helper: find existing verified account across memory, vault cookie, and PostgreSQL (including saved limits)
+async function resolveExistingAccount(req: Request | undefined, email: string): Promise<StoredAccount | undefined> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || deletedEmails.has(normalized)) return undefined;
+  if (isSqlConfigured()) {
+    const [dbRow, limitsMap] = await Promise.all([
+      getDbUserByEmail(normalized).catch(() => null),
+      readLimitsMapFromDb(),
+    ]);
+    if (dbRow) {
+      const admin = isAdminEmail(normalized);
+      const lim = limitsMap[normalized];
+      const existing = accountsByEmail.get(normalized);
+      if (existing) {
+        existing.name = dbRow.name || existing.name;
+        existing.channelJoined = admin ? true : Boolean(dbRow.channelJoined);
+        existing.totalRequests = Math.max(existing.totalRequests || 0, Number(dbRow.totalRequests || 0));
+        if (!admin && lim) {
+          existing.limitBalance = lim.limitBalance;
+          existing.totalLimitUsed = lim.totalLimitUsed;
+        }
+        return existing;
+      }
+      const restored: StoredAccount = {
+        id: dbRow.userId,
+        email: normalized,
+        name: dbRow.name || normalized.split('@')[0],
+        provider: dbRow.provider === 'google' ? 'google' : 'email-otp',
+        emailVerified: Boolean(dbRow.emailVerified),
+        role: admin ? 'admin' : 'user',
+        isAdmin: admin,
+        apiKey: dbRow.apiKey || generateApiKey(normalized),
+        nexaApiKey: '',
+        channelJoined: admin ? true : Boolean(dbRow.channelJoined),
+        limitBalance: admin ? 999999 : lim ? lim.limitBalance : globalConfig.defaultSignupLimit,
+        totalLimitUsed: admin ? 0 : lim ? lim.totalLimitUsed : 0,
+        createdAt: dbRow.createdAt ? new Date(dbRow.createdAt).toISOString() : new Date().toISOString(),
+        totalRequests: Number(dbRow.totalRequests || 0),
+        passwordHash: dbRow.passwordHash || undefined,
+        lastSeenAt: Number(dbRow.lastSeenAt || 0),
+      };
+      accountsByEmail.set(normalized, restored);
+      if (restored.apiKey && !revokedApiKeys.has(restored.apiKey)) {
+        apiKeysToEmail.set(restored.apiKey, normalized);
+      }
+      return restored;
+    }
+    return undefined;
+  }
+
+  const cached = accountsByEmail.get(normalized) || (req ? hydrateAccountFromVault(req, normalized) : undefined);
+  return cached;
+}
+
+// Middleware: requires valid personal API key, verified HttpOnly cookie, verified Bearer token, or short-lived raw media token
 async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
+    // 0. Check signed short-lived raw media playback token (mt) strictly for GET /proxy?id=...&raw=1
+    if (req.method === 'GET' && req.query.raw === '1' && typeof req.query.mt === 'string' && typeof req.query.id === 'string') {
+      const ep = NEXA_ENDPOINT_MAP.get(String(req.query.id).trim());
+      if (ep) {
+        const paramsObj: Record<string, string> = {};
+        for (const p of ep.params) {
+          if (req.query[p.name] !== undefined) {
+            const v = String(req.query[p.name]).trim().slice(0, 2000);
+            if (v !== '') paramsObj[p.name] = v;
+          }
+        }
+        const mediaEmail = verifyMediaToken(req.query.mt.trim(), ep.id, paramsObj);
+        if (mediaEmail) {
+          const mediaAcc = await resolveExistingAccount(req, mediaEmail);
+          if (mediaAcc && mediaAcc.emailVerified) {
+            req.verifiedMediaPlayback = true;
+            req.authedUser = publicAccount(mediaAcc);
+            next();
+            return;
+          }
+        }
+      }
+    }
+
     // 1. Check personal API key (header x-api-key or query apikey for WhatsApp/Telegram bots)
     const queryApiKey = typeof req.query.apikey === 'string' ? req.query.apikey.trim() : '';
     const headerApiKey = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '';
@@ -1626,8 +1909,8 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
       const mappedEmail =
         apiKeysToEmail.get(providedApiKey) ||
         (providedApiKey.startsWith('glx_') ? verifySignedApiKey(providedApiKey) : null);
-      if (mappedEmail) {
-        const existingAcc = accountsByEmail.get(mappedEmail);
+      if (mappedEmail && !deletedEmails.has(mappedEmail.toLowerCase())) {
+        const existingAcc = await resolveExistingAccount(req, mappedEmail);
         if (existingAcc && existingAcc.emailVerified) {
           existingAcc.totalRequests += 1;
           schedulePersist();
@@ -1635,8 +1918,8 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
           next();
           return;
         }
-        // Only recreate if key passed cryptographic HMAC verification
-        if (!existingAcc && verifySignedApiKey(providedApiKey)) {
+        // Only recreate if key passed cryptographic HMAC verification AND PostgreSQL is not configured (or admin)
+        if (!existingAcc && (!isSqlConfigured() || isAdminEmail(mappedEmail)) && verifySignedApiKey(providedApiKey)) {
           const acc = getOrCreateAccount(mappedEmail, mappedEmail.split('@')[0], 'email-otp', true);
           acc.apiKey = providedApiKey;
           apiKeysToEmail.set(providedApiKey, mappedEmail);
@@ -1653,15 +1936,16 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
     if (cookieToken) {
       const cookieSession = verifySessionToken(cookieToken);
       if (cookieSession && cookieSession.emailVerified && isSafeCookieMutation(req)) {
-        const acc = accountsByEmail.get(cookieSession.email.toLowerCase()) || hydrateAccountFromVault(req, cookieSession.email);
+        const emailLower = cookieSession.email.toLowerCase();
+        const acc = await resolveExistingAccount(req, emailLower);
         if (acc) {
           markUserOnline(acc.email);
           req.authedUser = publicAccount(acc);
           next();
           return;
         }
-        // Google or verified cookie sessions can transparently re-hydrate on serverless cold starts
-        if (cookieSession.provider === 'google' || isAdminEmail(cookieSession.email)) {
+        // Admin or non-SQL fallback (never resurrect permanently deleted regular users when SQL is active)
+        if ((isAdminEmail(emailLower) || (!isSqlConfigured() && cookieSession.provider === 'google')) && !deletedEmails.has(emailLower)) {
           const hydrated = getOrCreateAccount(cookieSession.email, cookieSession.name, cookieSession.provider);
           markUserOnline(hydrated.email);
           req.authedUser = publicAccount(hydrated);
@@ -1678,28 +1962,24 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
     if (bearerToken) {
       const otpSession = verifySessionToken(bearerToken);
       if (otpSession && otpSession.emailVerified) {
-        const acc =
-          accountsByEmail.get(otpSession.email.toLowerCase()) ||
-          hydrateAccountFromVault(req, otpSession.email) ||
-          getOrCreateAccount(otpSession.email, otpSession.name, otpSession.provider);
-        markUserOnline(acc.email);
-        req.authedUser = publicAccount(acc);
-        next();
-        return;
+        const emailLower = otpSession.email.toLowerCase();
+        let acc = await resolveExistingAccount(req, emailLower);
+        if (!acc && (isAdminEmail(emailLower) || !isSqlConfigured()) && !deletedEmails.has(emailLower)) {
+          acc = getOrCreateAccount(otpSession.email, otpSession.name, otpSession.provider);
+        }
+        if (acc) {
+          markUserOnline(acc.email);
+          req.authedUser = publicAccount(acc);
+          next();
+          return;
+        }
       }
 
       if (isJwtFormat(bearerToken)) {
         const fbUser = await verifyFirebaseIdToken(bearerToken);
         if (fbUser && fbUser.emailVerified) {
           const fbEmail = fbUser.email.toLowerCase();
-          let acc =
-            accountsByEmail.get(fbEmail) || hydrateAccountFromVault(req, fbEmail);
-          if (!acc && isSqlConfigured()) {
-            const dbRow = await getDbUserByEmail(fbEmail).catch(() => null);
-            if (dbRow && dbRow.emailVerified) {
-              acc = getOrCreateAccount(fbEmail, dbRow.name || fbUser.name, 'google');
-            }
-          }
+          const acc = await resolveExistingAccount(req, fbEmail);
           if (acc && acc.emailVerified) {
             markUserOnline(acc.email);
             req.authedUser = publicAccount(acc);
@@ -1738,7 +2018,7 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', true);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '4mb' }));
 
   // Minimal safe security headers
   app.use((_req, res, next) => {
@@ -1791,41 +2071,9 @@ export function createApp() {
     });
   });
 
-  // Helper: find existing verified account across in-memory cache, vault cookie, and PostgreSQL
+  // Helper: find existing verified account across in-memory cache, vault cookie, and PostgreSQL (with saved limits)
   async function findExistingAccount(req: Request, email: string): Promise<StoredAccount | undefined> {
-    const normalized = email.trim().toLowerCase();
-    const cached = accountsByEmail.get(normalized) || hydrateAccountFromVault(req, normalized);
-    if (cached) return cached;
-    if (isSqlConfigured()) {
-      const dbRow = await getDbUserByEmail(normalized).catch(() => null);
-      if (dbRow) {
-        const admin = isAdminEmail(normalized);
-        const restored: StoredAccount = {
-          id: dbRow.userId,
-          email: normalized,
-          name: dbRow.name || normalized.split('@')[0],
-          provider: dbRow.provider === 'google' ? 'google' : 'email-otp',
-          emailVerified: Boolean(dbRow.emailVerified),
-          role: admin ? 'admin' : 'user',
-          isAdmin: admin,
-          apiKey: dbRow.apiKey || generateApiKey(normalized),
-          nexaApiKey: '',
-          channelJoined: admin ? true : Boolean(dbRow.channelJoined),
-          limitBalance: admin ? 999999 : globalConfig.defaultSignupLimit,
-          totalLimitUsed: 0,
-          createdAt: dbRow.createdAt ? new Date(dbRow.createdAt).toISOString() : new Date().toISOString(),
-          totalRequests: Number(dbRow.totalRequests || 0),
-          passwordHash: dbRow.passwordHash || undefined,
-          lastSeenAt: Number(dbRow.lastSeenAt || 0),
-        };
-        accountsByEmail.set(normalized, restored);
-        if (restored.apiKey && !revokedApiKeys.has(restored.apiKey)) {
-          apiKeysToEmail.set(restored.apiKey, normalized);
-        }
-        return restored;
-      }
-    }
-    return undefined;
+    return resolveExistingAccount(req, email);
   }
 
   function pruneOtpCaches(now: number): void {

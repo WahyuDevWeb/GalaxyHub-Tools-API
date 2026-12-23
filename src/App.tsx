@@ -304,6 +304,16 @@ export default function App() {
           credentials: 'same-origin',
           headers: meHeaders,
         });
+        if (meResp.status === 401 && active) {
+          clearLocalSession();
+          setChannelGateConfirmed(false);
+          setOtpToken('');
+          setSessionUser(null);
+          setFavorites([]);
+          setLogs([]);
+          setActiveTool(null);
+          return;
+        }
         if (meResp.ok && active) {
           const meData = await meResp.json();
           if (meData?.user) {
@@ -342,6 +352,34 @@ export default function App() {
               persistSessionLocally(storedTok, merged);
               return merged;
             });
+          }
+          if (sessionUserRef.current?.isAdmin) {
+            try {
+              const limResp = await fetch('/api/admin/nexa-limit', {
+                cache: 'no-store',
+                credentials: 'same-origin',
+                headers: meHeaders,
+              });
+              if (limResp.ok && active) {
+                const limData = await limResp.json();
+                if (limData?.ok && typeof limData.remaining === 'number' && typeof limData.total === 'number') {
+                  setAdminLimit((prev) =>
+                    prev &&
+                    prev.total === Number(limData.total) &&
+                    prev.used === Number(limData.used ?? 0) &&
+                    prev.remaining === Number(limData.remaining)
+                      ? prev
+                      : {
+                          total: Number(limData.total),
+                          used: Number(limData.used ?? 0),
+                          remaining: Number(limData.remaining),
+                        }
+                  );
+                }
+              }
+            } catch {
+              // Ignore transient limit poll error
+            }
           }
         }
       } catch {
@@ -629,6 +667,17 @@ export default function App() {
             return;
           }
         }
+        if (resp.status === 401) {
+          if (active) {
+            clearLocalSession();
+            setOtpToken('');
+            setSessionUser(null);
+            setFavorites([]);
+            setLogs([]);
+            setAuthReady(true);
+          }
+          return;
+        }
       } catch {
         // Keep cached user intact during offline/Desktop-mode transient reload
         if (active && storedUser) {
@@ -639,7 +688,7 @@ export default function App() {
         }
       }
 
-      // Only clear session if server explicitly confirmed no session AND no stored token exists
+      // Fallback only if server returned non-401 transient error while stored session exists
       if (active) {
         if (storedToken && storedUser) {
           setSessionUser(storedUser);
@@ -1929,27 +1978,33 @@ export default function App() {
         isFavorite={activeTool ? favorites.includes(activeTool.id) : false}
         onToggleFavorite={handleToggleFavorite}
         onClose={() => setActiveTool(null)}
-        onLimitUpdated={(remaining) => {
+        onLimitUpdated={(remaining, deducted) => {
           if (isAdmin) {
             setAdminLimit((prev) =>
               prev
                 ? {
                     ...prev,
-                    remaining,
-                    used: prev.used + Math.max(0, prev.remaining - remaining),
+                    remaining: Math.max(0, remaining),
+                    used: prev.used + Math.max(0, prev.remaining - Math.max(0, remaining)),
                   }
-                : { total: remaining, used: 0, remaining }
+                : null
             );
+            if (deducted) {
+              fetchAdminLimit();
+            }
           } else {
-            setSessionUser((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    limitBalance: remaining,
-                    totalLimitUsed: (prev.totalLimitUsed ?? 0) + 1,
-                  }
-                : prev
-            );
+            setSessionUser((prev) => {
+              if (!prev) return prev;
+              const nextBalance = Math.max(0, remaining);
+              const nextUsed = deducted ? (prev.totalLimitUsed ?? 0) + 1 : (prev.totalLimitUsed ?? 0);
+              const updated = {
+                ...prev,
+                limitBalance: nextBalance,
+                totalLimitUsed: nextUsed,
+              };
+              persistSessionLocally(otpToken || readStoredToken(), updated);
+              return updated;
+            });
           }
         }}
         onOpenTopUp={() => {

@@ -190,6 +190,7 @@ export function AdminDashboardView({
   onGlobalKeyStatusChangedRef.current = onGlobalKeyStatusChanged;
   const hasLoadedOverviewRef = useRef(false);
   const overviewInFlightRef = useRef(false);
+  const quotaDirtyRef = useRef(false);
 
   const buildHeaders = useCallback((): Record<string, string> => {
     const h: Record<string, string> = { 'X-Requested-With': 'GalaxyHub' };
@@ -256,8 +257,10 @@ export function AdminDashboardView({
             used: nextStats.upstreamLimitUsed,
             remaining,
           });
-          setLimitTotalInput((prev) => prev || String(nextStats.upstreamLimitTotal));
-          setLimitRemainingInput((prev) => prev || String(remaining));
+          if (!quotaDirtyRef.current) {
+            setLimitTotalInput(String(nextStats.upstreamLimitTotal));
+            setLimitRemainingInput(String(remaining));
+          }
         }
       } catch {
         setError('Gagal terhubung ke server Admin.');
@@ -413,6 +416,8 @@ export function AdminDashboardView({
         setLimitTrackerMsg({ type: 'err', text: data.error || 'Gagal menyimpan pengaturan limit server.' });
         return;
       }
+      quotaDirtyRef.current = false;
+      quotaDirtyRef.current = false;
       setLimitTotalInput(String(data.total));
       setLimitRemainingInput(String(data.remaining));
       setNexaCookieInput('');
@@ -1198,7 +1203,10 @@ export function AdminDashboardView({
                 type="number"
                 min={0}
                 value={limitRemainingInput}
-                onChange={(e) => setLimitRemainingInput(e.target.value)}
+                onChange={(e) => {
+                  quotaDirtyRef.current = true;
+                  setLimitRemainingInput(e.target.value);
+                }}
                 placeholder="Terisi otomatis"
                 className="manga-input w-full px-3 py-2 font-mono text-xs font-bold bg-white"
               />
@@ -1211,7 +1219,10 @@ export function AdminDashboardView({
                 type="number"
                 min={0}
                 value={limitTotalInput}
-                onChange={(e) => setLimitTotalInput(e.target.value)}
+                onChange={(e) => {
+                  quotaDirtyRef.current = true;
+                  setLimitTotalInput(e.target.value);
+                }}
                 placeholder="Terisi otomatis"
                 className="manga-input w-full px-3 py-2 font-mono text-xs font-bold bg-white"
               />

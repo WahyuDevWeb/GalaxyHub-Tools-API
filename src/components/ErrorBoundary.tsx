@@ -22,14 +22,15 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#050712] text-slate-100 flex items-center justify-center p-6">
-          <div className="glass-panel-strong rounded-2xl max-w-md w-full p-8 text-center">
-            <h1 className="text-xl font-semibold mb-2">Terjadi Kendala Tampilan</h1>
-            <p className="text-sm text-slate-400 mb-6 break-words">{this.state.message}</p>
+        <div className="min-h-screen bg-[#FAF8F3] text-[#0A0A0A] flex items-center justify-center p-6">
+          <div className="manga-panel bg-[#FFFFFF] max-w-md w-full p-8 text-center space-y-4">
+            <span className="manga-stamp px-2.5 py-0.5 text-[10px]">SYSTEM NOTICE</span>
+            <h1 className="font-display text-2xl text-[#0A0A0A]">Terjadi Kendala Tampilan</h1>
+            <p className="text-sm text-[#52504A] font-medium break-words">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="neon-cta px-5 py-2.5 rounded-xl text-sm font-semibold text-white cursor-pointer"
+              className="manga-btn-crimson px-5 py-2.5 text-sm cursor-pointer"
             >
               Muat Ulang Halaman
             </button>

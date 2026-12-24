@@ -158,47 +158,49 @@ export function AutoDismissAlert({
             },
           }}
           style={{ overflow: 'hidden' }}
-          className={prominent ? 'pb-1.5 pr-1.5 -mb-1.5 -mr-1.5' : 'pb-1 pr-1 -mb-1 -mr-1'}
+          className={darkSurface ? '' : prominent ? '-mr-1' : '-mr-[3px]'}
         >
-          <div
-            role={resolvedRole}
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-            onPointerDown={() => setPaused(true)}
-            onPointerUp={() => setPaused(false)}
-            onPointerCancel={() => setPaused(false)}
-            className={`relative overflow-hidden ${borderClass} ${VARIANT_CLASSES[variant]} ${
-              prominent ? 'px-4 py-3 text-xs sm:text-sm' : 'px-3.5 py-2.5 text-xs'
-            } font-bold leading-relaxed flex items-start justify-between gap-2.5 ${className}`}
-          >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
-              {resolvedIcon && <span className="mt-0.5 shrink-0">{resolvedIcon}</span>}
-              <div className="min-w-0 flex-1">{children}</div>
+          <div className={darkSurface ? '' : prominent ? 'pb-1 pr-1' : 'pb-[3px] pr-[3px]'}>
+            <div
+              role={resolvedRole}
+              onMouseEnter={() => setPaused(true)}
+              onMouseLeave={() => setPaused(false)}
+              onPointerDown={() => setPaused(true)}
+              onPointerUp={() => setPaused(false)}
+              onPointerCancel={() => setPaused(false)}
+              className={`relative overflow-hidden ${borderClass} ${VARIANT_CLASSES[variant]} ${
+                prominent ? 'px-4 py-3 text-xs sm:text-sm' : 'px-3.5 py-2.5 text-xs'
+              } font-bold leading-relaxed flex items-start justify-between gap-2.5 ${className}`}
+            >
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                {resolvedIcon && <span className="mt-0.5 shrink-0">{resolvedIcon}</span>}
+                <div className="min-w-0 flex-1">{children}</div>
+              </div>
+
+              {dismissible && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.82 }}
+                  onClick={() => onDismissRef.current()}
+                  aria-label="Tutup pemberitahuan"
+                  className={`p-0.5 cursor-pointer shrink-0 transition-colors ${closeBtnColor}`}
+                >
+                  <X className="w-4 h-4" />
+                </motion.button>
+              )}
+
+              {effectiveDuration > 0 && (
+                <span
+                  aria-hidden="true"
+                  key={`bar:${identityKey}`}
+                  style={{
+                    animationDuration: `${effectiveDuration}ms`,
+                    animationPlayState: paused ? 'paused' : 'running',
+                  }}
+                  className={`gh-alert-progress pointer-events-none absolute left-0 bottom-0 h-[3px] w-full origin-left ${BAR_CLASSES[variant]}`}
+                />
+              )}
             </div>
-
-            {dismissible && (
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.82 }}
-                onClick={() => onDismissRef.current()}
-                aria-label="Tutup pemberitahuan"
-                className={`p-0.5 cursor-pointer shrink-0 transition-colors ${closeBtnColor}`}
-              >
-                <X className="w-4 h-4" />
-              </motion.button>
-            )}
-
-            {effectiveDuration > 0 && (
-              <span
-                aria-hidden="true"
-                key={`bar:${identityKey}`}
-                style={{
-                  animationDuration: `${effectiveDuration}ms`,
-                  animationPlayState: paused ? 'paused' : 'running',
-                }}
-                className={`gh-alert-progress pointer-events-none absolute left-0 bottom-0 h-[3px] w-full origin-left ${BAR_CLASSES[variant]}`}
-              />
-            )}
           </div>
         </motion.div>
       )}

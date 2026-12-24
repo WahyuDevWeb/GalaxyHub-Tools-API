@@ -264,6 +264,13 @@ export function LiveChatDrawer({
     }
   };
 
+  const activeThread = isAdmin
+    ? threads.find((t) => t.email.toLowerCase() === activeEmail.toLowerCase())
+    : undefined;
+  const chatHeaderTitle = isAdmin
+    ? activeThread?.name || activeEmail || 'Inbox Live Chat'
+    : 'ADMIN GALAXYHUB';
+
   return (
     <AnimatePresence>
       {open && (
@@ -296,7 +303,7 @@ export function LiveChatDrawer({
                 </div>
                 <div className="min-w-0">
                   <div className="font-display text-sm sm:text-base leading-tight truncate">
-                    {isAdmin ? 'Inbox Live Chat' : 'Live Chat Admin'}
+                    {chatHeaderTitle}
                   </div>
                   <div
                     className={`font-mono text-[10px] truncate flex items-center gap-1.5 ${

@@ -1092,10 +1092,6 @@ export default function App() {
     setGlobalKeyReady((prev) => (prev === ready ? prev : ready));
   }, []);
 
-  const handleRefreshAllForAdmin = useCallback(async () => {
-    await Promise.all([refreshCatalog(), fetchAdminLimit(), fetchNotifications()]);
-  }, [refreshCatalog, fetchAdminLimit, fetchNotifications]);
-
   const handleEmailAuthenticated = useCallback((token: string, user: AuthSessionUser) => {
     const normalized: AuthSessionUser = {
       ...user,
@@ -2189,7 +2185,6 @@ export default function App() {
                 authHeader={authHeader}
                 onOpenChatWithUser={handleOpenChatWithUser}
                 onCatalogUpdated={refreshCatalog}
-                onRefreshAll={handleRefreshAllForAdmin}
                 onLiveStatusChanged={handleLiveStatusChanged}
                 onAdminLimitChanged={handleAdminLimitChanged}
                 onGlobalKeyStatusChanged={handleGlobalKeyStatusChanged}

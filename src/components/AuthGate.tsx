@@ -845,7 +845,7 @@ export function AuthGate({
     </div>
   );
 
-  const epCount = serverStatus?.totalEndpoints || 151;
+  const epCount = serverStatus?.totalEndpoints || 154;
   const catCount = serverStatus?.totalCategories || 13;
   const adminClaimAvailable = serverStatus && !serverStatus.adminPasswordConfigured;
 

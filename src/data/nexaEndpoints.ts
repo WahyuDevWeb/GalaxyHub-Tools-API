@@ -1,6 +1,6 @@
 // Full endpoint catalog exclusively synced from https://api.nexadev.my.id
-// Total: 151 endpoints (131 public free, 20 needKey via /home)
-// Last auto-sync: 2026-12-22T22:20:57.367Z
+// Total: 154 endpoints (134 public free, 20 needKey via /home)
+// Last auto-sync: 2026-12-24T00:25:00.000Z
 
 export interface NexaEndpointParam {
   name: string;
@@ -4085,7 +4085,7 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
     "id": "custom_1797976023_6865",
     "name": "fakeffold",
     "method": "GET",
-    "path": "/api/ffold",
+    "path": "/api/fakeffold",
     "folder": "Canvas",
     "subfolder": "ffold",
     "description": "buat lobby canvas ff old",
@@ -4103,7 +4103,7 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
         "defaultValue": ""
       }
     ],
-    "updatedAt": "2026-12-22T21:47:03+00:00"
+    "updatedAt": "2026-12-23T18:23:17+00:00"
   },
   {
     "id": "custom_1797976413_4868",
@@ -4135,5 +4135,77 @@ export const NEXA_ENDPOINTS: NexaEndpointDef[] = [
       }
     ],
     "updatedAt": "2026-12-22T21:53:33+00:00"
+  },
+  {
+    "id": "custom_1798052097_4566",
+    "name": "supersus stalker",
+    "method": "GET",
+    "path": "/api/supersusstalk",
+    "folder": "Tools",
+    "subfolder": "supersus",
+    "description": "untuk mendapatkan username supersus",
+    "outputType": "",
+    "needKey": false,
+    "keyParam": "key",
+    "keyDesc": "Gratis 100% publik tanpa API key",
+    "example": "",
+    "params": [
+      {
+        "name": "id",
+        "type": "text",
+        "required": false,
+        "placeholder": "",
+        "defaultValue": ""
+      }
+    ],
+    "updatedAt": "2026-12-23T18:55:33+00:00"
+  },
+  {
+    "id": "custom_1798064348_4382",
+    "name": "pemain effotbal",
+    "method": "GET",
+    "path": "/api/efootbal",
+    "folder": "AI",
+    "subfolder": "efootbal",
+    "description": "cek details pemain bola dari game efootbal",
+    "outputType": "",
+    "needKey": false,
+    "keyParam": "key",
+    "keyDesc": "Gratis 100% publik tanpa API key",
+    "example": "",
+    "params": [
+      {
+        "name": "name",
+        "type": "text",
+        "required": false,
+        "placeholder": "",
+        "defaultValue": ""
+      }
+    ],
+    "updatedAt": "2026-12-23T22:19:08+00:00"
+  },
+  {
+    "id": "custom_1798064517_8120",
+    "name": "cek clan coc",
+    "method": "GET",
+    "path": "/api/coc",
+    "folder": "Tools",
+    "subfolder": "coc",
+    "description": "cek detail Clan coc",
+    "outputType": "",
+    "needKey": false,
+    "keyParam": "key",
+    "keyDesc": "Gratis 100% publik tanpa API key",
+    "example": "",
+    "params": [
+      {
+        "name": "name",
+        "type": "text",
+        "required": false,
+        "placeholder": "",
+        "defaultValue": ""
+      }
+    ],
+    "updatedAt": "2026-12-23T22:21:57+00:00"
   }
 ];

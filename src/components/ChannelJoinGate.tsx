@@ -98,7 +98,7 @@ export function ChannelJoinGate({
         className="w-full max-w-[420px] bg-[#FFFFFF] border-[3px] border-[#0A0A0A] shadow-[10px_10px_0px_#0A0A0A] overflow-hidden will-change-transform"
       >
         {/* Dramatic Compact Manga Banner Header */}
-        <div className="relative h-36 bg-[#0A0A0A] overflow-hidden border-b-[3px] border-[#0A0A0A]">
+        <div className="relative h-40 bg-[#0A0A0A] overflow-hidden border-b-[3px] border-[#0A0A0A]">
           <motion.img
             initial={{ scale: 1.08 }}
             animate={{ scale: 1 }}
@@ -109,21 +109,23 @@ export function ChannelJoinGate({
             className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/45 to-transparent" />
-          <div className="relative z-10 h-full px-5 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] font-bold tracking-widest uppercase text-[#FAF8F3] bg-[#0A0A0A]/80 border border-white/30 px-2 py-0.5">
-                GALAXYHUB COMMUNITY
+          <div className="relative z-10 h-full px-5 pt-3.5 pb-6 flex flex-col">
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <span className="font-mono text-[10px] font-bold tracking-wide text-[#FAF8F3] bg-[#0A0A0A]/80 border border-white/30 px-2 py-0.5">
+                GalaxyHub Tools &amp; API
               </span>
-              <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#D61F26] text-white border border-white/25">
+              <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#D61F26] text-white border border-white/25 shrink-0">
                 WAJIB
               </span>
             </div>
-            <h2
-              id="channel-gate-title"
-              className="font-display text-2xl text-[#FAF8F3] leading-none tracking-tight pr-16"
-            >
-              Gabung Saluran WA
-            </h2>
+            <div className="flex-1 flex items-center justify-center">
+              <h2
+                id="channel-gate-title"
+                className="font-display text-[22px] sm:text-2xl text-[#FAF8F3] leading-tight tracking-tight text-center drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+              >
+                Gabung Saluran WA
+              </h2>
+            </div>
           </div>
         </div>
 

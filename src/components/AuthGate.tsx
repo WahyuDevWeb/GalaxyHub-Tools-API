@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
@@ -11,7 +10,6 @@ import {
   Mail,
   RefreshCw,
   ShieldCheck,
-  X,
 } from 'lucide-react';
 import { ASSETS, DEVELOPER } from '../data/developer';
 import {
@@ -137,7 +135,6 @@ export function AuthGate({
   const [error, setError] = useState('');
   const [accountExistsHint, setAccountExistsHint] = useState(false);
   const [notice, setNotice] = useState('');
-  const [topAlert, setTopAlert] = useState<{ key: string; message: string } | null>(null);
   const [cooldownUntilMap, setCooldownUntilMap] = useState<Record<string, number>>(() =>
     typeof window !== 'undefined' ? readStoredCooldownMap() : {}
   );
@@ -178,25 +175,12 @@ export function AuthGate({
   const emailFormCooldown = getEmailCooldown(email);
   const googleOtpCooldown = activeGooglePending ? getEmailCooldown(activeGooglePending.email) : 0;
 
-  const showTopAnimatedWarning = useCallback((message: string) => {
-    setTopAlert({ key: `${Date.now()}:${message}`, message });
-  }, []);
-
-  useEffect(() => {
-    if (!topAlert) return;
-    const t = window.setTimeout(() => setTopAlert(null), 5500);
-    return () => window.clearTimeout(t);
-  }, [topAlert]);
-
   useEffect(() => {
     if (pendingGoogleAuth) {
       setOtpDigits(['', '', '', '', '', '']);
       if (pendingGoogleAuth.errorMessage) {
         setError(pendingGoogleAuth.errorMessage);
         setNotice('');
-        if (pendingGoogleAuth.errorMessage.includes('@gmail.com') || pendingGoogleAuth.errorMessage.includes('Google asli')) {
-          showTopAnimatedWarning(pendingGoogleAuth.errorMessage);
-        }
       } else {
         setError('');
         setNotice(
@@ -210,7 +194,7 @@ export function AuthGate({
       window.history.pushState({ ghAuthNav: true }, '');
       window.setTimeout(() => otpRefs.current[0]?.focus(), 140);
     }
-  }, [pendingGoogleAuth, recordEmailCooldown, showTopAnimatedWarning]);
+  }, [pendingGoogleAuth, recordEmailCooldown]);
 
   useEffect(() => {
     fetch('/api/auth/status')
@@ -260,7 +244,6 @@ export function AuthGate({
     (next: Screen, options?: { fromPopState?: boolean }) => {
       setError('');
       setNotice('');
-      setTopAlert(null);
       setGooglePopupBlocked(false);
       setAccountExistsHint(false);
       setShowPassword(false);
@@ -302,7 +285,6 @@ export function AuthGate({
       if (cur.hasGooglePending) {
         setError('');
         setNotice('');
-        setTopAlert(null);
         setOtpDigits(['', '', '', '', '', '']);
         setLocalGooglePending(null);
         onCancelPendingGoogle?.();
@@ -311,7 +293,6 @@ export function AuthGate({
       if ((cur.screen === 'register' || cur.screen === 'reset') && cur.otpStep === 'code') {
         setError('');
         setNotice('');
-        setTopAlert(null);
         setOtpStep('email');
         setOtpDigits(['', '', '', '', '', '']);
         window.scrollTo({ top: 0, behavior: 'auto' });
@@ -347,7 +328,6 @@ export function AuthGate({
     if (e) e.preventDefault();
     setError('');
     setNotice('');
-    setTopAlert(null);
     setAccountExistsHint(false);
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -358,7 +338,6 @@ export function AuthGate({
       const msg =
         'Pendaftaran hanya menerima akun Google asli berakhiran @gmail.com yang aktif (tanpa alias "+" atau domain lain).';
       setError(msg);
-      showTopAnimatedWarning(msg);
       return;
     }
     const existingCooldown = getEmailCooldown(trimmedEmail);
@@ -396,9 +375,6 @@ export function AuthGate({
           const waitSec =
             Number(data.cooldownSeconds) || Number(errMsg.match(/(\d+)\s*detik/)?.[1] || 0);
           if (waitSec > 0) recordEmailCooldown(trimmedEmail, waitSec);
-        }
-        if (errMsg.includes('@gmail.com') || errMsg.includes('Google asli')) {
-          showTopAnimatedWarning(errMsg);
         }
         setError(errMsg);
         return;
@@ -585,9 +561,6 @@ export function AuthGate({
               Number(data.cooldownSeconds) || Number(errStr.match(/(\d+)\s*detik/)?.[1] || 0);
             if (waitSec > 0) recordEmailCooldown(gEmail, waitSec);
           }
-          if (errStr.includes('@gmail.com') || errStr.includes('Google asli')) {
-            showTopAnimatedWarning(errStr);
-          }
           setError(errStr);
           return;
         }
@@ -616,9 +589,6 @@ export function AuthGate({
         const errStr = String(
           data?.error || 'Gagal menyimpan sesi login Google di server. Silakan coba lagi.'
         );
-        if (errStr.includes('@gmail.com') || errStr.includes('Google asli')) {
-          showTopAnimatedWarning(errStr);
-        }
         setError(errStr);
         return;
       }
@@ -648,7 +618,6 @@ export function AuthGate({
     if (!activeGooglePending) return;
     setError('');
     setNotice('');
-    setTopAlert(null);
     const existingCooldown = getEmailCooldown(activeGooglePending.email);
     if (existingCooldown > 0) {
       setError(`Tunggu ${existingCooldown} detik sebelum mengirim ulang kode ke ${activeGooglePending.email}.`);
@@ -850,45 +819,7 @@ export function AuthGate({
   const adminClaimAvailable = serverStatus && !serverStatus.adminPasswordConfigured;
 
   return (
-    <div className="min-h-[100svh] w-full bg-[#FAF8F3] screentone-light text-[#0A0A0A] grid grid-cols-1 lg:grid-cols-12 items-stretch relative">
-      {/* Animated Floating Top Warning Notification (e.g. non-Gmail registration domain) */}
-      <AnimatePresence>
-        {topAlert && (
-          <motion.div
-            key={topAlert.key}
-            initial={{ opacity: 0, y: -32, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -26, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.7 }}
-            role="alert"
-            aria-live="assertive"
-            className="fixed top-3 inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:inset-x-auto sm:w-full sm:max-w-lg z-[100] pointer-events-auto will-change-transform"
-          >
-            <div className="bg-[#D61F26] text-white border-[3px] border-[#0A0A0A] shadow-[6px_6px_0px_#0A0A0A] px-4 py-3 flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#FFD166]" />
-                <div className="space-y-0.5 min-w-0">
-                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FFD166]">
-                    PERINGATAN DOMAIN EMAIL
-                  </div>
-                  <p className="text-xs font-bold leading-snug text-white">
-                    {topAlert.message}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTopAlert(null)}
-                aria-label="Tutup peringatan"
-                className="p-1 text-white/85 hover:text-white cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
+    <div className="min-h-[100svh] w-full bg-[#FAF8F3] screentone-light text-[#0A0A0A] grid grid-cols-1 lg:grid-cols-12 items-stretch">
       {/* Left Full-Bleed Manga Comic Cover Column (Desktop) — Image untouched! */}
       <aside className="hidden lg:block lg:col-span-6 xl:col-span-7 relative bg-[#0A0A0A] border-r-[4px] border-[#0A0A0A] overflow-hidden">
         {!artFailed ? (
@@ -1606,7 +1537,7 @@ export function AuthGate({
                   </h2>
                   <p className="text-xs text-[#52504A] font-medium leading-relaxed">
                     {screen === 'register'
-                      ? 'Lengkapi data di bawah ini dan verifikasi kode 6 digit yang dikirim ke inbox email aktif Anda (saldo awal 0 limit).'
+                      ? 'Lengkapi data di bawah ini dan verifikasi kode 6 digit yang dikirim ke inbox email aktif Anda.'
                       : 'Kirim kode 6 digit ke email terdaftar Anda untuk membuat password baru.'}
                   </p>
                 </div>

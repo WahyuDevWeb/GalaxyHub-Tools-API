@@ -1353,6 +1353,15 @@ function getFirebaseWebApiKey(): string | null {
   return null;
 }
 
+function cleanEnvSecret(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^(['"])(.*)\1$/, '$2')
+    .trim();
+}
+
 function getSmtpConfig(): {
   host: string;
   port: number;
@@ -1361,21 +1370,30 @@ function getSmtpConfig(): {
   pass: string;
   from: string;
 } | null {
-  const user = (process.env.SMTP_USER || process.env.GMAIL_USER || '').trim();
-  const pass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim();
+  const user = cleanEnvSecret(process.env.SMTP_USER || process.env.GMAIL_USER);
+  const pass = cleanEnvSecret(process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD).replace(/\s+/g, '');
   if (!user || !pass) return null;
   const isGmail = user.toLowerCase().endsWith('@gmail.com') || Boolean(process.env.GMAIL_USER);
-  const host = (process.env.SMTP_HOST || (isGmail ? 'smtp.gmail.com' : '')).trim();
+  const host = cleanEnvSecret(process.env.SMTP_HOST || (isGmail ? 'smtp.gmail.com' : ''));
   if (!host) return null;
-  const port = Number(process.env.SMTP_PORT || 465) || 465;
-  const secure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465;
-  const from = (process.env.SMTP_FROM || `GalaxyHub <${user}>`).trim();
+  const port = Number(cleanEnvSecret(process.env.SMTP_PORT) || 465) || 465;
+  const secureRaw = cleanEnvSecret(process.env.SMTP_SECURE);
+  const secure = secureRaw ? secureRaw === 'true' : port === 465;
+  const from = cleanEnvSecret(process.env.SMTP_FROM) || `GalaxyHub <${user}>`;
   return { host, port, secure, user, pass, from };
 }
 
-// Email provider check (SMTP / Gmail App Password)
+function getResendApiKey(): string {
+  return cleanEnvSecret(process.env.RESEND_API_KEY);
+}
+
+function getBrevoApiKey(): string {
+  return cleanEnvSecret(process.env.BREVO_API_KEY);
+}
+
+// Email provider check (SMTP / Resend API / Brevo API)
 function getEmailProvider(): 'smtp' | 'none' {
-  return getSmtpConfig() ? 'smtp' : 'none';
+  return getSmtpConfig() || getResendApiKey() || getBrevoApiKey() ? 'smtp' : 'none';
 }
 
 function isValidEmail(email: string): boolean {
@@ -1821,34 +1839,117 @@ async function sendVerificationEmail(
   `;
 
   const smtp = getSmtpConfig();
-  if (!smtp) {
+  const resendKey = getResendApiKey();
+  const brevoKey = getBrevoApiKey();
+
+  if (!smtp && !resendKey && !brevoKey) {
     throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
   }
 
-  try {
-    const transporter = nodemailer.createTransport({
-      host: smtp.host,
-      port: smtp.port,
-      secure: smtp.secure,
-      auth: {
-        user: smtp.user,
-        pass: smtp.pass,
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
-    });
-    await transporter.sendMail({
-      from: smtp.from,
-      to: toEmail,
-      subject,
-      text: textBody,
-      html: htmlBody,
-    });
-  } catch (smtpErr) {
-    const msg = smtpErr instanceof Error ? smtpErr.message : 'SMTP error';
-    throw new Error(`Gagal mengirim email OTP via SMTP: ${msg.slice(0, 180)}`);
+  let lastErrorMsg = '';
+
+  // 1. Primary: SMTP (with automatic port 587 STARTTLS retry if port 465 fails on network/TLS)
+  if (smtp) {
+    const attempts: Array<{ port: number; secure: boolean; requireTLS?: boolean }> = [
+      { port: smtp.port, secure: smtp.secure },
+    ];
+    if (smtp.port === 465) {
+      attempts.push({ port: 587, secure: false, requireTLS: true });
+    }
+    for (const attempt of attempts) {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: smtp.host,
+          port: attempt.port,
+          secure: attempt.secure,
+          ...(attempt.requireTLS ? { requireTLS: true } : {}),
+          auth: {
+            user: smtp.user,
+            pass: smtp.pass,
+          },
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 15000,
+        });
+        await transporter.sendMail({
+          from: smtp.from,
+          to: toEmail,
+          subject,
+          text: textBody,
+          html: htmlBody,
+        });
+        return;
+      } catch (smtpErr) {
+        const rawMsg = smtpErr instanceof Error ? smtpErr.message : 'SMTP error';
+        lastErrorMsg = rawMsg;
+        // Stop retrying ports if credentials themselves are rejected
+        if (/535|5\.7\.8|BadCredentials|Invalid login|Username and Password not accepted/i.test(rawMsg)) {
+          break;
+        }
+      }
+    }
   }
+
+  // 2. HTTP Email API Fallback: Resend (immune to Vercel datacenter IP blocks)
+  if (resendKey) {
+    try {
+      const fromHeader = cleanEnvSecret(process.env.RESEND_FROM || process.env.SMTP_FROM) || 'GalaxyHub <onboarding@resend.dev>';
+      const resResp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromHeader,
+          to: [toEmail],
+          subject,
+          text: textBody,
+          html: htmlBody,
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (resResp.ok) return;
+      const errJson = await resResp.json().catch(() => ({} as Record<string, unknown>));
+      lastErrorMsg = `Resend HTTP ${resResp.status}: ${String(errJson.message || 'Gagal')}`;
+    } catch (resErr) {
+      lastErrorMsg = resErr instanceof Error ? resErr.message : 'Resend API timeout';
+    }
+  }
+
+  // 3. HTTP Email API Fallback: Brevo (immune to Vercel datacenter IP blocks)
+  if (brevoKey) {
+    try {
+      const senderEmail = cleanEnvSecret(process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || process.env.ADMIN_EMAIL) || 'noreply@galaxyhub.app';
+      const brevoResp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'GalaxyHub Tools', email: senderEmail },
+          to: [{ email: toEmail, name: safeName }],
+          subject,
+          textContent: textBody,
+          htmlContent: htmlBody,
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (brevoResp.ok) return;
+      const errJson = await brevoResp.json().catch(() => ({} as Record<string, unknown>));
+      lastErrorMsg = `Brevo HTTP ${brevoResp.status}: ${String(errJson.message || 'Gagal')}`;
+    } catch (brErr) {
+      lastErrorMsg = brErr instanceof Error ? brErr.message : 'Brevo API timeout';
+    }
+  }
+
+  if (/535|5\.7\.8|BadCredentials|Invalid login|Username and Password not accepted/i.test(lastErrorMsg)) {
+    throw new Error(
+      'Server email (Gmail SMTP) ditolak Google (535 BadCredentials) — App Password Gmail kedaluwarsa/dicabut atau diblokir dari IP Vercel. Buat ulang App Password baru di myaccount.google.com/apppasswords untuk SMTP_PASS (atau pakai tombol Lanjutkan dengan Google).'
+    );
+  }
+  throw new Error(`Gagal mengirim email OTP: ${lastErrorMsg.slice(0, 160)}`);
 }
 
 function publicAccount(acc: StoredAccount): SessionUser {
@@ -3113,7 +3214,7 @@ export function createApp() {
       return;
     }
 
-    // Brand-new Google registrations MUST be @gmail.com AND complete 6-digit OTP verification first (anti-bot guard)
+    // Brand-new Google registrations MUST be @gmail.com (verified directly via Google OAuth & Firebase ID Token — no redundant SMTP dependency)
     if (!existingAccount) {
       if (!isStrictGmailEmail(normalizedEmail)) {
         res.status(400).json({
@@ -3122,50 +3223,26 @@ export function createApp() {
         });
         return;
       }
-      if (!otpCode || !otpToken) {
-        const challenge = await issueOtpChallenge(req, normalizedEmail, 'google-register', fbUser.name, true);
-        if (!challenge.ok) {
-          res.status(challenge.status).json({
+      // If client explicitly submits an OTP code alongside Google login, still verify it cleanly; otherwise proceed directly with verified Google OAuth
+      if (otpCode && otpToken) {
+        const otpCheck = verifyOtpChallenge({
+          req,
+          email: normalizedEmail,
+          code: otpCode,
+          otpToken,
+          expectedPurpose: 'google-register',
+        });
+        if (!otpCheck.ok) {
+          res.status(otpCheck.status).json({
             ok: false,
             requiresOtp: true,
-            code: challenge.code || 'OTP_REQUIRED',
+            code: 'OTP_INVALID',
             email: normalizedEmail,
             name: fbUser.name,
-            error: challenge.error,
+            error: otpCheck.error,
           });
           return;
         }
-        res.status(202).json({
-          ok: false,
-          requiresOtp: true,
-          code: 'OTP_REQUIRED',
-          email: normalizedEmail,
-          name: fbUser.name,
-          otpToken: challenge.otpToken,
-          cooldownSeconds: challenge.cooldownSeconds,
-          expiresInSeconds: challenge.expiresInSeconds,
-          message: challenge.message,
-        });
-        return;
-      }
-
-      const otpCheck = verifyOtpChallenge({
-        req,
-        email: normalizedEmail,
-        code: otpCode,
-        otpToken,
-        expectedPurpose: 'google-register',
-      });
-      if (!otpCheck.ok) {
-        res.status(otpCheck.status).json({
-          ok: false,
-          requiresOtp: true,
-          code: 'OTP_INVALID',
-          email: normalizedEmail,
-          name: fbUser.name,
-          error: otpCheck.error,
-        });
-        return;
       }
     }
 

@@ -1708,7 +1708,7 @@ export function AuthGate({
                         <div className="flex items-center gap-3 py-1">
                           <span className="h-[2px] flex-1 bg-[#0A0A0A]" />
                           <span className="font-mono text-[10px] font-bold text-[#0A0A0A] px-2 bg-[#ECEAE3] border border-[#0A0A0A]">
-                            ATAU (WAJIB OTP)
+                            ATAU LEWAT GOOGLE
                           </span>
                           <span className="h-[2px] flex-1 bg-[#0A0A0A]" />
                         </div>

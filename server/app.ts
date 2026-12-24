@@ -1361,23 +1361,25 @@ function cleanEnvSecret(raw?: string): string {
     .trim();
 }
 
-function getBrevoConfig(): {
+function getMailjetConfig(): {
   apiKey: string;
+  secretKey: string;
   senderEmail: string;
   senderName: string;
 } | null {
-  const apiKey = cleanEnvSecret(process.env.BREVO_API_KEY);
-  if (!apiKey) return null;
+  const apiKey = cleanEnvSecret(process.env.MAILJET_API_KEY);
+  const secretKey = cleanEnvSecret(process.env.MAILJET_SECRET_KEY);
+  if (!apiKey || !secretKey) return null;
   const senderEmail =
-    cleanEnvSecret(process.env.BREVO_SENDER_EMAIL || process.env.ADMIN_EMAIL) ||
+    cleanEnvSecret(process.env.MAILJET_SENDER_EMAIL || process.env.ADMIN_EMAIL) ||
     'wahyuramadhandev@gmail.com';
-  const senderName = cleanEnvSecret(process.env.BREVO_SENDER_NAME) || 'GalaxyHub Tools';
-  return { apiKey, senderEmail, senderName };
+  const senderName = cleanEnvSecret(process.env.MAILJET_SENDER_NAME) || 'GalaxyHub Tools';
+  return { apiKey, secretKey, senderEmail, senderName };
 }
 
-// Email provider check (Brevo Transactional Email API)
-function getEmailProvider(): 'brevo' | 'none' {
-  return getBrevoConfig() ? 'brevo' : 'none';
+// Email provider check (Mailjet Send API v3.1)
+function getEmailProvider(): 'mailjet' | 'none' {
+  return getMailjetConfig() ? 'mailjet' : 'none';
 }
 
 function isValidEmail(email: string): boolean {
@@ -1787,7 +1789,7 @@ function isSafeCookieMutation(req: Request): boolean {
   }
 }
 
-// Send real HTML OTP email strictly to the user's inbox via SMTP (Gmail App Password / Custom SMTP)
+// Send real HTML OTP email strictly to the user's inbox via Mailjet Send API v3.1
 async function sendVerificationEmail(
   toEmail: string,
   code: string,
@@ -1822,57 +1824,91 @@ async function sendVerificationEmail(
     </div>
   `;
 
-  const brevo = getBrevoConfig();
-  if (!brevo) {
+  const mailjet = getMailjetConfig();
+  if (!mailjet) {
     throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
   }
 
+  const basicAuth = Buffer.from(`${mailjet.apiKey}:${mailjet.secretKey}`).toString('base64');
+
   try {
-    const brevoResp = await fetch('https://api.brevo.com/v3/smtp/email', {
+    const mailjetResp = await fetch('https://api.mailjet.com/v3.1/send', {
       method: 'POST',
       headers: {
-        'api-key': brevo.apiKey,
+        Authorization: `Basic ${basicAuth}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        sender: { name: brevo.senderName, email: brevo.senderEmail },
-        to: [{ email: toEmail, name: safeName }],
-        subject,
-        textContent: textBody,
-        htmlContent: htmlBody,
+        Messages: [
+          {
+            From: { Email: mailjet.senderEmail, Name: mailjet.senderName },
+            To: [{ Email: toEmail, Name: safeName }],
+            Subject: subject,
+            TextPart: textBody,
+            HTMLPart: htmlBody,
+          },
+        ],
       }),
       signal: AbortSignal.timeout(12000),
     });
 
-    if (brevoResp.ok) return;
-
-    const errJson = (await brevoResp.json().catch(() => ({}))) as {
-      message?: string;
-      code?: string;
+    const resJson = (await mailjetResp.json().catch(() => ({}))) as {
+      ErrorMessage?: string;
+      ErrorCode?: string;
+      Messages?: Array<{
+        Status?: string;
+        Errors?: Array<{
+          ErrorMessage?: string;
+          ErrorCode?: string;
+          ErrorRelatedTo?: string[];
+        }>;
+      }>;
     };
-    const rawMsg = String(errJson.message || errJson.code || `HTTP ${brevoResp.status}`);
 
-    if (brevoResp.status === 401 || /unauthorized|key/i.test(rawMsg)) {
+    const msgResult = resJson.Messages?.[0];
+    const msgError = msgResult?.Errors?.[0];
+
+    if (mailjetResp.ok && msgResult?.Status !== 'error' && !msgError) {
+      return;
+    }
+
+    const rawMsg = String(
+      msgError?.ErrorMessage ||
+        resJson.ErrorMessage ||
+        msgError?.ErrorCode ||
+        resJson.ErrorCode ||
+        `HTTP ${mailjetResp.status}`
+    );
+
+    if (mailjetResp.status === 401 || mailjetResp.status === 403 || /unauthorized|api key|credential/i.test(rawMsg)) {
       throw new Error(
-        'BREVO_API_KEY tidak valid atau kedaluwarsa. Periksa ulang API Key dari dasbor brevo.com di Vercel lalu Redeploy.'
+        'MAILJET_API_KEY atau MAILJET_SECRET_KEY tidak valid atau kedaluwarsa. Periksa ulang kedua key dari dasbor mailjet.com di Vercel lalu Redeploy.'
       );
     }
-    if (/sender|valid sender|not verified/i.test(rawMsg)) {
+    if (
+      /sender|not verified|not active|not allowed|valid sender/i.test(rawMsg) ||
+      (Array.isArray(msgError?.ErrorRelatedTo) && msgError.ErrorRelatedTo.includes('From'))
+    ) {
       throw new Error(
-        `Email pengirim (${brevo.senderEmail}) belum diverifikasi di Brevo. Verifikasi email tersebut di brevo.com -> Senders, Domains & Dedicated IPs.`
+        `Email pengirim (${mailjet.senderEmail}) belum diverifikasi di Mailjet. Verifikasi email tersebut di mailjet.com -> Account Settings -> Sender addresses & domains.`
       );
     }
-    throw new Error(`Gagal mengirim email OTP via Brevo: ${rawMsg.slice(0, 150)}`);
+    throw new Error(`Gagal mengirim email OTP via Mailjet: ${rawMsg.slice(0, 150)}`);
   } catch (err) {
-    if (err instanceof Error && err.message.includes('Brevo')) {
+    if (err instanceof Error && err.message.includes('Mailjet')) {
       throw err;
     }
-    if (err instanceof Error && (err.message.includes('BREVO_API_KEY') || err.message.includes('Email pengirim'))) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('MAILJET_API_KEY') ||
+        err.message.includes('MAILJET_SECRET_KEY') ||
+        err.message.includes('Email pengirim'))
+    ) {
       throw err;
     }
-    const msg = err instanceof Error ? err.message : 'Brevo connection error';
-    throw new Error(`Gagal terhubung ke layanan email Brevo: ${msg.slice(0, 140)}`);
+    const msg = err instanceof Error ? err.message : 'Mailjet connection error';
+    throw new Error(`Gagal terhubung ke layanan email Mailjet: ${msg.slice(0, 140)}`);
   }
 }
 
@@ -2373,7 +2409,7 @@ export function createApp() {
         status: 503,
         code: 'EMAIL_NOT_CONFIGURED',
         error:
-          'Server email OTP belum dikonfigurasi. Isi BREVO_API_KEY dari brevo.com di Environment Variables Vercel agar kode OTP dikirim ke email.',
+          'Server email OTP belum dikonfigurasi. Isi MAILJET_API_KEY dan MAILJET_SECRET_KEY dari mailjet.com di Environment Variables Vercel agar kode OTP dikirim ke email.',
       };
     }
 

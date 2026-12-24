@@ -39,7 +39,7 @@ Seluruh penyimpanan permanen memakai **1 penyedia database tunggal: Cloudflare D
 | **151 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser beserta contoh kode **cURL, JS, Python, dan PHP**. |
 | **1 Jalur API Key Server (`NEXA_API_KEY`)** | Cukup 1 API Key milik Admin dari `/home` untuk seluruh `20` endpoint ber-key. User memakai API Key GalaxyHub (`glx_...`) pribadi dengan tombol **Salin Key** & **Ganti Key**. |
 | **Auto-Login & Sinkron Limit Real-Time (`/home`)** | Username, Password, dan Cookie `PHPSESSID` cukup diisi **langsung dari Panel Admin** (tidak perlu repot masuk `.env` Vercel), otomatis terenkripsi **AES-256-GCM** dan disimpan permanen di Cloudflare D1. |
-| **Pendaftaran Ketat & OTP Email Wajib** | Pendaftaran akun baru lewat **Email maupun Google** wajib menggunakan akun **`@gmail.com` asli** (tanpa alias `+` / format palsu) dan wajib memasukkan **kode OTP 6 digit dari email** (dikirim gratis via Gmail SMTP). Setelah verifikasi OTP, popup **Gabung Saluran WhatsApp** tetap mengingat status saat user kembali dari aplikasi WA di HP. |
+| **Pendaftaran Ketat & OTP Email Wajib** | Pendaftaran akun baru lewat **Email** wajib menggunakan akun **`@gmail.com` asli** (tanpa alias `+` / format palsu) dan wajib memasukkan **kode OTP 6 digit dari email** (dikirim via Mailjet API). Setelah verifikasi OTP, popup **Gabung Saluran WhatsApp** tetap mengingat status saat user kembali dari aplikasi WA di HP. |
 | **Saldo Awal `0` & Limit Atomik Anti-Kedip** | User baru terdaftar selalu mulai dengan **saldo `0` limit**. Pemotongan kuota, TopUp, dan edit limit Admin memakai mekanisme atomik **CAS + versi monotonik** di Cloudflare D1 agar angka sisa limit tidak berkedip atau berubah sendiri. |
 | **Status Online Gabungan Akurat (User + Admin)** | Menghitung total akun terverifikasi **User + Admin = 1 total** langsung dari database (contoh: 1 user + 1 admin = `2 Online`). Status tetap Online walau user menutup browser, dan berkurang hanya saat akun dihapus permanen. |
 | **Cek Update Micro-Diff & Salin Update** | Khusus Admin. Fingerprint **SHA-256** tanpa cache untuk mendeteksi perubahan sekecil apa pun (endpoint baru, perubahan parameter/field, dan endpoint dihapus). |
@@ -50,7 +50,7 @@ Seluruh penyimpanan permanen memakai **1 penyedia database tunggal: Cloudflare D
 
 ## Panduan Lengkap Environment Variables (15 Variabel Inti)
 
-Kamu **hanya perlu mengisi 15 variabel penting ini saja** di Vercel (tidak perlu mengisi `SQL_*`, `PORT`, `NEXA_HOME_*`, `SMTP_HOST`, `SMTP_PORT`, atau `SMTP_FROM` karena sudah ditangani otomatis atau diatur lewat Panel Admin).
+Kamu **hanya perlu mengisi 15 variabel penting ini saja** di Vercel (tidak perlu mengisi `SQL_*`, `PORT`, atau `NEXA_HOME_*` karena sudah ditangani otomatis atau diatur lewat Panel Admin).
 
 > **Peringatan Keamanan:** JANGAN PERNAH menaruh API key, password, token, atau secret asli di file `.env.example` maupun repository GitHub!
 >
@@ -72,8 +72,8 @@ Kamu **hanya perlu mengisi 15 variabel penting ini saja** di Vercel (tidak perlu
 | 5 | `CLOUDFLARE_ACCOUNT_ID` | **[dash.cloudflare.com](https://dash.cloudflare.com)** → Workers & Pages → D1 |
 | 6 | `CLOUDFLARE_D1_DATABASE_ID` | **[dash.cloudflare.com](https://dash.cloudflare.com)** → Workers & Pages → D1 |
 | 7 | `CLOUDFLARE_API_TOKEN` | **[dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)** |
-| 8 | `SMTP_USER` | Email Gmail pengirim (`@gmail.com`) |
-| 9 | `SMTP_PASS` | **[myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)** |
+| 8 | `MAILJET_API_KEY` | **[mailjet.com](https://www.mailjet.com)** → Account Settings → API Key Management |
+| 9 | `MAILJET_SECRET_KEY` | **[mailjet.com](https://www.mailjet.com)** → Account Settings → API Key Management |
 | 10 | `FIREBASE_API_KEY` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
 | 11 | `FIREBASE_AUTH_DOMAIN` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
 | 12 | `FIREBASE_PROJECT_ID` | **[console.firebase.google.com](https://console.firebase.google.com)** → Project settings |
@@ -153,20 +153,17 @@ Tanpa 3 variabel Cloudflare D1 ini, data (akun user, saldo limit, TopUp, Live Ch
 
 ---
 
-### 5. Kirim Kode OTP 6 Digit ke Email (`SMTP_USER`, `SMTP_PASS` — Wajib!)
+### 5. Kirim Kode OTP 6 Digit ke Email (`MAILJET_API_KEY`, `MAILJET_SECRET_KEY` — Wajib!)
 
-Semua pendaftaran akun baru (baik lewat **Email** maupun **Google**) wajib memverifikasi **kode OTP 6 digit dari email** menggunakan Gmail SMTP gratis (tanpa perlu beli domain).
+Pendaftaran akun baru lewat Email dan Reset Password menggunakan **kode OTP 6 digit** yang dikirim melalui **Mailjet Send API v3.1** (`https://api.mailjet.com/v3.1/send`).
 
-- **Link 1 (Verifikasi 2 Langkah):** **[https://myaccount.google.com/security](https://myaccount.google.com/security)**
-- **Link 2 (Buat App Password):** **[https://myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)**
+- **Link:** **[https://www.mailjet.com](https://www.mailjet.com)**
 - **Langkah-langkah:**
-  1. Buka **[https://myaccount.google.com/security](https://myaccount.google.com/security)**, pastikan **Verifikasi 2 Langkah (*2-Step Verification*)** sudah **AKTIF**.
-  2. Buka **[https://myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)**.
-  3. Ketik nama aplikasi bebas (misal: `GalaxyHub OTP`) → klik **Buat / Create**.
-  4. Salin **16 huruf App Password** yang muncul (spasi otomatis dibersihkan oleh server) → tempel ke **`SMTP_PASS`**.
-  5. Isi **`SMTP_USER`** dengan alamat Gmail pengirim tersebut (harus berakhiran `@gmail.com`).
-
-> **Tidak perlu mengisi `SMTP_HOST`, `SMTP_PORT`, atau `SMTP_FROM`:** Server otomatis memakai `smtp.gmail.com`, port `465` (SSL), dan pengirim `GalaxyHub <SMTP_USER>`.
+  1. Daftar atau login di **[https://www.mailjet.com](https://www.mailjet.com)**.
+  2. Buka **Account Settings → REST API → API Key Management**.
+  3. Salin **API Key** → tempel ke **`MAILJET_API_KEY`** di Vercel.
+  4. Salin **Secret Key** → tempel ke **`MAILJET_SECRET_KEY`** di Vercel.
+  5. Verifikasi alamat email pengirim di **Account Settings → Sender addresses & domains** (default memakai `ADMIN_EMAIL`; isi **`MAILJET_SENDER_EMAIL`** jika memakai email pengirim lain).
 
 ---
 
@@ -228,7 +225,7 @@ Semua pendaftaran akun baru (baik lewat **Email** maupun **Google**) wajib memve
 ### Autentikasi & Akun
 | Method & Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
-| `GET /api/auth/status` | Publik | Cek status aktif `emailProvider` (`smtp`), `firebaseEnabled`, `globalKeyReady`, `databaseConnected`, dan `databaseProvider` (`cloudflare-d1`) |
+| `GET /api/auth/status` | Publik | Cek status aktif `emailProvider` (`mailjet`), `firebaseEnabled`, `globalKeyReady`, `databaseConnected`, dan `databaseProvider` (`cloudflare-d1`) |
 | `POST /api/auth/send-otp` | Publik | Kirim kode OTP 6 digit ke email `@gmail.com` asli (daftar Email, daftar Google, maupun reset password) |
 | `POST /api/auth/verify-otp` | Publik | Verifikasi OTP 6 digit, simpan akun baru dengan saldo awal `0` limit, & hash password `scrypt` |
 | `POST /api/auth/register` | Publik | Daftar akun baru `@gmail.com` (wajib verifikasi OTP email) |
@@ -307,13 +304,13 @@ npm start
    - `SESSION_SECRET`
    - `ADMIN_EMAIL`, `ADMIN_PASSWORD`
    - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_API_TOKEN`
-   - `SMTP_USER`, `SMTP_PASS`
+   - `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`
    - `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`
 4. Klik **Save**, lalu **Redeploy** deployment terbaru agar semua variabel terbaca.
 5. Pastikan domain Vercel Anda sudah didaftarkan di **Firebase Console → Authentication → Settings → Authorized domains** dan **Google** aktif di **Sign-in method**.
 6. Buka `https://<domain-vercel-kamu>/api/auth/status` dan pastikan muncul:
    - `"databaseConnected": true` & `"databaseProvider": "cloudflare-d1"`
-   - `"emailProviderConfigured": true` & `"emailProvider": "smtp"`
+   - `"emailProviderConfigured": true` & `"emailProvider": "mailjet"`
    - `"firebaseEnabled": true`, `"adminPasswordConfigured": true`, & `"globalKeyReady": true`
 7. Login sebagai Admin menggunakan `ADMIN_EMAIL` & `ADMIN_PASSWORD`, lalu isi Username/Password/Cookie `api.nexadev.my.id/home` langsung di **Panel Admin**.
 

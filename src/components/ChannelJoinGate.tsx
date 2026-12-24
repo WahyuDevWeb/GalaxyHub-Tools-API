@@ -118,10 +118,10 @@ export function ChannelJoinGate({
                 WAJIB
               </span>
             </div>
-            <div className="flex-1 flex items-center justify-center">
+            <div className="flex-1 flex items-center">
               <h2
                 id="channel-gate-title"
-                className="font-display text-[22px] sm:text-2xl text-[#FAF8F3] leading-tight tracking-tight text-center drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                className="font-display text-2xl text-[#FAF8F3] leading-none tracking-tight pr-16"
               >
                 Gabung Saluran WA
               </h2>

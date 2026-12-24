@@ -39,7 +39,7 @@ Seluruh penyimpanan permanen memakai **1 penyedia database tunggal: Cloudflare D
 | **151 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser beserta contoh kode **cURL, JS, Python, dan PHP**. |
 | **1 Jalur API Key Server (`NEXA_API_KEY`)** | Cukup 1 API Key milik Admin dari `/home` untuk seluruh `20` endpoint ber-key. User memakai API Key GalaxyHub (`glx_...`) pribadi dengan tombol **Salin Key** & **Ganti Key**. |
 | **Auto-Login & Sinkron Limit Real-Time (`/home`)** | Username, Password, dan Cookie `PHPSESSID` cukup diisi **langsung dari Panel Admin** (tidak perlu repot masuk `.env` Vercel), otomatis terenkripsi **AES-256-GCM** dan disimpan permanen di Cloudflare D1. |
-| **Pendaftaran Ketat & OTP Email Wajib** | Pendaftaran akun baru lewat **Email** wajib menggunakan akun **`@gmail.com` asli** (tanpa alias `+` / format palsu) dan wajib memasukkan **kode OTP 6 digit dari email** (dikirim via Mailjet API). Setelah verifikasi OTP, popup **Gabung Saluran WhatsApp** tetap mengingat status saat user kembali dari aplikasi WA di HP. |
+| **Pendaftaran Ketat & OTP Email Wajib** | Pendaftaran akun baru lewat **Email maupun Google** wajib menggunakan akun **`@gmail.com` asli** (tanpa alias `+` / format palsu) dan wajib memasukkan **kode OTP 6 digit dari email** (dikirim via Mailjet API). Setelah verifikasi OTP, popup **Gabung Saluran WhatsApp** tetap mengingat status saat user kembali dari aplikasi WA di HP. |
 | **Saldo Awal `0` & Limit Atomik Anti-Kedip** | User baru terdaftar selalu mulai dengan **saldo `0` limit**. Pemotongan kuota, TopUp, dan edit limit Admin memakai mekanisme atomik **CAS + versi monotonik** di Cloudflare D1 agar angka sisa limit tidak berkedip atau berubah sendiri. |
 | **Status Online Gabungan Akurat (User + Admin)** | Menghitung total akun terverifikasi **User + Admin = 1 total** langsung dari database (contoh: 1 user + 1 admin = `2 Online`). Status tetap Online walau user menutup browser, dan berkurang hanya saat akun dihapus permanen. |
 | **Cek Update Micro-Diff & Salin Update** | Khusus Admin. Fingerprint **SHA-256** tanpa cache untuk mendeteksi perubahan sekecil apa pun (endpoint baru, perubahan parameter/field, dan endpoint dihapus). |
@@ -155,7 +155,7 @@ Tanpa 3 variabel Cloudflare D1 ini, data (akun user, saldo limit, TopUp, Live Ch
 
 ### 5. Kirim Kode OTP 6 Digit ke Email (`MAILJET_API_KEY`, `MAILJET_SECRET_KEY` — Wajib!)
 
-Pendaftaran akun baru lewat Email dan Reset Password menggunakan **kode OTP 6 digit** yang dikirim melalui **Mailjet Send API v3.1** (`https://api.mailjet.com/v3.1/send`).
+Pendaftaran akun baru (baik lewat **Email** maupun **Google**) dan Reset Password wajib memverifikasi **kode OTP 6 digit** yang dikirim melalui **Mailjet Send API v3.1** (`https://api.mailjet.com/v3.1/send`).
 
 - **Link:** **[https://www.mailjet.com](https://www.mailjet.com)**
 - **Langkah-langkah:**

@@ -3174,8 +3174,8 @@ export function createApp() {
       return;
     }
 
-    // Brand-new Google registrations MUST be @gmail.com (verified directly via Google OAuth & Firebase ID Token — no redundant SMTP dependency)
-    if (!existingAccount) {
+    // Brand-new (or unverified) Google registrations MUST be @gmail.com AND MUST complete 6-digit email OTP verification (no direct bypass)
+    if (!existingAccount || !existingAccount.emailVerified) {
       if (!isStrictGmailEmail(normalizedEmail)) {
         res.status(400).json({
           code: 'GMAIL_ONLY',
@@ -3183,30 +3183,61 @@ export function createApp() {
         });
         return;
       }
-      // If client explicitly submits an OTP code alongside Google login, still verify it cleanly; otherwise proceed directly with verified Google OAuth
-      if (otpCode && otpToken) {
-        const otpCheck = verifyOtpChallenge({
+      if (!otpCode || !otpToken) {
+        const challenge = await issueOtpChallenge(
           req,
-          email: normalizedEmail,
-          code: otpCode,
-          otpToken,
-          expectedPurpose: 'google-register',
-        });
-        if (!otpCheck.ok) {
-          res.status(otpCheck.status).json({
+          normalizedEmail,
+          'google-register',
+          fbUser.name,
+          true
+        );
+        if (!challenge.ok) {
+          res.status(challenge.status).json({
             ok: false,
             requiresOtp: true,
-            code: 'OTP_INVALID',
             email: normalizedEmail,
             name: fbUser.name,
-            error: otpCheck.error,
+            code: challenge.code,
+            error: challenge.error,
           });
           return;
         }
+        res.status(200).json({
+          ok: false,
+          requiresOtp: true,
+          code: 'OTP_REQUIRED',
+          email: normalizedEmail,
+          name: fbUser.name,
+          otpToken: challenge.otpToken,
+          cooldownSeconds: challenge.cooldownSeconds,
+          expiresInSeconds: challenge.expiresInSeconds,
+          message: challenge.message,
+        });
+        return;
+      }
+
+      const otpCheck = verifyOtpChallenge({
+        req,
+        email: normalizedEmail,
+        code: otpCode,
+        otpToken,
+        expectedPurpose: 'google-register',
+      });
+      if (!otpCheck.ok) {
+        res.status(otpCheck.status).json({
+          ok: false,
+          requiresOtp: true,
+          code: 'OTP_INVALID',
+          email: normalizedEmail,
+          name: fbUser.name,
+          error: otpCheck.error,
+        });
+        return;
       }
     }
 
     const account = existingAccount || getOrCreateAccount(normalizedEmail, fbUser.name, 'google', true);
+    account.emailVerified = true;
     try {
       if (isSqlConfigured()) {
         await upsertDbUser({

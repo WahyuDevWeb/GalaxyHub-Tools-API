@@ -2,7 +2,6 @@ import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import nodemailer from 'nodemailer';
 import {
   NEXA_API_BASE,
   NEXA_DASHBOARD_URL,
@@ -1362,38 +1361,23 @@ function cleanEnvSecret(raw?: string): string {
     .trim();
 }
 
-function getSmtpConfig(): {
-  host: string;
-  port: number;
-  secure: boolean;
-  user: string;
-  pass: string;
-  from: string;
+function getBrevoConfig(): {
+  apiKey: string;
+  senderEmail: string;
+  senderName: string;
 } | null {
-  const user = cleanEnvSecret(process.env.SMTP_USER || process.env.GMAIL_USER);
-  const pass = cleanEnvSecret(process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD).replace(/\s+/g, '');
-  if (!user || !pass) return null;
-  const isGmail = user.toLowerCase().endsWith('@gmail.com') || Boolean(process.env.GMAIL_USER);
-  const host = cleanEnvSecret(process.env.SMTP_HOST || (isGmail ? 'smtp.gmail.com' : ''));
-  if (!host) return null;
-  const port = Number(cleanEnvSecret(process.env.SMTP_PORT) || 465) || 465;
-  const secureRaw = cleanEnvSecret(process.env.SMTP_SECURE);
-  const secure = secureRaw ? secureRaw === 'true' : port === 465;
-  const from = cleanEnvSecret(process.env.SMTP_FROM) || `GalaxyHub <${user}>`;
-  return { host, port, secure, user, pass, from };
+  const apiKey = cleanEnvSecret(process.env.BREVO_API_KEY);
+  if (!apiKey) return null;
+  const senderEmail =
+    cleanEnvSecret(process.env.BREVO_SENDER_EMAIL || process.env.ADMIN_EMAIL) ||
+    'wahyuramadhandev@gmail.com';
+  const senderName = cleanEnvSecret(process.env.BREVO_SENDER_NAME) || 'GalaxyHub Tools';
+  return { apiKey, senderEmail, senderName };
 }
 
-function getResendApiKey(): string {
-  return cleanEnvSecret(process.env.RESEND_API_KEY);
-}
-
-function getBrevoApiKey(): string {
-  return cleanEnvSecret(process.env.BREVO_API_KEY);
-}
-
-// Email provider check (SMTP / Resend API / Brevo API)
-function getEmailProvider(): 'smtp' | 'none' {
-  return getSmtpConfig() || getResendApiKey() || getBrevoApiKey() ? 'smtp' : 'none';
+// Email provider check (Brevo Transactional Email API)
+function getEmailProvider(): 'brevo' | 'none' {
+  return getBrevoConfig() ? 'brevo' : 'none';
 }
 
 function isValidEmail(email: string): boolean {
@@ -1838,118 +1822,58 @@ async function sendVerificationEmail(
     </div>
   `;
 
-  const smtp = getSmtpConfig();
-  const resendKey = getResendApiKey();
-  const brevoKey = getBrevoApiKey();
-
-  if (!smtp && !resendKey && !brevoKey) {
+  const brevo = getBrevoConfig();
+  if (!brevo) {
     throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
   }
 
-  let lastErrorMsg = '';
+  try {
+    const brevoResp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevo.apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: brevo.senderName, email: brevo.senderEmail },
+        to: [{ email: toEmail, name: safeName }],
+        subject,
+        textContent: textBody,
+        htmlContent: htmlBody,
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
 
-  // 1. Primary: SMTP (with automatic port 587 STARTTLS retry if port 465 fails on network/TLS)
-  if (smtp) {
-    const attempts: Array<{ port: number; secure: boolean; requireTLS?: boolean }> = [
-      { port: smtp.port, secure: smtp.secure },
-    ];
-    if (smtp.port === 465) {
-      attempts.push({ port: 587, secure: false, requireTLS: true });
-    }
-    for (const attempt of attempts) {
-      try {
-        const transporter = nodemailer.createTransport({
-          host: smtp.host,
-          port: attempt.port,
-          secure: attempt.secure,
-          ...(attempt.requireTLS ? { requireTLS: true } : {}),
-          auth: {
-            user: smtp.user,
-            pass: smtp.pass,
-          },
-          connectionTimeout: 10000,
-          greetingTimeout: 10000,
-          socketTimeout: 15000,
-        });
-        await transporter.sendMail({
-          from: smtp.from,
-          to: toEmail,
-          subject,
-          text: textBody,
-          html: htmlBody,
-        });
-        return;
-      } catch (smtpErr) {
-        const rawMsg = smtpErr instanceof Error ? smtpErr.message : 'SMTP error';
-        lastErrorMsg = rawMsg;
-        // Stop retrying ports if credentials themselves are rejected
-        if (/535|5\.7\.8|BadCredentials|Invalid login|Username and Password not accepted/i.test(rawMsg)) {
-          break;
-        }
-      }
-    }
-  }
+    if (brevoResp.ok) return;
 
-  // 2. HTTP Email API Fallback: Resend (immune to Vercel datacenter IP blocks)
-  if (resendKey) {
-    try {
-      const fromHeader = cleanEnvSecret(process.env.RESEND_FROM || process.env.SMTP_FROM) || 'GalaxyHub <onboarding@resend.dev>';
-      const resResp = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromHeader,
-          to: [toEmail],
-          subject,
-          text: textBody,
-          html: htmlBody,
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (resResp.ok) return;
-      const errJson = await resResp.json().catch(() => ({} as Record<string, unknown>));
-      lastErrorMsg = `Resend HTTP ${resResp.status}: ${String(errJson.message || 'Gagal')}`;
-    } catch (resErr) {
-      lastErrorMsg = resErr instanceof Error ? resErr.message : 'Resend API timeout';
-    }
-  }
+    const errJson = (await brevoResp.json().catch(() => ({}))) as {
+      message?: string;
+      code?: string;
+    };
+    const rawMsg = String(errJson.message || errJson.code || `HTTP ${brevoResp.status}`);
 
-  // 3. HTTP Email API Fallback: Brevo (immune to Vercel datacenter IP blocks)
-  if (brevoKey) {
-    try {
-      const senderEmail = cleanEnvSecret(process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || process.env.ADMIN_EMAIL) || 'noreply@galaxyhub.app';
-      const brevoResp = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': brevoKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          sender: { name: 'GalaxyHub Tools', email: senderEmail },
-          to: [{ email: toEmail, name: safeName }],
-          subject,
-          textContent: textBody,
-          htmlContent: htmlBody,
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (brevoResp.ok) return;
-      const errJson = await brevoResp.json().catch(() => ({} as Record<string, unknown>));
-      lastErrorMsg = `Brevo HTTP ${brevoResp.status}: ${String(errJson.message || 'Gagal')}`;
-    } catch (brErr) {
-      lastErrorMsg = brErr instanceof Error ? brErr.message : 'Brevo API timeout';
+    if (brevoResp.status === 401 || /unauthorized|key/i.test(rawMsg)) {
+      throw new Error(
+        'BREVO_API_KEY tidak valid atau kedaluwarsa. Periksa ulang API Key dari dasbor brevo.com di Vercel lalu Redeploy.'
+      );
     }
+    if (/sender|valid sender|not verified/i.test(rawMsg)) {
+      throw new Error(
+        `Email pengirim (${brevo.senderEmail}) belum diverifikasi di Brevo. Verifikasi email tersebut di brevo.com -> Senders, Domains & Dedicated IPs.`
+      );
+    }
+    throw new Error(`Gagal mengirim email OTP via Brevo: ${rawMsg.slice(0, 150)}`);
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Brevo')) {
+      throw err;
+    }
+    if (err instanceof Error && (err.message.includes('BREVO_API_KEY') || err.message.includes('Email pengirim'))) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : 'Brevo connection error';
+    throw new Error(`Gagal terhubung ke layanan email Brevo: ${msg.slice(0, 140)}`);
   }
-
-  if (/535|5\.7\.8|BadCredentials|Invalid login|Username and Password not accepted/i.test(lastErrorMsg)) {
-    throw new Error(
-      'Server email (Gmail SMTP) ditolak Google (535 BadCredentials) — App Password Gmail kedaluwarsa/dicabut atau diblokir dari IP Vercel. Buat ulang App Password baru di myaccount.google.com/apppasswords untuk SMTP_PASS (atau pakai tombol Lanjutkan dengan Google).'
-    );
-  }
-  throw new Error(`Gagal mengirim email OTP: ${lastErrorMsg.slice(0, 160)}`);
 }
 
 function publicAccount(acc: StoredAccount): SessionUser {
@@ -2449,7 +2373,7 @@ export function createApp() {
         status: 503,
         code: 'EMAIL_NOT_CONFIGURED',
         error:
-          'Server email OTP belum dikonfigurasi. Isi SMTP_USER & SMTP_PASS (Gmail App Password) di Environment Variables Vercel agar kode OTP dikirim ke email.',
+          'Server email OTP belum dikonfigurasi. Isi BREVO_API_KEY dari brevo.com di Environment Variables Vercel agar kode OTP dikirim ke email.',
       };
     }
 

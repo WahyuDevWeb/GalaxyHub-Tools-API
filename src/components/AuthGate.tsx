@@ -106,7 +106,7 @@ interface AuthGateProps {
 
 interface ServerStatus {
   emailProviderConfigured: boolean;
-  emailProvider: 'smtp' | 'none';
+  emailProvider: 'brevo' | 'none';
   totalEndpoints?: number;
   totalCategories?: number;
   adminEmail?: string;

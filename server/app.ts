@@ -2367,7 +2367,7 @@ export function createApp() {
         expiresInSeconds: number;
         cooldownSeconds: number;
       }
-    | { ok: false; status: number; error: string; code?: string }
+    | { ok: false; status: number; error: string; code?: string; cooldownSeconds?: number }
   > {
     const now = Date.now();
     const hourMs = 60 * 60 * 1000;
@@ -2391,7 +2391,12 @@ export function createApp() {
             message: `Kode verifikasi 6 digit telah dikirim ke ${normalizedEmail}. Cek inbox atau folder spam.`,
           };
         }
-        return { ok: false, status: 429, error: `Tunggu ${waitSec} detik sebelum mengirim ulang kode.` };
+        return {
+          ok: false,
+          status: 429,
+          cooldownSeconds: waitSec,
+          error: `Tunggu ${waitSec} detik sebelum mengirim ulang kode.`,
+        };
       }
       if (now - prev.windowStart < hourMs && prev.sendCountHour >= 6) {
         return {
@@ -2616,7 +2621,11 @@ export function createApp() {
         }
         const challenge = await issueOtpChallenge(req, fbUser.email.toLowerCase(), 'google-register', fbUser.name);
         if (!challenge.ok) {
-          res.status(challenge.status).json({ error: challenge.error, code: challenge.code });
+          res.status(challenge.status).json({
+            error: challenge.error,
+            code: challenge.code,
+            ...(challenge.cooldownSeconds ? { cooldownSeconds: challenge.cooldownSeconds } : {}),
+          });
           return;
         }
         res.json({
@@ -2681,7 +2690,11 @@ export function createApp() {
         typeof name === 'string' ? name : existingAcc?.name
       );
       if (!challenge.ok) {
-        res.status(challenge.status).json({ error: challenge.error, code: challenge.code });
+        res.status(challenge.status).json({
+          error: challenge.error,
+          code: challenge.code,
+          ...(challenge.cooldownSeconds ? { cooldownSeconds: challenge.cooldownSeconds } : {}),
+        });
         return;
       }
 
@@ -2703,6 +2716,10 @@ export function createApp() {
   // Step 2: Verify 6-digit OTP code, require password (>=6 chars), and persist account permanently
   app.post('/api/auth/verify-otp', async (req: Request, res: Response) => {
     try {
+      if (!isSafeCookieMutation(req)) {
+        res.status(403).json({ error: 'Permintaan lintas situs ditolak.' });
+        return;
+      }
       const { email, code, otpToken, name, password, website, purpose } = req.body || {};
       const expectedPurpose: 'register' | 'reset' = purpose === 'reset' ? 'reset' : 'register';
       if (typeof website === 'string' && website.trim().length > 0) {
@@ -2717,9 +2734,9 @@ export function createApp() {
         res.status(400).json({ error: 'Kode verifikasi harus berupa 6 digit angka.' });
         return;
       }
-      if (typeof password !== 'string' || password.length < 6) {
+      if (typeof password !== 'string' || password.length < 6 || password.length > 200) {
         res.status(400).json({
-          error: 'Password wajib diisi minimal 6 karakter agar Anda bisa login kembali tanpa minta kode lagi.',
+          error: 'Password wajib diisi 6 sampai 200 karakter agar Anda bisa login kembali tanpa minta kode lagi.',
         });
         return;
       }
@@ -2766,14 +2783,13 @@ export function createApp() {
         return;
       }
 
+      const cleanDisplayName =
+        typeof name === 'string' && name.trim()
+          ? name.trim().slice(0, 64)
+          : normalizedEmail.split('@')[0];
       const account =
         existingAcc ||
-        getOrCreateAccount(
-          normalizedEmail,
-          typeof name === 'string' && name.trim() ? name.trim() : normalizedEmail.split('@')[0],
-          'email-otp',
-          false
-        );
+        getOrCreateAccount(normalizedEmail, cleanDisplayName, 'email-otp', false);
 
       account.passwordHash = hashPassword(password);
       account.emailVerified = true;
@@ -3011,12 +3027,12 @@ export function createApp() {
 
   // Login with persisted verified email + password
   app.post('/api/auth/login', async (req: Request, res: Response) => {
-    const { email, password } = req.body || {};
+    const { email, password, requireAdmin: requireAdminLogin } = req.body || {};
     if (typeof email !== 'string' || !isValidEmail(email.trim())) {
       res.status(400).json({ error: 'Masukkan alamat email yang valid.' });
       return;
     }
-    if (typeof password !== 'string' || password.length < 6) {
+    if (typeof password !== 'string' || password.length < 6 || password.length > 200) {
       res.status(400).json({ error: 'Password minimal 6 karakter.' });
       return;
     }
@@ -3036,6 +3052,7 @@ export function createApp() {
     // Direct Admin/Owner login via ADMIN_PASSWORD env var OR one-time claimed scrypt hash (NEVER hardcoded!)
     if (isAdminEmail(normalizedEmail)) {
       const envAdminPass = (process.env.ADMIN_PASSWORD || '').trim();
+      const adminPasswordConfigured = envAdminPass.length >= 6 || Boolean(claimedAdminPasswordHash);
       let okAdmin = false;
       if (envAdminPass.length >= 6) {
         const a = Buffer.from(password);
@@ -3044,7 +3061,18 @@ export function createApp() {
       } else if (claimedAdminPasswordHash) {
         okAdmin = verifyPassword(password, claimedAdminPasswordHash);
       }
+      if (adminPasswordConfigured && !okAdmin) {
+        loginFailRate.set(loginKey, {
+          count: failRec && nowLogin - failRec.windowStart < loginWindowMs ? failRec.count + 1 : 1,
+          windowStart: failRec && nowLogin - failRec.windowStart < loginWindowMs ? failRec.windowStart : nowLogin,
+        });
+        res.status(401).json({
+          error: 'Password Admin salah. Periksa kembali password Anda.',
+        });
+        return;
+      }
       if (okAdmin) {
+        loginFailRate.delete(loginKey);
         const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true);
         adminAcc.role = 'admin';
         adminAcc.isAdmin = true;
@@ -3083,6 +3111,13 @@ export function createApp() {
         res.json({ ok: true, token, user: publicAccount(adminAcc) });
         return;
       }
+    }
+
+    if (requireAdminLogin === true) {
+      res.status(403).json({
+        error: 'Akses ditolak! Halaman ini khusus untuk Admin / Pemilik Website.',
+      });
+      return;
     }
 
     const account = await findExistingAccount(req, normalizedEmail);
@@ -3166,6 +3201,13 @@ export function createApp() {
     }
 
     const normalizedEmail = fbUser.email.toLowerCase();
+    const requireAdminLogin = req.body?.requireAdmin === true;
+    if (requireAdminLogin && !isAdminEmail(normalizedEmail)) {
+      res.status(403).json({
+        error: 'Akun Google ini bukan akun Admin / Pemilik Website. Gunakan email pemilik resmi.',
+      });
+      return;
+    }
     let existingAccount: StoredAccount | undefined;
     try {
       existingAccount = await findExistingAccount(req, normalizedEmail);
@@ -3198,6 +3240,7 @@ export function createApp() {
             email: normalizedEmail,
             name: fbUser.name,
             code: challenge.code,
+            ...(challenge.cooldownSeconds ? { cooldownSeconds: challenge.cooldownSeconds } : {}),
             error: challenge.error,
           });
           return;

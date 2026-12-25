@@ -465,6 +465,7 @@ export function AuthGate({
         body: JSON.stringify({
           email: email.trim(),
           password,
+          requireAdmin: screen === 'admin-login',
         }),
       });
       const data = await safeReadJson(resp);
@@ -546,7 +547,11 @@ export function AuthGate({
           'Content-Type': 'application/json',
           'X-Requested-With': 'GalaxyHub',
         },
-        body: JSON.stringify({ idToken, website: honeypot }),
+        body: JSON.stringify({
+          idToken,
+          website: honeypot,
+          requireAdmin: screen === 'admin-login',
+        }),
       });
       const data = await safeReadJson(resp);
       if (!data) {
@@ -694,6 +699,7 @@ export function AuthGate({
           code,
           otpToken: activeGooglePending.otpToken,
           website: honeypot,
+          requireAdmin: Boolean(activeGooglePending.isAdminLogin),
         }),
       });
       const data = await safeReadJson(resp);
@@ -991,6 +997,7 @@ export function AuthGate({
                           }}
                           type="text"
                           inputMode="numeric"
+                          autoComplete={i === 0 ? 'one-time-code' : 'off'}
                           maxLength={6}
                           value={digit}
                           onChange={(e) => handleOtpChange(i, e.target.value)}
@@ -1612,12 +1619,12 @@ export function AuthGate({
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="nama@email.com"
+                        placeholder={screen === 'register' ? 'nama@gmail.com' : 'nama@email.com'}
                         className="manga-input w-full px-3.5 py-2.5 text-sm font-medium"
                       />
                       {screen === 'register' && (
                         <p className="text-[11px] text-[#52504A] leading-snug">
-                          Kode OTP 6 digit akan dikirim langsung ke kotak masuk email Anda.
+                          Wajib akun <strong className="text-[#0A0A0A]">@gmail.com</strong> asli — kode OTP 6 digit akan dikirim ke kotak masuk Anda.
                         </p>
                       )}
                     </div>
@@ -1665,6 +1672,7 @@ export function AuthGate({
                             }}
                             type="text"
                             inputMode="numeric"
+                            autoComplete={i === 0 ? 'one-time-code' : 'off'}
                             maxLength={6}
                             value={digit}
                             onChange={(e) => handleOtpChange(i, e.target.value)}

@@ -1361,25 +1361,30 @@ function cleanEnvSecret(raw?: string): string {
     .trim();
 }
 
-function getMailjetConfig(): {
+function getResendConfig(): {
   apiKey: string;
-  secretKey: string;
-  senderEmail: string;
-  senderName: string;
+  fromAddress: string;
 } | null {
-  const apiKey = cleanEnvSecret(process.env.MAILJET_API_KEY);
-  const secretKey = cleanEnvSecret(process.env.MAILJET_SECRET_KEY);
-  if (!apiKey || !secretKey) return null;
-  const senderEmail =
-    cleanEnvSecret(process.env.MAILJET_SENDER_EMAIL || process.env.ADMIN_EMAIL) ||
-    'wahyuramadhandev@gmail.com';
-  const senderName = cleanEnvSecret(process.env.MAILJET_SENDER_NAME) || 'GalaxyHub Tools';
-  return { apiKey, secretKey, senderEmail, senderName };
+  const apiKey = cleanEnvSecret(process.env.RESEND_API_KEY);
+  if (!apiKey) return null;
+  const rawFrom = cleanEnvSecret(process.env.RESEND_FROM_EMAIL);
+  const senderName = (cleanEnvSecret(process.env.RESEND_SENDER_NAME) || 'GalaxyHub Tools')
+    .replace(/[\r\n<>"]/g, '')
+    .trim();
+  const cleanFrom = rawFrom.replace(/[\r\n]/g, '').trim();
+  let fromAddress: string;
+  if (cleanFrom && cleanFrom.includes('<') && cleanFrom.includes('>')) {
+    fromAddress = cleanFrom;
+  } else {
+    const email = cleanFrom || 'onboarding@resend.dev';
+    fromAddress = senderName ? `${senderName} <${email}>` : email;
+  }
+  return { apiKey, fromAddress };
 }
 
-// Email provider check (Mailjet Send API v3.1)
-function getEmailProvider(): 'mailjet' | 'none' {
-  return getMailjetConfig() ? 'mailjet' : 'none';
+// Email provider check (Resend Email API)
+function getEmailProvider(): 'resend' | 'none' {
+  return getResendConfig() ? 'resend' : 'none';
 }
 
 function isValidEmail(email: string): boolean {
@@ -1789,14 +1794,21 @@ function isSafeCookieMutation(req: Request): boolean {
   }
 }
 
-// Send real HTML OTP email strictly to the user's inbox via Mailjet Send API v3.1
+// Send real HTML OTP email strictly to the user's inbox via Resend API
 async function sendVerificationEmail(
   toEmail: string,
   code: string,
   name?: string,
   purpose: 'register' | 'reset' = 'register'
 ): Promise<void> {
-  const safeName = (name || 'Developer').replace(/[<>]/g, '').slice(0, 60);
+  const safeName = (name || 'Developer')
+    .replace(/[\r\n]/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .slice(0, 60);
   const titleText =
     purpose === 'reset' ? 'Reset Password Akun GalaxyHub' : 'Kode Verifikasi GalaxyHub Tools';
   const subject = `${code} — ${titleText}`;
@@ -1824,91 +1836,78 @@ async function sendVerificationEmail(
     </div>
   `;
 
-  const mailjet = getMailjetConfig();
-  if (!mailjet) {
+  const resend = getResendConfig();
+  if (!resend) {
     throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
   }
 
-  const basicAuth = Buffer.from(`${mailjet.apiKey}:${mailjet.secretKey}`).toString('base64');
-
   try {
-    const mailjetResp = await fetch('https://api.mailjet.com/v3.1/send', {
+    const resendResp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: `Basic ${basicAuth}`,
+        Authorization: `Bearer ${resend.apiKey}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        Messages: [
-          {
-            From: { Email: mailjet.senderEmail, Name: mailjet.senderName },
-            To: [{ Email: toEmail, Name: safeName }],
-            Subject: subject,
-            TextPart: textBody,
-            HTMLPart: htmlBody,
-          },
-        ],
+        from: resend.fromAddress,
+        to: [toEmail],
+        subject,
+        text: textBody,
+        html: htmlBody,
       }),
       signal: AbortSignal.timeout(12000),
     });
 
-    const resJson = (await mailjetResp.json().catch(() => ({}))) as {
-      ErrorMessage?: string;
-      ErrorCode?: string;
-      Messages?: Array<{
-        Status?: string;
-        Errors?: Array<{
-          ErrorMessage?: string;
-          ErrorCode?: string;
-          ErrorRelatedTo?: string[];
-        }>;
-      }>;
+    const resJson = (await resendResp.json().catch(() => ({}))) as {
+      id?: string;
+      name?: string;
+      message?: string;
+      statusCode?: number;
     };
 
-    const msgResult = resJson.Messages?.[0];
-    const msgError = msgResult?.Errors?.[0];
-
-    if (mailjetResp.ok && msgResult?.Status !== 'error' && !msgError) {
+    if (resendResp.ok && resJson.id) {
       return;
     }
 
-    const rawMsg = String(
-      msgError?.ErrorMessage ||
-        resJson.ErrorMessage ||
-        msgError?.ErrorCode ||
-        resJson.ErrorCode ||
-        `HTTP ${mailjetResp.status}`
-    );
+    const rawMsg = String(resJson.message || resJson.name || `HTTP ${resendResp.status}`);
 
-    if (mailjetResp.status === 401 || mailjetResp.status === 403 || /unauthorized|api key|credential/i.test(rawMsg)) {
+    if (
+      resendResp.status === 401 ||
+      /invalid api key|unauthorized|missing api key|restricted_api_key/i.test(rawMsg)
+    ) {
       throw new Error(
-        'MAILJET_API_KEY atau MAILJET_SECRET_KEY tidak valid atau kedaluwarsa. Periksa ulang kedua key dari dasbor mailjet.com di Vercel lalu Redeploy.'
+        'RESEND_API_KEY tidak valid atau kedaluwarsa. Periksa ulang key dari dasbor resend.com di Vercel lalu Redeploy.'
       );
     }
     if (
-      /sender|not verified|not active|not allowed|valid sender/i.test(rawMsg) ||
-      (Array.isArray(msgError?.ErrorRelatedTo) && msgError.ErrorRelatedTo.includes('From'))
+      resendResp.status === 403 ||
+      /verify a domain|testing emails|only send testing|not verified|domain is not verified|invalid.*from/i.test(
+        rawMsg
+      )
     ) {
       throw new Error(
-        `Email pengirim (${mailjet.senderEmail}) belum diverifikasi di Mailjet. Verifikasi email tersebut di mailjet.com -> Account Settings -> Sender addresses & domains.`
+        `Domain/email pengirim (${resend.fromAddress}) belum diverifikasi di Resend. Verifikasi domain di resend.com/domains dan isi RESEND_FROM_EMAIL (alamat onboarding@resend.dev hanya bisa mengirim ke email pemilik akun Resend).`
       );
     }
-    throw new Error(`Gagal mengirim email OTP via Mailjet: ${rawMsg.slice(0, 150)}`);
+    if (resendResp.status === 429 || /rate.?limit/i.test(rawMsg)) {
+      throw new Error('Batas pengiriman email Resend sementara tercapai. Silakan coba lagi sebentar.');
+    }
+    throw new Error(`Gagal mengirim email OTP via Resend: ${rawMsg.slice(0, 150)}`);
   } catch (err) {
-    if (err instanceof Error && err.message.includes('Mailjet')) {
+    if (err instanceof Error && err.message.includes('Resend')) {
       throw err;
     }
     if (
       err instanceof Error &&
-      (err.message.includes('MAILJET_API_KEY') ||
-        err.message.includes('MAILJET_SECRET_KEY') ||
-        err.message.includes('Email pengirim'))
+      (err.message.includes('RESEND_API_KEY') ||
+        err.message.includes('RESEND_FROM_EMAIL') ||
+        err.message.includes('Domain/email pengirim'))
     ) {
       throw err;
     }
-    const msg = err instanceof Error ? err.message : 'Mailjet connection error';
-    throw new Error(`Gagal terhubung ke layanan email Mailjet: ${msg.slice(0, 140)}`);
+    const msg = err instanceof Error ? err.message : 'Resend connection error';
+    throw new Error(`Gagal terhubung ke layanan email Resend: ${msg.slice(0, 140)}`);
   }
 }
 
@@ -2414,7 +2413,7 @@ export function createApp() {
         status: 503,
         code: 'EMAIL_NOT_CONFIGURED',
         error:
-          'Server email OTP belum dikonfigurasi. Isi MAILJET_API_KEY dan MAILJET_SECRET_KEY dari mailjet.com di Environment Variables Vercel agar kode OTP dikirim ke email.',
+          'Server email OTP belum dikonfigurasi. Isi RESEND_API_KEY dari resend.com di Environment Variables Vercel agar kode OTP dikirim ke email.',
       };
     }
 

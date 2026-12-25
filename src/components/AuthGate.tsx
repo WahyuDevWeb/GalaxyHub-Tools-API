@@ -105,7 +105,7 @@ interface AuthGateProps {
 
 interface ServerStatus {
   emailProviderConfigured: boolean;
-  emailProvider: 'mailjet' | 'none';
+  emailProvider: 'resend' | 'none';
   totalEndpoints?: number;
   totalCategories?: number;
   adminEmail?: string;

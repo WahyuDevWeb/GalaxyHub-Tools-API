@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import nodemailer from 'nodemailer';
 import {
   NEXA_API_BASE,
   NEXA_DASHBOARD_URL,
@@ -1361,30 +1362,28 @@ function cleanEnvSecret(raw?: string): string {
     .trim();
 }
 
-function getResendConfig(): {
-  apiKey: string;
-  fromAddress: string;
+function getGmailSmtpConfig(): {
+  user: string;
+  appPassword: string;
+  senderName: string;
 } | null {
-  const apiKey = cleanEnvSecret(process.env.RESEND_API_KEY);
-  if (!apiKey) return null;
-  const rawFrom = cleanEnvSecret(process.env.RESEND_FROM_EMAIL);
-  const senderName = (cleanEnvSecret(process.env.RESEND_SENDER_NAME) || 'GalaxyHub Tools')
+  const rawUser = cleanEnvSecret(process.env.GMAIL_USER || process.env.ADMIN_EMAIL)
+    .replace(/[\r\n]/g, '')
+    .trim()
+    .toLowerCase();
+  // Strip spaces because Google displays 16-char App Passwords in groups of 4
+  const appPassword = cleanEnvSecret(process.env.GMAIL_APP_PASSWORD).replace(/\s+/g, '');
+  if (!rawUser || !isValidEmail(rawUser) || appPassword.length < 12) return null;
+  const senderName = (cleanEnvSecret(process.env.GMAIL_SENDER_NAME) || 'GalaxyHub Tools')
     .replace(/[\r\n<>"]/g, '')
-    .trim();
-  const cleanFrom = rawFrom.replace(/[\r\n]/g, '').trim();
-  let fromAddress: string;
-  if (cleanFrom && cleanFrom.includes('<') && cleanFrom.includes('>')) {
-    fromAddress = cleanFrom;
-  } else {
-    const email = cleanFrom || 'onboarding@resend.dev';
-    fromAddress = senderName ? `${senderName} <${email}>` : email;
-  }
-  return { apiKey, fromAddress };
+    .trim()
+    .slice(0, 60);
+  return { user: rawUser, appPassword, senderName: senderName || 'GalaxyHub Tools' };
 }
 
-// Email provider check (Resend Email API)
-function getEmailProvider(): 'resend' | 'none' {
-  return getResendConfig() ? 'resend' : 'none';
+// Email provider check (Gmail SMTP via Google App Password — no custom domain required)
+function getEmailProvider(): 'gmail-smtp' | 'none' {
+  return getGmailSmtpConfig() ? 'gmail-smtp' : 'none';
 }
 
 function isValidEmail(email: string): boolean {
@@ -1794,7 +1793,7 @@ function isSafeCookieMutation(req: Request): boolean {
   }
 }
 
-// Send real HTML OTP email strictly to the user's inbox via Resend API
+// Send real HTML OTP email strictly to the user's inbox via Gmail SMTP (App Password)
 async function sendVerificationEmail(
   toEmail: string,
   code: string,
@@ -1836,78 +1835,67 @@ async function sendVerificationEmail(
     </div>
   `;
 
-  const resend = getResendConfig();
-  if (!resend) {
+  const gmail = getGmailSmtpConfig();
+  if (!gmail) {
     throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
   }
 
+  const transporter = nodemailer.createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    auth: {
+      user: gmail.user,
+      pass: gmail.appPassword,
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 12000,
+  });
+
   try {
-    const resendResp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resend.apiKey}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        from: resend.fromAddress,
-        to: [toEmail],
-        subject,
-        text: textBody,
-        html: htmlBody,
-      }),
-      signal: AbortSignal.timeout(12000),
+    await transporter.sendMail({
+      from: { name: gmail.senderName, address: gmail.user },
+      to: toEmail,
+      subject: subject.replace(/[\r\n]/g, ' '),
+      text: textBody,
+      html: htmlBody,
     });
-
-    const resJson = (await resendResp.json().catch(() => ({}))) as {
-      id?: string;
-      name?: string;
-      message?: string;
-      statusCode?: number;
-    };
-
-    if (resendResp.ok && resJson.id) {
-      return;
-    }
-
-    const rawMsg = String(resJson.message || resJson.name || `HTTP ${resendResp.status}`);
+  } catch (err) {
+    const smtpErr = err as Error & { code?: string; responseCode?: number; response?: string };
+    const rawMsg = String(smtpErr?.response || smtpErr?.message || 'Gmail SMTP error');
+    const code = String(smtpErr?.code || '');
+    const respCode = Number(smtpErr?.responseCode || 0);
 
     if (
-      resendResp.status === 401 ||
-      /invalid api key|unauthorized|missing api key|restricted_api_key/i.test(rawMsg)
-    ) {
-      throw new Error(
-        'RESEND_API_KEY tidak valid atau kedaluwarsa. Periksa ulang key dari dasbor resend.com di Vercel lalu Redeploy.'
-      );
-    }
-    if (
-      resendResp.status === 403 ||
-      /verify a domain|testing emails|only send testing|not verified|domain is not verified|invalid.*from/i.test(
+      code === 'EAUTH' ||
+      respCode === 535 ||
+      respCode === 534 ||
+      /invalid login|username and password not accepted|badcredentials|application-specific password/i.test(
         rawMsg
       )
     ) {
       throw new Error(
-        `Domain/email pengirim (${resend.fromAddress}) belum diverifikasi di Resend. Verifikasi domain di resend.com/domains dan isi RESEND_FROM_EMAIL (alamat onboarding@resend.dev hanya bisa mengirim ke email pemilik akun Resend).`
+        'GMAIL_USER atau GMAIL_APP_PASSWORD tidak valid. Pastikan Verifikasi 2 Langkah aktif dan gunakan Sandi Aplikasi (App Password) 16 karakter dari myaccount.google.com/apppasswords, lalu Redeploy.'
       );
     }
-    if (resendResp.status === 429 || /rate.?limit/i.test(rawMsg)) {
-      throw new Error('Batas pengiriman email Resend sementara tercapai. Silakan coba lagi sebentar.');
-    }
-    throw new Error(`Gagal mengirim email OTP via Resend: ${rawMsg.slice(0, 150)}`);
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('Resend')) {
-      throw err;
-    }
     if (
-      err instanceof Error &&
-      (err.message.includes('RESEND_API_KEY') ||
-        err.message.includes('RESEND_FROM_EMAIL') ||
-        err.message.includes('Domain/email pengirim'))
+      respCode === 454 ||
+      respCode === 550 ||
+      /daily user sending limit|sending limit exceeded|too many login attempts|try again later/i.test(
+        rawMsg
+      )
     ) {
-      throw err;
+      throw new Error(
+        'Batas kirim harian Gmail SMTP (500 email/hari) sementara tercapai. Silakan coba lagi beberapa saat.'
+      );
     }
-    const msg = err instanceof Error ? err.message : 'Resend connection error';
-    throw new Error(`Gagal terhubung ke layanan email Resend: ${msg.slice(0, 140)}`);
+    if (code === 'ETIMEDOUT' || code === 'ECONNECTION' || code === 'ESOCKET') {
+      throw new Error('Koneksi ke server email Gmail SMTP timeout. Silakan coba kirim ulang.');
+    }
+    throw new Error(`Gagal mengirim email OTP via Gmail SMTP: ${rawMsg.slice(0, 150)}`);
+  } finally {
+    transporter.close();
   }
 }
 
@@ -2413,7 +2401,7 @@ export function createApp() {
         status: 503,
         code: 'EMAIL_NOT_CONFIGURED',
         error:
-          'Server email OTP belum dikonfigurasi. Isi RESEND_API_KEY dari resend.com di Environment Variables Vercel agar kode OTP dikirim ke email.',
+          'Server email OTP belum dikonfigurasi. Isi GMAIL_USER dan GMAIL_APP_PASSWORD (Sandi Aplikasi 16 karakter dari myaccount.google.com/apppasswords) di Environment Variables Vercel agar kode OTP dikirim ke semua user.',
       };
     }
 

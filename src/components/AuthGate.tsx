@@ -105,7 +105,7 @@ interface AuthGateProps {
 
 interface ServerStatus {
   emailProviderConfigured: boolean;
-  emailProvider: 'resend' | 'none';
+  emailProvider: 'gmail-smtp' | 'none';
   totalEndpoints?: number;
   totalCategories?: number;
   adminEmail?: string;

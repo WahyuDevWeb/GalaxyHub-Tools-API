@@ -18,6 +18,7 @@ import {
   signInWithGoogleRedirect,
 } from '../firebase';
 import { AutoDismissAlert } from './AutoDismissAlert';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const OTP_COOLDOWN_STORAGE = 'gh_otp_cooldowns_v1';
 
@@ -1106,6 +1107,8 @@ export function AuthGate({
                   </div>
 
                   {renderGoogleButton()}
+
+                  <PWAInstallButton variant="button" />
                 </div>
 
                 {/* Manga Panel Stats Strip */}

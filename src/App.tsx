@@ -55,6 +55,8 @@ import { NotificationBell, type AppNotificationItem } from './components/Notific
 import { LiveChatDrawer } from './components/LiveChatDrawer';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { TopUpView } from './components/TopUpView';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 type AppView = 'overview' | 'tools' | 'api' | 'topup' | 'saved' | 'about' | 'admin';
 
@@ -1679,6 +1681,11 @@ export default function App() {
                         <span>Saluran WhatsApp Resmi</span>
                       </a>
 
+                      <PWAInstallButton
+                        variant="menu-item"
+                        onAfterAction={() => setDotsMenuOpen(false)}
+                      />
+
                       <div className="border-t-2 border-[#0A0A0A]/15 my-1" />
 
                       <button
@@ -2336,6 +2343,7 @@ export default function App() {
       />
         </div>
       )}
+      <OfflineIndicator />
     </>
   );
 }

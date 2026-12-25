@@ -4,7 +4,6 @@ import {
   Bot,
   ImagePlus,
   Loader2,
-  MessageSquare,
   Power,
   Send,
   User as UserIcon,
@@ -270,6 +269,16 @@ export function LiveChatDrawer({
   const chatHeaderTitle = isAdmin
     ? activeThread?.name || activeEmail || 'Inbox Live Chat'
     : 'ADMIN GALAXYHUB';
+  const headerInitial = (
+    chatHeaderTitle.trim().match(/[A-Za-z0-9]/)?.[0] ||
+    chatHeaderTitle.trim().charAt(0) ||
+    'G'
+  ).toUpperCase();
+  const mobileSwitchThreads = isAdmin
+    ? activeEmail
+      ? threads.filter((t) => t.email.toLowerCase() !== activeEmail.toLowerCase())
+      : threads
+    : [];
 
   return (
     <AnimatePresence>
@@ -298,8 +307,11 @@ export function LiveChatDrawer({
             {/* Header */}
             <div className="bg-[#0A0A0A] text-[#FAF8F3] px-4 py-3 flex items-center justify-between gap-3 border-b-[3px] border-[#0A0A0A] shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 bg-[#D61F26] border-2 border-[#FAF8F3] flex items-center justify-center shrink-0">
-                  <MessageSquare className="w-4 h-4 text-white" />
+                <div
+                  aria-hidden="true"
+                  className="w-8 h-8 bg-[#D61F26] border-2 border-[#FAF8F3] flex items-center justify-center shrink-0 font-display text-sm sm:text-base font-black text-white select-none"
+                >
+                  {headerInitial}
                 </div>
                 <div className="min-w-0">
                   <div className="font-display text-sm sm:text-base leading-tight truncate">
@@ -358,35 +370,24 @@ export function LiveChatDrawer({
               </div>
             </div>
 
-            {/* Mobile Admin Horizontal Thread Bar */}
-            {isAdmin && (
+            {/* Mobile Admin Horizontal Thread Bar (only shown when there are other threads to switch to) */}
+            {isAdmin && mobileSwitchThreads.length > 0 && (
               <div className="sm:hidden border-b-2 border-[#0A0A0A] bg-[#ECEAE3] px-3 py-2 flex items-center gap-2 overflow-x-auto shrink-0">
-                {threads.length === 0 ? (
-                  <span className="font-mono text-[11px] text-[#52504A]">
-                    Belum ada pesan user.
-                  </span>
-                ) : (
-                  threads.map((t) => {
-                    const active = activeEmail === t.email;
-                    return (
-                      <button
-                        key={t.email}
-                        type="button"
-                        onClick={() => setActiveEmail(t.email)}
-                        className={`px-3 py-1.5 text-xs font-bold border-2 border-[#0A0A0A] whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
-                          active ? 'bg-[#0A0A0A] text-white' : 'bg-[#FFFFFF] text-[#0A0A0A]'
-                        }`}
-                      >
-                        <span>{t.name}</span>
-                        {t.unreadCount > 0 && (
-                          <span className="px-1.5 py-0.5 bg-[#D61F26] text-white font-mono text-[9px]">
-                            {t.unreadCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })
-                )}
+                {mobileSwitchThreads.map((t) => (
+                  <button
+                    key={t.email}
+                    type="button"
+                    onClick={() => setActiveEmail(t.email)}
+                    className="px-3 py-1.5 text-xs font-bold border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>{t.name}</span>
+                    {t.unreadCount > 0 && (
+                      <span className="px-1.5 py-0.5 bg-[#D61F26] text-white font-mono text-[9px]">
+                        {t.unreadCount}
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
             )}
 

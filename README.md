@@ -2,7 +2,7 @@
 
 # GALAXYHUB
 
-**Portal 151 Endpoint REST API (`api.nexadev.my.id`), Sinkronisasi Kuota Real-Time, dan Cek Update Akurat dalam Tema Manga Jepang Penuh.**
+**Portal 154 Endpoint REST API (`api.nexadev.my.id`), Sinkronisasi Kuota Real-Time, PWA Installable, dan Cek Update Akurat dalam Tema Manga Jepang Penuh.**
 
 [![React 19](https://img.shields.io/badge/React-19-0A0A0A?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-0A0A0A?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -10,10 +10,11 @@
 [![Cloudflare D1](https://img.shields.io/badge/Cloudflare_D1-SQLite_Database-D61F26?style=flat-square&logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/d1/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-0A0A0A?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 [![Firebase Auth](https://img.shields.io/badge/Firebase-Auth_%26_Admin-0A0A0A?style=flat-square&logo=firebase&logoColor=white)](https://firebase.google.com)
+[![PWA Ready](https://img.shields.io/badge/PWA-WebAPK_Ready-D61F26?style=flat-square&logo=pwa&logoColor=white)](https://web.dev/progressive-web-apps/)
 
 <br />
 
-**151 Endpoint Aktif** &nbsp;&middot;&nbsp; **13 Kategori** &nbsp;&middot;&nbsp; **Database Tunggal Cloudflare D1** &nbsp;&middot;&nbsp; **OTP Email Wajib**
+**154 Endpoint Aktif** &nbsp;&middot;&nbsp; **13 Kategori** &nbsp;&middot;&nbsp; **Database Tunggal Cloudflare D1** &nbsp;&middot;&nbsp; **OTP Mailjet Wajib** &nbsp;&middot;&nbsp; **PWA / WebAPK**
 
 [Fitur](#fitur-utama) &nbsp;&middot;&nbsp; [Panduan `.env` Lengkap](#panduan-lengkap-environment-variables-15-variabel-inti) &nbsp;&middot;&nbsp; [Arsitektur](#arsitektur-sistem) &nbsp;&middot;&nbsp; [API Backend](#referensi-api-backend) &nbsp;&middot;&nbsp; [Lokal](#menjalankan-secara-lokal) &nbsp;&middot;&nbsp; [Deploy Vercel](#deploy-ke-github--vercel)
 
@@ -25,7 +26,7 @@
 
 **GalaxyHub Tools & API** adalah markas developer bertema **komik Manga Jepang penuh** dari halaman masuk, login/daftar, dashboard, dokumentasi API, notifikasi, Live Chat, Panel Admin, hingga halaman About creator dengan centang biru terverifikasi.
 
-Website ini terhubung langsung ke **[https://api.nexadev.my.id](https://api.nexadev.my.id)** — seluruh **151 endpoint aktif** di **13 kategori** (**131 endpoint publik** dan **20 endpoint ber-key** satu jalur lewat **[https://api.nexadev.my.id/home](https://api.nexadev.my.id/home)**). Alur kuota berjalan satu arah: **`api.nexadev.my.id` → GalaxyHub → User**, sehingga user biasa hanya memakai **API Key GalaxyHub (`glx_...`)** dan tidak pernah melihat API Key upstream server.
+Website ini terhubung langsung ke **[https://api.nexadev.my.id](https://api.nexadev.my.id)** — seluruh **154 endpoint aktif** di **13 kategori** (**134 endpoint publik** dan **20 endpoint ber-key** satu jalur lewat **[https://api.nexadev.my.id/home](https://api.nexadev.my.id/home)**). Alur kuota berjalan satu arah: **`api.nexadev.my.id` → GalaxyHub → User**, sehingga user biasa hanya memakai **API Key GalaxyHub (`glx_...`)** dan tidak pernah melihat API Key upstream server.
 
 Seluruh penyimpanan permanen memakai **1 penyedia database tunggal: Cloudflare D1** (tabel dibuat otomatis saat server pertama kali aktif). Dibangun dan dirawat oleh **Wahyu Ramadhan** ([@WahyuDevWeb](https://t.me/WahyuDevWeb)).
 
@@ -36,15 +37,16 @@ Seluruh penyimpanan permanen memakai **1 penyedia database tunggal: Cloudflare D
 | Modul | Ringkasan |
 | :--- | :--- |
 | **Tema Manga Penuh & Responsif** | Panel tinta `#0A0A0A`, bayangan komik tegas, pola halftone, aksen `#D61F26`, dan layout rapi di layar HP maupun desktop. |
-| **151 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser beserta contoh kode **cURL, JS, Python, dan PHP**. |
+| **154 Endpoint · 13 Kategori** | Semua endpoint `api.nexadev.my.id` (`AI`, `Tools`, `Downloader`, `Anime`, `Canvas`, `Random`, `Search`, `Berita`, `Info`, `Islami`, `MLBB`, `Uploader`, `SMM`) siap diuji langsung dari browser beserta contoh kode **cURL, JS, Python, dan PHP**. |
+| **PWA / WebAPK Android & Pull-to-Refresh** | Bisa langsung dipasang sebagai aplikasi di layar utama HP (`vite-plugin-pwa`, Service Worker `autoUpdate`, ikon adaptif *maskable*, indikator mode offline). Mendukung **tarik ke bawah (Pull-to-Refresh)** untuk memuat ulang halaman & mengecek pembaruan aplikasi tanpa harus membuka menu titik tiga browser. |
 | **1 Jalur API Key Server (`NEXA_API_KEY`)** | Cukup 1 API Key milik Admin dari `/home` untuk seluruh `20` endpoint ber-key. User memakai API Key GalaxyHub (`glx_...`) pribadi dengan tombol **Salin Key** & **Ganti Key**. |
 | **Auto-Login & Sinkron Limit Real-Time (`/home`)** | Username, Password, dan Cookie `PHPSESSID` cukup diisi **langsung dari Panel Admin** (tidak perlu repot masuk `.env` Vercel), otomatis terenkripsi **AES-256-GCM** dan disimpan permanen di Cloudflare D1. |
-| **Pendaftaran Ketat & OTP Email Wajib** | Pendaftaran akun baru lewat **Email maupun Google** wajib menggunakan akun **`@gmail.com` asli** (tanpa alias `+` / format palsu) dan wajib memasukkan **kode OTP 6 digit dari email** (dikirim via Mailjet API). Setelah verifikasi OTP, popup **Gabung Saluran WhatsApp** tetap mengingat status saat user kembali dari aplikasi WA di HP. |
+| **Pendaftaran Ketat & OTP Mailjet Wajib** | Pendaftaran akun baru lewat **Email maupun Google** wajib menggunakan akun **`@gmail.com` asli** (tanpa alias `+` / format palsu) dan wajib memasukkan **kode OTP 6 digit dari email** (dikirim via **Mailjet Send API v3.1**). Setelah verifikasi OTP, popup **Gabung Saluran WhatsApp** tetap mengingat status saat user kembali dari aplikasi WA di HP. |
 | **Saldo Awal `0` & Limit Atomik Anti-Kedip** | User baru terdaftar selalu mulai dengan **saldo `0` limit**. Pemotongan kuota, TopUp, dan edit limit Admin memakai mekanisme atomik **CAS + versi monotonik** di Cloudflare D1 agar angka sisa limit tidak berkedip atau berubah sendiri. |
 | **Status Online Gabungan Akurat (User + Admin)** | Menghitung total akun terverifikasi **User + Admin = 1 total** langsung dari database (contoh: 1 user + 1 admin = `2 Online`). Status tetap Online walau user menutup browser, dan berkurang hanya saat akun dihapus permanen. |
 | **Cek Update Micro-Diff & Salin Update** | Khusus Admin. Fingerprint **SHA-256** tanpa cache untuk mendeteksi perubahan sekecil apa pun (endpoint baru, perubahan parameter/field, dan endpoint dihapus). |
 | **TopUp Limit & Kontrol Penuh Admin** | Paket **Plus** (`3.000` limit / `Rp 10.800`), **Pro** (`5.000` limit / `Rp 15.800`), **Max** (`10.000` limit / `Rp 20.800`). Manual **SeaBank** (`901590547224` a.n. `Wahyu Ramadhan`) aktif; QRIS otomatis berstatus *Maintenance*. |
-| **Live Chat & Notifikasi Global** | Admin hanya bisa mengirim pesan/notifikasi ke user atau broadcast ke seluruh user (tidak bisa kirim ke diri sendiri). Toggle **Admin Online / AI Auto-Reply** tersinkron real-time lintas perangkat via Cloudflare D1. |
+| **Live Chat & Notifikasi Global** | Avatar inisial huruf pertama otomatis di header chat. Admin bisa mengirim notifikasi personal atau **Broadcast Notif** (judul permanen **`Pengumuman GalaxyHub`**, tinggal isi pesan) serta tombol **Hapus Semua Notif**. Toggle **Admin Online / AI Auto-Reply** tersinkron real-time lintas perangkat via Cloudflare D1. |
 
 ---
 
@@ -203,15 +205,15 @@ Pendaftaran akun baru (baik lewat **Email** maupun **Google**) dan Reset Passwor
 +-------------------------------------------------------------------+
 |                Express API Gateway (server/app.ts)                |
 |  • Vercel Handler (api/index.ts)      • 1 Jalur NEXA_API_KEY      |
-|  • 151 Allowlisted Endpoints (13 Kat.)• SHA-256 Micro-Diff Sync   |
-|  • Auto-Login /home (AES-256-GCM)     • Gmail SMTP OTP 6 Digit    |
+|  • 154 Allowlisted Endpoints (13 Kat.)• SHA-256 Micro-Diff Sync   |
+|  • Auto-Login /home (AES-256-GCM)     • Mailjet API OTP 6 Digit   |
 |  • Atomic CAS Limit & Online Count    • Cloudflare D1 REST API    |
 +-----------+-----------------------+-----------------------+-------+
             |                       |                       |
             v                       v                       v
 +-----------------------+ +--------------------+ +------------------+
 |     Cloudflare D1     | |   api.nexadev.my.id| |  Firebase Auth   |
-|  • users              | | • 151 Endpoint API | |  (Google Login)  |
+|  • users              | | • 154 Endpoint API | |  (Google Login)  |
 |  • chat_messages      | | • /home Auto-Login | |                  |
 |  • notifications      | |   & Limit Real-Time| |                  |
 |  • app_settings       | |                    | |                  |
@@ -240,7 +242,7 @@ Pendaftaran akun baru (baik lewat **Email** maupun **Google**) dan Reset Passwor
 ### Katalog, Proxy, Auto-Login & Cek Update Real-Time
 | Method & Path | Akses | Deskripsi |
 | :--- | :---: | :--- |
-| `GET /api/gateway/catalog` | Publik | Daftar 151+ endpoint aktif, 13+ kategori, & status `globalKeyReady` |
+| `GET /api/gateway/catalog` | Publik | Daftar 154+ endpoint aktif, 13+ kategori, & status `globalKeyReady` |
 | `GET/POST /api/gateway/proxy` | Wajib | Proxy allowlist (otomatis menyisipkan `NEXA_API_KEY`, cek kuota server, & potong limit user secara atomik) |
 | `GET /api/updates/check` | **Admin** | Cek update real-time (hash SHA-256, diff per-field, endpoint baru/diperbarui/dihapus, & `reportText` untuk **Salin Update**) |
 | `POST /api/updates/apply` | **Admin** | Terapkan & simpan seluruh pembaruan endpoint ke Cloudflare D1 & katalog aktif |

@@ -159,6 +159,7 @@ export function BrandSplash({ ready, onFinished }: BrandSplashProps) {
       role="status"
       aria-live="polite"
       aria-label="Memuat GalaxyHub"
+      data-gh-splash="true"
       className="fixed inset-0 w-full h-full z-[120] overflow-hidden overscroll-none touch-none select-none"
     >
       {/* Upper Obsidian Lacquer Curtain */}

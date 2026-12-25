@@ -57,6 +57,7 @@ import { AdminDashboardView } from './components/AdminDashboardView';
 import { TopUpView } from './components/TopUpView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PullToRefresh } from './components/PullToRefresh';
 
 type AppView = 'overview' | 'tools' | 'api' | 'topup' | 'saved' | 'about' | 'admin';
 
@@ -295,7 +296,7 @@ export default function App() {
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const notifBootstrappedRef = useRef(false);
 
-  // Dynamic synced catalog (ALL 151+ NexaDev endpoints exclusively from api.nexadev.my.id)
+  // Dynamic synced catalog (ALL 154+ NexaDev endpoints exclusively from api.nexadev.my.id)
   const [toolsCatalog, setToolsCatalog] = useState<ToolDef[]>(TOOLS_CATALOG);
   const [categoriesList, setCategoriesList] = useState(CATEGORIES);
   const [globalKeyReady, setGlobalKeyReady] = useState(false);
@@ -2343,6 +2344,7 @@ export default function App() {
       />
         </div>
       )}
+      <PullToRefresh />
       <OfflineIndicator />
     </>
   );

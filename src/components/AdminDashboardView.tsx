@@ -30,6 +30,8 @@ import { NEXA_DASHBOARD_URL } from '../data/toolsCatalog';
 import { UpdateCheckerBar } from './UpdateCheckerBar';
 import { AutoDismissAlert } from './AutoDismissAlert';
 
+const PERMANENT_BROADCAST_TITLE = 'Pengumuman GalaxyHub';
+
 interface AdminStats {
   totalUsers: number;
   onlineUsers: number;
@@ -170,7 +172,7 @@ export function AdminDashboardView({
 
   // Notification Modal
   const [notifTarget, setNotifTarget] = useState<string>('all');
-  const [notifTitle, setNotifTitle] = useState('');
+  const [notifTitle, setNotifTitle] = useState(PERMANENT_BROADCAST_TITLE);
   const [notifBody, setNotifBody] = useState('');
   const [sendingNotif, setSendingNotif] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -657,7 +659,9 @@ export function AdminDashboardView({
 
   const handleSendNotification = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!notifTitle.trim() || !notifBody.trim()) return;
+    const effectiveTitle =
+      notifTarget === 'all' ? PERMANENT_BROADCAST_TITLE : notifTitle.trim();
+    if (!effectiveTitle || !notifBody.trim()) return;
     setSendingNotif(true);
     setBanner(null);
     try {
@@ -670,7 +674,7 @@ export function AdminDashboardView({
         },
         body: JSON.stringify({
           email: notifTarget,
-          title: notifTitle.trim(),
+          title: effectiveTitle,
           body: notifBody.trim(),
           type: 'system',
         }),
@@ -685,7 +689,7 @@ export function AdminDashboardView({
         text: `Notifikasi berhasil dikirim ke ${data.sent ?? 1} user.`,
       });
       setNotifOpen(false);
-      setNotifTitle('');
+      setNotifTitle(PERMANENT_BROADCAST_TITLE);
       setNotifBody('');
       await loadOverview(true);
       onNotificationsChanged?.();
@@ -1513,6 +1517,8 @@ export function AdminDashboardView({
               type="button"
               onClick={() => {
                 setNotifTarget('all');
+                setNotifTitle(PERMANENT_BROADCAST_TITLE);
+                setNotifBody('');
                 setNotifOpen(true);
               }}
               className="manga-btn-ink px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -1529,7 +1535,7 @@ export function AdminDashboardView({
                 className="manga-btn-crimson px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
                 {clearingAllNotifs ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                <span>Hapus Semua</span>
+                <span>Hapus Semua Notif</span>
               </button>
             )}
           </div>
@@ -1756,17 +1762,33 @@ export function AdminDashboardView({
                   {notifTarget === 'all' ? 'Semua User Terdaftar' : notifTarget}
                 </span>
               </div>
-              <input
-                type="text"
-                required
-                value={notifTitle}
-                onChange={(e) => setNotifTitle(e.target.value)}
-                placeholder="Judul pengumuman..."
-                className="manga-input w-full px-3 py-2 text-sm font-bold"
-              />
+              <div className="space-y-1">
+                <div className="flex items-center justify-between font-mono text-[10px] font-bold text-[#52504A]">
+                  <span>Judul Pengumuman</span>
+                  {notifTarget === 'all' && (
+                    <span className="px-1.5 py-0.5 bg-[#0A0A0A] text-[#FAF8F3] text-[9px]">
+                      PERMANEN
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  required
+                  readOnly={notifTarget === 'all'}
+                  value={notifTarget === 'all' ? PERMANENT_BROADCAST_TITLE : notifTitle}
+                  onChange={(e) => {
+                    if (notifTarget !== 'all') setNotifTitle(e.target.value);
+                  }}
+                  placeholder="Judul pengumuman..."
+                  className={`manga-input w-full px-3 py-2 text-sm font-bold ${
+                    notifTarget === 'all' ? 'bg-[#ECEAE3] text-[#0A0A0A] cursor-not-allowed' : ''
+                  }`}
+                />
+              </div>
               <textarea
                 rows={3}
                 required
+                autoFocus
                 value={notifBody}
                 onChange={(e) => setNotifBody(e.target.value)}
                 placeholder="Isi pesan notifikasi..."

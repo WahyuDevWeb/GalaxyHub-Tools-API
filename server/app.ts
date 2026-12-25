@@ -3481,7 +3481,7 @@ export function createApp() {
     })),
   });
 
-  // Return live synced API catalog (ALL 151+ endpoints across 13+ categories) — ZERO source URL exposure to users
+  // Return live synced API catalog (ALL 154+ endpoints across 13+ categories) — ZERO source URL exposure to users
   const handlePublicCatalog = async (_req: Request, res: Response) => {
     await refreshSharedServerConfigIfStale();
     setNoStoreHeaders(res);

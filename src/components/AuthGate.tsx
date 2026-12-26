@@ -19,6 +19,7 @@ import {
 } from '../firebase';
 import { AutoDismissAlert } from './AutoDismissAlert';
 import { PWAInstallButton } from './PWAInstallButton';
+import { formatFetchError, safeFetch } from '../lib/safeFetch';
 
 const OTP_COOLDOWN_STORAGE = 'gh_otp_cooldowns_v1';
 
@@ -348,20 +349,24 @@ export function AuthGate({
     }
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/send-otp', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
+      const resp = await safeFetch(
+        '/api/auth/send-otp',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'GalaxyHub',
+          },
+          body: JSON.stringify({
+            email: trimmedEmail,
+            name: name.trim(),
+            website: honeypot,
+            purpose,
+          }),
         },
-        body: JSON.stringify({
-          email: trimmedEmail,
-          name: name.trim(),
-          website: honeypot,
-          purpose,
-        }),
-      });
+        { retries: 0, timeoutMs: 20000 }
+      );
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
@@ -389,8 +394,8 @@ export function AuthGate({
       recordEmailCooldown(trimmedEmail, Number(data.cooldownSeconds || 60));
       setNotice(data.message || `Kode verifikasi 6 digit telah dikirim ke email ${trimmedEmail}.`);
       window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
-    } catch {
-      setError('Tidak dapat terhubung ke server. Periksa koneksi Anda.');
+    } catch (err) {
+      setError(formatFetchError(err, 'Tidak dapat terhubung ke server. Periksa koneksi Anda.'));
     } finally {
       setLoading(false);
     }
@@ -412,23 +417,27 @@ export function AuthGate({
     }
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/verify-otp', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
+      const resp = await safeFetch(
+        '/api/auth/verify-otp',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'GalaxyHub',
+          },
+          body: JSON.stringify({
+            email: email.trim(),
+            code,
+            otpToken,
+            purpose: screen === 'reset' ? 'reset' : 'register',
+            name: name.trim(),
+            password,
+            website: honeypot,
+          }),
         },
-        body: JSON.stringify({
-          email: email.trim(),
-          code,
-          otpToken,
-          purpose: screen === 'reset' ? 'reset' : 'register',
-          name: name.trim(),
-          password,
-          website: honeypot,
-        }),
-      });
+        { retries: 0, timeoutMs: 18000 }
+      );
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
@@ -442,8 +451,8 @@ export function AuthGate({
         return;
       }
       onEmailAuthenticated(data.token, data.user);
-    } catch {
-      setError('Gagal memverifikasi kode. Silakan coba lagi.');
+    } catch (err) {
+      setError(formatFetchError(err, 'Gagal memverifikasi kode. Silakan coba lagi.'));
     } finally {
       setLoading(false);
     }
@@ -455,19 +464,23 @@ export function AuthGate({
     setNotice('');
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/login', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
+      const resp = await safeFetch(
+        '/api/auth/login',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'GalaxyHub',
+          },
+          body: JSON.stringify({
+            email: email.trim(),
+            password,
+            requireAdmin: screen === 'admin-login',
+          }),
         },
-        body: JSON.stringify({
-          email: email.trim(),
-          password,
-          requireAdmin: screen === 'admin-login',
-        }),
-      });
+        { retries: 2, timeoutMs: 12000 }
+      );
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
@@ -482,8 +495,8 @@ export function AuthGate({
         return;
       }
       onEmailAuthenticated(data.token, data.user);
-    } catch {
-      setError('Gagal menghubungi server autentikasi.');
+    } catch (err) {
+      setError(formatFetchError(err, 'Gagal menghubungi server autentikasi.'));
     } finally {
       setLoading(false);
     }
@@ -499,18 +512,22 @@ export function AuthGate({
     }
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/admin-claim', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
+      const resp = await safeFetch(
+        '/api/auth/admin-claim',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'GalaxyHub',
+          },
+          body: JSON.stringify({
+            email: email.trim(),
+            password,
+          }),
         },
-        body: JSON.stringify({
-          email: email.trim(),
-          password,
-        }),
-      });
+        { retries: 0, timeoutMs: 15000 }
+      );
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
@@ -524,8 +541,8 @@ export function AuthGate({
         prev ? { ...prev, adminPasswordConfigured: true } : prev
       );
       onEmailAuthenticated(data.token, data.user);
-    } catch {
-      setError('Gagal menghubungi server autentikasi.');
+    } catch (err) {
+      setError(formatFetchError(err, 'Gagal menghubungi server autentikasi.'));
     } finally {
       setLoading(false);
     }
@@ -540,19 +557,23 @@ export function AuthGate({
     try {
       const fbUser = await signInWithGoogle();
       const idToken = await fbUser.getIdToken();
-      const resp = await fetch('/api/auth/google', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
+      const resp = await safeFetch(
+        '/api/auth/google',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'GalaxyHub',
+          },
+          body: JSON.stringify({
+            idToken,
+            website: honeypot,
+            requireAdmin: screen === 'admin-login',
+          }),
         },
-        body: JSON.stringify({
-          idToken,
-          website: honeypot,
-          requireAdmin: screen === 'admin-login',
-        }),
-      });
+        { retries: 1, timeoutMs: 18000 }
+      );
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
@@ -631,19 +652,23 @@ export function AuthGate({
     }
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/send-otp', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
+      const resp = await safeFetch(
+        '/api/auth/send-otp',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'GalaxyHub',
+          },
+          body: JSON.stringify({
+            purpose: 'google-register',
+            idToken: activeGooglePending.idToken,
+            website: honeypot,
+          }),
         },
-        body: JSON.stringify({
-          purpose: 'google-register',
-          idToken: activeGooglePending.idToken,
-          website: honeypot,
-        }),
-      });
+        { retries: 0, timeoutMs: 20000 }
+      );
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
@@ -669,8 +694,8 @@ export function AuthGate({
       recordEmailCooldown(activeGooglePending.email, Number(data.cooldownSeconds || 60));
       setNotice(data.message || `Kode verifikasi baru telah dikirim ke email ${activeGooglePending.email}.`);
       window.setTimeout(() => otpRefs.current[0]?.focus(), 120);
-    } catch {
-      setError('Gagal menghubungi server. Silakan coba lagi.');
+    } catch (err) {
+      setError(formatFetchError(err, 'Gagal menghubungi server. Silakan coba lagi.'));
     } finally {
       setLoading(false);
     }
@@ -687,21 +712,25 @@ export function AuthGate({
     }
     setLoading(true);
     try {
-      const resp = await fetch('/api/auth/google', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'GalaxyHub',
+      const resp = await safeFetch(
+        '/api/auth/google',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'GalaxyHub',
+          },
+          body: JSON.stringify({
+            idToken: activeGooglePending.idToken,
+            code,
+            otpToken: activeGooglePending.otpToken,
+            website: honeypot,
+            requireAdmin: Boolean(activeGooglePending.isAdminLogin),
+          }),
         },
-        body: JSON.stringify({
-          idToken: activeGooglePending.idToken,
-          code,
-          otpToken: activeGooglePending.otpToken,
-          website: honeypot,
-          requireAdmin: Boolean(activeGooglePending.isAdminLogin),
-        }),
-      });
+        { retries: 0, timeoutMs: 18000 }
+      );
       const data = await safeReadJson(resp);
       if (!data) {
         setError(formatNonJsonError(resp));
@@ -718,8 +747,8 @@ export function AuthGate({
       setLocalGooglePending(null);
       onCancelPendingGoogle?.();
       onEmailAuthenticated(data.token, data.user);
-    } catch {
-      setError('Gagal memverifikasi kode. Silakan coba lagi.');
+    } catch (err) {
+      setError(formatFetchError(err, 'Gagal memverifikasi kode. Silakan coba lagi.'));
     } finally {
       setLoading(false);
     }

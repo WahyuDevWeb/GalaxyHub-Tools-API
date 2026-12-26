@@ -30,9 +30,9 @@ import {
   saveUserChannelJoined,
   setFavoriteTool,
   signOutFirebase,
-  testConnection,
   type ToolLogRecord,
 } from './firebase';
+import { formatFetchError, safeFetch } from './lib/safeFetch';
 import {
   buildCategories,
   CATEGORIES,
@@ -628,7 +628,6 @@ export default function App() {
   }, [sessionEmailKey, otpToken, firebaseToken, applyPresenceSnapshot]);
 
   useEffect(() => {
-    testConnection();
     // Complete pending redirect login fallback (used when popups are blocked)
     getRedirectUser().catch(() => null);
     let active = true;
@@ -1170,19 +1169,17 @@ export default function App() {
         headers.Authorization = authHeader;
       }
 
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 12000);
-
       try {
-        const resp = await fetch('/api/auth/channel-joined', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers,
-          body: JSON.stringify({ joined: true }),
-          signal: controller.signal,
-        });
-        window.clearTimeout(timeoutId);
+        const resp = await safeFetch(
+          '/api/auth/channel-joined',
+          {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers,
+            body: JSON.stringify({ joined: true }),
+          },
+          { retries: 0, timeoutMs: 12000 }
+        );
 
         if (resp.ok) {
           lastError = null;
@@ -1201,27 +1198,11 @@ export default function App() {
           throw lastError;
         }
       } catch (err) {
-        window.clearTimeout(timeoutId);
-        const msg = err instanceof Error ? err.message : '';
-        const isTimeout = err instanceof DOMException && err.name === 'AbortError';
-        const isNetwork =
-          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(msg);
-
-        if (isTimeout) {
-          lastError = new Error(
-            'Koneksi ke server terlalu lambat. Periksa sinyal internet lalu ketuk "Masuk Sekarang" lagi.'
-          );
-        } else if (isNetwork) {
-          lastError = new Error(
-            'Koneksi terputus saat menghubungi server. Pastikan internet aktif lalu ketuk "Masuk Sekarang" lagi.'
-          );
-        } else {
-          lastError = err instanceof Error ? err : new Error('Gagal menyimpan konfirmasi saluran.');
-          // Non-network server error already thrown above
-          throw lastError;
-        }
-
-        if (attempt === maxAttempts - 1) {
+        const friendly = formatFetchError(err, 'Gagal menyimpan konfirmasi saluran.');
+        const isRetryable =
+          friendly.startsWith('Koneksi ') && attempt < maxAttempts - 1;
+        lastError = new Error(friendly);
+        if (!isRetryable) {
           throw lastError;
         }
       }

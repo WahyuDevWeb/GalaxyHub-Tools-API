@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ASSETS, DEVELOPER } from '../data/developer';
 import { AutoDismissAlert } from './AutoDismissAlert';
+import { formatFetchError } from '../lib/safeFetch';
 
 const CHANNEL_OPENED_PREFIX = 'gh_channel_opened:';
 
@@ -75,14 +76,7 @@ export function ChannelJoinGate({
       await onConfirmJoined();
       clearChannelOpenedState(userEmail);
     } catch (err) {
-      const raw = err instanceof Error ? err.message : '';
-      if (/failed to fetch|networkerror|load failed/i.test(raw)) {
-        setError(
-          'Koneksi terputus saat menghubungi server. Pastikan internet aktif lalu ketuk "Masuk Sekarang" lagi.'
-        );
-      } else {
-        setError(raw || 'Gagal menyimpan status bergabung.');
-      }
+      setError(formatFetchError(err, 'Gagal menyimpan status bergabung.'));
     } finally {
       setSubmitting(false);
     }

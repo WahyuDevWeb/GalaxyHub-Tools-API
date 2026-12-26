@@ -515,6 +515,67 @@ async function persistOrdersToDb(mergedOrder?: TopUpOrder): Promise<void> {
   }
 }
 
+async function purgeUserTopUpOrders(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) return;
+  for (let i = topupOrders.length - 1; i >= 0; i -= 1) {
+    if (String(topupOrders[i]?.email || '').trim().toLowerCase() === cleanEmail) {
+      topupOrders.splice(i, 1);
+    }
+  }
+  if (!isSqlConfigured()) return;
+  try {
+    const raw = await getAppSetting('topup_orders');
+    if (!raw) return;
+    const existing = JSON.parse(raw) as TopUpOrder[];
+    if (!Array.isArray(existing)) return;
+    const filtered = existing.filter(
+      (o) => o && String(o.email || '').trim().toLowerCase() !== cleanEmail
+    );
+    if (filtered.length !== existing.length) {
+      await setAppSetting('topup_orders', JSON.stringify(filtered.slice(-300)));
+    }
+  } catch (err) {
+    console.error('Failed to purge user topup_orders:', err);
+  }
+}
+
+async function purgeAllUserData(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) return;
+  markUserOffline(cleanEmail);
+  deletedEmails.add(cleanEmail);
+  const acc = accountsByEmail.get(cleanEmail);
+  if (acc) {
+    if (acc.apiKey) {
+      revokedApiKeys.add(acc.apiKey);
+      apiKeysToEmail.delete(acc.apiKey);
+    }
+    accountsByEmail.delete(cleanEmail);
+  }
+  otpByEmail.delete(cleanEmail);
+  limitVersionByEmail.delete(cleanEmail);
+  for (let i = chatMessages.length - 1; i >= 0; i -= 1) {
+    const m = chatMessages[i];
+    if (
+      String(m?.threadEmail || '').trim().toLowerCase() === cleanEmail ||
+      String(m?.senderEmail || '').trim().toLowerCase() === cleanEmail
+    ) {
+      chatMessages.splice(i, 1);
+    }
+  }
+  for (let i = notifications.length - 1; i >= 0; i -= 1) {
+    if (String(notifications[i]?.recipient || '').trim().toLowerCase() === cleanEmail) {
+      notifications.splice(i, 1);
+    }
+  }
+  await purgeUserTopUpOrders(cleanEmail);
+  await persistLimitsToDb({ deleteEmail: cleanEmail });
+  flushStoreSync();
+  await deleteDbUserByEmail(cleanEmail).catch(() => {});
+  invalidatePresenceCache();
+}
+
 const ephemeralNexaKeySeed = crypto.randomBytes(32);
 
 function getNexaCipherKey(): Buffer {
@@ -3526,19 +3587,7 @@ export function createApp() {
       return;
     }
     const email = req.authedUser.email.toLowerCase();
-    markUserOffline(email);
-    deletedEmails.add(email);
-    const acc = accountsByEmail.get(email);
-    if (acc) {
-      revokedApiKeys.add(acc.apiKey);
-      apiKeysToEmail.delete(acc.apiKey);
-      accountsByEmail.delete(email);
-    }
-    await persistLimitsToDb({ deleteEmail: email });
-    otpByEmail.delete(email);
-    flushStoreSync();
-    await deleteDbUserByEmail(email).catch(() => {});
-    invalidatePresenceCache();
+    await purgeAllUserData(email);
     removeAccountFromVault(req, res, email);
     clearSessionCookie(res);
     res.json({ ok: true, deleted: true });
@@ -6180,18 +6229,9 @@ export function createApp() {
       res.status(404).json({ error: 'Akun user tidak ditemukan.' });
       return;
     }
-    markUserOffline(email);
-    deletedEmails.add(email);
-    revokedApiKeys.add(acc.apiKey);
-    apiKeysToEmail.delete(acc.apiKey);
-    accountsByEmail.delete(email);
-    await persistLimitsToDb({ deleteEmail: email });
-    otpByEmail.delete(email);
-    flushStoreSync();
-    await deleteDbUserByEmail(email).catch(() => {});
-    invalidatePresenceCache();
+    await purgeAllUserData(acc.email);
     const presence = await computeExactPresenceSnapshot(true);
-    res.json({ ok: true, deleted: email, ...(presence ? { presence } : {}) });
+    res.json({ ok: true, deleted: acc.email, ...(presence ? { presence } : {}) });
   });
 
   return app;

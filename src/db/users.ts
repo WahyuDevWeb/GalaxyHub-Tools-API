@@ -1,4 +1,4 @@
-import { asc, eq, like } from 'drizzle-orm';
+import { asc, eq, like, or } from 'drizzle-orm';
 import { d1Query, isD1Configured } from './d1.ts';
 import { db, formatPgErrorSummary, isPgConfigured, isTransientPgError } from './index.ts';
 import { appSettings, chatMessages, notifications, users } from './schema.ts';
@@ -340,9 +340,16 @@ export async function listDbUserAccountsSummary(): Promise<DbUserPresenceRow[]> 
 }
 
 export async function deleteDbUserByEmail(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) return;
   if (isD1Configured()) {
     try {
-      await d1Query(`DELETE FROM users WHERE email = ?`, [email.trim().toLowerCase()]);
+      await d1Query(`DELETE FROM chat_messages WHERE thread_email = ? OR sender_email = ?`, [
+        cleanEmail,
+        cleanEmail,
+      ]);
+      await d1Query(`DELETE FROM notifications WHERE recipient = ?`, [cleanEmail]);
+      await d1Query(`DELETE FROM users WHERE email = ?`, [cleanEmail]);
       return;
     } catch (error) {
       console.error('Database user delete failed:', formatPgErrorSummary(error));
@@ -352,7 +359,13 @@ export async function deleteDbUserByEmail(email: string): Promise<void> {
 
   if (!isPgConfigured()) return;
   try {
-    await withPgRetry(() => db.delete(users).where(eq(users.email, email.trim().toLowerCase())));
+    await withPgRetry(async () => {
+      await db
+        .delete(chatMessages)
+        .where(or(eq(chatMessages.threadEmail, cleanEmail), eq(chatMessages.senderEmail, cleanEmail)));
+      await db.delete(notifications).where(eq(notifications.recipient, cleanEmail));
+      await db.delete(users).where(eq(users.email, cleanEmail));
+    });
   } catch (error) {
     console.error('Database user delete failed:', formatPgErrorSummary(error));
     throw new Error('Database operation failed. Please try again later.', { cause: error });

@@ -1154,21 +1154,84 @@ export default function App() {
   // Confirm WhatsApp Channel join (persisted in both server store/Firestore and active login session)
   const handleConfirmChannelJoined = async () => {
     if (!sessionUser) return;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'GalaxyHub',
-    };
-    if (authHeader) headers.Authorization = authHeader;
 
-    const resp = await fetch('/api/auth/channel-joined', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers,
-      body: JSON.stringify({ joined: true }),
-    });
-    if (!resp.ok) {
-      const data = await resp.json().catch(() => ({}));
-      throw new Error(data.error || 'Gagal menyimpan konfirmasi saluran.');
+    const maxAttempts = 3;
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'GalaxyHub',
+      };
+      const liveToken = otpToken || firebaseToken || readStoredToken();
+      if (liveToken) {
+        headers.Authorization = `Bearer ${liveToken}`;
+      } else if (authHeader) {
+        headers.Authorization = authHeader;
+      }
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+
+      try {
+        const resp = await fetch('/api/auth/channel-joined', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers,
+          body: JSON.stringify({ joined: true }),
+          signal: controller.signal,
+        });
+        window.clearTimeout(timeoutId);
+
+        if (resp.ok) {
+          lastError = null;
+          break;
+        }
+
+        const data = (await resp.json().catch(() => ({}))) as { error?: string };
+        const isTransient = resp.status >= 500 || resp.status === 429;
+        lastError = new Error(
+          data.error ||
+            (isTransient
+              ? 'Server sedang sibuk. Silakan ketuk "Masuk Sekarang" lagi sebentar.'
+              : 'Gagal menyimpan konfirmasi saluran.')
+        );
+        if (!isTransient || attempt === maxAttempts - 1) {
+          throw lastError;
+        }
+      } catch (err) {
+        window.clearTimeout(timeoutId);
+        const msg = err instanceof Error ? err.message : '';
+        const isTimeout = err instanceof DOMException && err.name === 'AbortError';
+        const isNetwork =
+          err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(msg);
+
+        if (isTimeout) {
+          lastError = new Error(
+            'Koneksi ke server terlalu lambat. Periksa sinyal internet lalu ketuk "Masuk Sekarang" lagi.'
+          );
+        } else if (isNetwork) {
+          lastError = new Error(
+            'Koneksi terputus saat menghubungi server. Pastikan internet aktif lalu ketuk "Masuk Sekarang" lagi.'
+          );
+        } else {
+          lastError = err instanceof Error ? err : new Error('Gagal menyimpan konfirmasi saluran.');
+          // Non-network server error already thrown above
+          throw lastError;
+        }
+
+        if (attempt === maxAttempts - 1) {
+          throw lastError;
+        }
+      }
+
+      // Brief backoff so mobile browsers waking up from WhatsApp can re-establish their socket
+      await new Promise((resolve) => window.setTimeout(resolve, 600 * (attempt + 1)));
+    }
+
+    if (lastError) {
+      throw lastError;
     }
 
     if (firebaseUser) {

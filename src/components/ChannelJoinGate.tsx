@@ -75,7 +75,14 @@ export function ChannelJoinGate({
       await onConfirmJoined();
       clearChannelOpenedState(userEmail);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan status bergabung.');
+      const raw = err instanceof Error ? err.message : '';
+      if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+        setError(
+          'Koneksi terputus saat menghubungi server. Pastikan internet aktif lalu ketuk "Masuk Sekarang" lagi.'
+        );
+      } else {
+        setError(raw || 'Gagal menyimpan status bergabung.');
+      }
     } finally {
       setSubmitting(false);
     }

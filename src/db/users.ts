@@ -170,7 +170,7 @@ export async function upsertDbUser(acc: DbUserInput): Promise<void> {
           api_key = excluded.api_key,
           channel_joined = excluded.channel_joined,
           total_requests = excluded.total_requests,
-          password_hash = excluded.password_hash,
+          password_hash = COALESCE(excluded.password_hash, users.password_hash),
           last_seen_at = excluded.last_seen_at,
           updated_at = excluded.updated_at`,
         [
@@ -185,7 +185,7 @@ export async function upsertDbUser(acc: DbUserInput): Promise<void> {
           acc.apiKey,
           acc.channelJoined,
           Math.max(0, Math.floor(acc.totalRequests || 0)),
-          acc.passwordHash ?? null,
+          acc.passwordHash && acc.passwordHash.trim() ? acc.passwordHash : null,
           Math.max(0, Math.floor(acc.lastSeenAt || 0)),
           createdIso,
           nowIso,
@@ -215,7 +215,7 @@ export async function upsertDbUser(acc: DbUserInput): Promise<void> {
           apiKey: acc.apiKey,
           channelJoined: acc.channelJoined,
           totalRequests: Math.max(0, Math.floor(acc.totalRequests || 0)),
-          passwordHash: acc.passwordHash ?? null,
+          passwordHash: acc.passwordHash && acc.passwordHash.trim() ? acc.passwordHash : null,
           lastSeenAt: Math.max(0, Math.floor(acc.lastSeenAt || 0)),
         })
         .onConflictDoUpdate({
@@ -229,7 +229,9 @@ export async function upsertDbUser(acc: DbUserInput): Promise<void> {
             apiKey: acc.apiKey,
             channelJoined: acc.channelJoined,
             totalRequests: Math.max(0, Math.floor(acc.totalRequests || 0)),
-            passwordHash: acc.passwordHash ?? null,
+            ...(acc.passwordHash && acc.passwordHash.trim()
+              ? { passwordHash: acc.passwordHash }
+              : {}),
             lastSeenAt: Math.max(0, Math.floor(acc.lastSeenAt || 0)),
             updatedAt: new Date(),
           },

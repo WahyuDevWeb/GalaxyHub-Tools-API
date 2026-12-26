@@ -1928,7 +1928,8 @@ function getOrCreateAccount(
   email: string,
   name: string,
   provider: 'email-otp' | 'google',
-  persistNow = false
+  persistNow = false,
+  options?: { skipDbSync?: boolean; passwordHash?: string }
 ): StoredAccount {
   const key = email.toLowerCase();
   deletedEmails.delete(key);
@@ -1938,6 +1939,9 @@ function getOrCreateAccount(
     existing.emailVerified = true;
     existing.role = admin ? 'admin' : 'user';
     existing.isAdmin = admin;
+    if (options?.passwordHash) {
+      existing.passwordHash = options.passwordHash;
+    }
     if (admin) {
       existing.channelJoined = true;
       existing.limitBalance = 999999;
@@ -1963,12 +1967,15 @@ function getOrCreateAccount(
     totalLimitUsed: 0,
     createdAt: new Date().toISOString(),
     totalRequests: 0,
+    passwordHash: options?.passwordHash,
   };
   accountsByEmail.set(key, created);
   apiKeysToEmail.set(apiKey, key);
   if (persistNow) flushStoreSync();
   else schedulePersist();
-  syncAccountToDb(created);
+  if (!options?.skipDbSync) {
+    syncAccountToDb(created);
+  }
   return created;
 }
 
@@ -2078,6 +2085,9 @@ async function resolveExistingAccount(req: Request | undefined, email: string): 
         existing.name = dbRow.name || existing.name;
         existing.channelJoined = admin ? true : Boolean(dbRow.channelJoined || existing.channelJoined);
         existing.totalRequests = Math.max(existing.totalRequests || 0, Number(dbRow.totalRequests || 0));
+        if (!existing.passwordHash && dbRow.passwordHash) {
+          existing.passwordHash = dbRow.passwordHash;
+        }
         if (!admin && lim) {
           applyLimitSnapshotIfNewer(existing, lim, false);
         }
@@ -2774,27 +2784,38 @@ export function createApp() {
         typeof name === 'string' && name.trim()
           ? name.trim().slice(0, 64)
           : normalizedEmail.split('@')[0];
+      const hashedPassword = hashPassword(password);
       const account =
         existingAcc ||
-        getOrCreateAccount(normalizedEmail, cleanDisplayName, 'email-otp', false);
-
-      account.passwordHash = hashPassword(password);
-      account.emailVerified = true;
-      if (isSqlConfigured()) {
-        await upsertDbUser({
-          id: account.id,
-          email: account.email,
-          name: account.name,
-          provider: account.provider,
-          emailVerified: true,
-          role: account.role,
-          isAdmin: account.isAdmin,
-          apiKey: account.apiKey,
-          channelJoined: account.channelJoined,
-          totalRequests: account.totalRequests,
-          passwordHash: account.passwordHash,
-          lastSeenAt: Date.now(),
+        getOrCreateAccount(normalizedEmail, cleanDisplayName, 'email-otp', false, {
+          skipDbSync: true,
+          passwordHash: hashedPassword,
         });
+
+      account.passwordHash = hashedPassword;
+      account.emailVerified = true;
+      try {
+        if (isSqlConfigured()) {
+          await upsertDbUser({
+            id: account.id,
+            email: account.email,
+            name: account.name,
+            provider: account.provider,
+            emailVerified: true,
+            role: account.role,
+            isAdmin: account.isAdmin,
+            apiKey: account.apiKey,
+            channelJoined: account.channelJoined,
+            totalRequests: account.totalRequests,
+            passwordHash: account.passwordHash,
+            lastSeenAt: Date.now(),
+          });
+        }
+      } catch {
+        res.status(503).json({
+          error: 'Gagal menyimpan akun & password ke database. Silakan coba lagi sebentar.',
+        });
+        return;
       }
       flushStoreSync();
       persistAccountToVault(req, res, account);
@@ -2854,7 +2875,10 @@ export function createApp() {
       claimedAdminPasswordHash = hashed;
       await setAppSetting('admin_password_hash', hashed);
 
-      const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true);
+      const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true, {
+        skipDbSync: true,
+        passwordHash: hashed,
+      });
       adminAcc.role = 'admin';
       adminAcc.isAdmin = true;
       adminAcc.channelJoined = true;
@@ -2971,9 +2995,13 @@ export function createApp() {
         ? name.trim().slice(0, 64)
         : normalizedEmail.split('@')[0];
 
-    const account = getOrCreateAccount(normalizedEmail, cleanName, 'email-otp', false);
+    const hashedPassword = hashPassword(password);
+    const account = getOrCreateAccount(normalizedEmail, cleanName, 'email-otp', false, {
+      skipDbSync: true,
+      passwordHash: hashedPassword,
+    });
     account.name = cleanName;
-    account.passwordHash = hashPassword(password);
+    account.passwordHash = hashedPassword;
     account.emailVerified = true;
     try {
       if (isSqlConfigured()) {
@@ -3060,7 +3088,9 @@ export function createApp() {
       }
       if (okAdmin) {
         loginFailRate.delete(loginKey);
-        const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true);
+        const adminAcc = getOrCreateAccount(normalizedEmail, 'Wahyu Ramadhan', 'email-otp', true, {
+          skipDbSync: true,
+        });
         adminAcc.role = 'admin';
         adminAcc.isAdmin = true;
         adminAcc.channelJoined = true;
@@ -3116,6 +3146,32 @@ export function createApp() {
           : 'Akun dengan email ini belum terdaftar atau sudah dihapus permanen. Silakan daftar akun baru.',
       });
       return;
+    }
+    if (!account.passwordHash && account.provider === 'email-otp') {
+      // Self-heal accounts whose DB password_hash was wiped by the old signup race condition
+      const vaultMatch = readVaultEntries(req).find(
+        (e) => e.email.toLowerCase() === account.email.toLowerCase() && Boolean(e.ph)
+      );
+      if (vaultMatch?.ph) {
+        account.passwordHash = vaultMatch.ph;
+        flushStoreSync();
+        if (isSqlConfigured()) {
+          await upsertDbUser({
+            id: account.id,
+            email: account.email,
+            name: account.name,
+            provider: account.provider,
+            emailVerified: account.emailVerified,
+            role: account.role,
+            isAdmin: account.isAdmin,
+            apiKey: account.apiKey,
+            channelJoined: account.channelJoined,
+            totalRequests: account.totalRequests,
+            passwordHash: vaultMatch.ph,
+            lastSeenAt: Date.now(),
+          }).catch(() => {});
+        }
+      }
     }
     if (!account.passwordHash) {
       res.status(400).json({
